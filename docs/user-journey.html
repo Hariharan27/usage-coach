@@ -31,14 +31,19 @@ ol.steps{list-style:none;margin:0;padding:0}
 .row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:baseline}
 table{width:100%;border-collapse:collapse;background:var(--card);font-size:14px}
 caption{text-align:left;color:var(--soft);font-size:14px;padding-bottom:8px}
-th,td{text-align:left;padding:9px 10px;border:1px solid var(--line);vertical-align:top}
+th,td{text-align:left;padding:9px 10px;border:1px solid var(--line);vertical-align:top}.group th{background:var(--plain)}.measure{font-weight:400}
+button{font:inherit;color:var(--accent);background:none;border:0;padding:4px 0;cursor:pointer;text-align:left}button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.link{text-decoration:underline}.open{font-weight:600}.open::before{content:"▸";display:inline-block;width:1.1em}.open[aria-expanded=true]::before{content:"▾"}
+.detail td{background:var(--page);padding:14px 16px}.part{margin-bottom:14px}.part:last-child{margin-bottom:0}h3{font-size:15px;margin:0 0 6px}
+.logs{margin:0;padding:0;list-style:none}.logs li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:6px}q{font-style:italic;overflow-wrap:anywhere}
 .badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;background:var(--plain);color:var(--ink)}
 .basic{background:var(--basic-bg);color:var(--basic)}.practicing{background:var(--practicing-bg);color:var(--practicing)}
 .advanced{background:var(--advanced-bg);color:var(--advanced)}.safety{background:var(--safety-bg);color:var(--safety)}
+dl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 12px;margin:0 0 8px}dt{color:var(--soft)}dd{margin:0}a{color:var(--accent)}
 code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media (max-width:600px){.choices{grid-template-columns:1fr}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bottom:8px}tbody th,tbody td{display:block;border:0;padding:2px 0}}
+@media (max-width:600px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:6px}.choices{grid-template-columns:1fr}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+tbody tr:not([hidden]){display:block;border:1px solid var(--line);padding:8px 10px;margin-bottom:8px}tbody th,tbody td{display:block;border:0;padding:2px 0}td[data-label]::before{content:attr(data-label) ": ";color:var(--soft)}}
 @media print{body{background:#fff}.card,.step{break-inside:avoid}}
 </style>
 </head>
@@ -56,40 +61,42 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
 </main>
 
 <script type="application/json" id="journey-data">
-{"users":[
-{"id":"asha","name":"Asha","label":"Mostly Basic","run":"First run","sessions":14,
-"areas":{"prompting":{"count":3,"total":16},"steering":{"count":58,"total":16},"context":{"count":2,"total":14},"checking":{"count":1,"total":8},"planning":{"count":1,"total":2},"memory":{"count":1,"total":3},"features":{"count":2,"total":12},"model":{"count":5,"total":10}},
-"progress":[],
-"top":[
-{"title":"Say the file, the problem and how to check","evidence":"13 of 16 first prompts missed at least one of the three","action":"Instead of \"Fix the login bug\", write \"Fix the 401 after refresh in @auth/session.ts, then run npm test\"","saving":[40,120]},
-{"title":"Check changes before moving on","evidence":"7 of 8 edit tasks ended with no test, lint, type check or build","action":"End the prompt with \"run the tests and fix any failures\"","saving":[25,75]},
-{"title":"Create a CLAUDE.md","evidence":"2 of 3 active projects have none","action":"Run /init in each project, then trim the result","saving":[10,30]}],
-"fix":"Add \"Run the tests after every change\" to your personal CLAUDE.md?",
-"next":"Clear first prompts go from 19% to 42%, so Prompting moves from Basic to Practicing."},
-{"id":"ravi","name":"Ravi","label":"Mostly Practicing","run":"Third run","sessions":46,
-"areas":{"prompting":{"count":31,"total":60},"steering":{"count":138,"total":60},"context":{"count":10,"total":46},"checking":{"count":17,"total":37},"planning":{"count":4,"total":13},"memory":{"count":3,"total":4},"features":{"count":6,"total":12},"model":{"count":12,"total":35}},
-"progress":[{"habit":"Corrections per task","change":"2.9 to 2.3","status":"Improved"},{"habit":"Checked changes","change":"45% to 46%","status":"No change yet"}],
-"top":[
-{"title":"Stop retyping \"use pnpm\"","evidence":"Typed in 6 sessions this month","action":"Make it one CLAUDE.md rule","saving":[30,90]},
-{"title":"Plan before big changes","evidence":"9 of 13 big changes skipped plan mode","action":"Start with \"Plan the payment refactor first. List the files, then wait for my OK\"","saving":[25,75]},
-{"title":"Use the everyday model for quick tasks","evidence":"12 of 35 quick tasks ran on the top model","action":"Pick the model when the session starts","saving":null}],
-"fix":"Add \"Use pnpm, never npm\" to your personal CLAUDE.md?",
-"next":"\"Use pnpm\" wasn't typed again. The fix shows as Watching until the problem has stayed away for 2 months."},
-{"id":"meera","name":"Meera","label":"Mostly Advanced","run":"Sixth run","sessions":88,
-"areas":{"prompting":{"count":94,"total":120},"steering":{"count":144,"total":120},"context":{"count":3,"total":88},"checking":{"count":57,"total":80},"planning":{"count":8,"total":18},"memory":{"count":5,"total":5},"features":{"count":9,"total":12},"model":{"count":2,"total":50}},
-"progress":[{"habit":"Plan before big changes","change":"36% to 44%","status":"Improved"},{"habit":"\"Round money to 2 decimals\" rule","change":"No repeats in 2 months","status":"Fixed"}],
-"top":[
-{"title":"Narrow a risky permission rule","evidence":"Bash(*) allows every shell command","action":"Allow only the 4 commands you use","saving":null,"safety":true},
-{"title":"Turn a pasted checklist into a skill","evidence":"The same release steps were pasted 5 times","action":"Create a /release skill","saving":[20,60]},
-{"title":"Plan before big changes","evidence":"10 of 18 big changes skipped plan mode","action":"Start with \"Plan the cache change first, and list the risks\"","saving":[10,30]}],
-"fix":"Replace Bash(*) with the 4 exact commands seen in your logs?",
-"next":"The permission fix is rechecked. Planning reaches 56%, so it moves from Practicing to Advanced."}
+{"guide":{
+"clearPrompts": {"feature": "A specific prompt", "how": "Say what you want, the context and what a good result looks like. Use @ to include a file", "related": "Plan mode, CLAUDE.md", "docs": "https://code.claude.com/docs/en/best-practices#write-a-specific-prompt"},
+"corrections": {"feature": "/clear and one better prompt", "how": "After two failed corrections, start fresh with what you learned in the first message", "related": "/rewind, plan mode", "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"},
+"longLoops": {"feature": "/clear or /rewind", "how": "Go back to before it went wrong, or start fresh, instead of a third correction", "related": "Plan mode", "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"},
+"earlyStops": {"feature": "Esc", "how": "Stop Claude as soon as it drifts, then redirect", "related": "/rewind", "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"},
+"correctionCost": {"feature": "/rewind", "how": "Return to an earlier prompt, so failed attempts are not re-read", "related": "/clear", "docs": "https://code.claude.com/docs/en/checkpointing"},
+"pastedBulk": {"feature": "@file", "how": "Point to the file and say what to look for", "related": "Subagents", "docs": "https://code.claude.com/docs/en/best-practices#write-a-specific-prompt"},
+"overlong": {"feature": "/clear", "how": "Start fresh for each new task; /resume brings the old one back", "related": "/compact, /btw", "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"},
+"coldRestarts": {"feature": "/compact before a break", "how": "Compact at a natural stop, while the cache is still warm", "related": "/clear, /resume", "docs": "https://code.claude.com/docs/en/prompt-caching#cache-lifetime"},
+"cacheBreaks": {"feature": "Choose the model at the start", "how": "Set model and effort before the first prompt, not mid-task", "related": "/effort", "docs": "https://code.claude.com/docs/en/prompt-caching#switching-models"},
+"cacheEfficiency": {"feature": "Fewer mid-task changes", "how": "Keep one model and effort level; compact between tasks", "related": "/usage", "docs": "https://code.claude.com/docs/en/prompt-caching"},
+"unusedServers": {"feature": "/mcp", "how": "Turn off servers you don't use", "related": "/context", "docs": "https://code.claude.com/docs/en/mcp#disable-a-server-without-removing-it"},
+"plannedChanges": {"feature": "Plan mode", "how": "Start with /plan, agree the approach, then let Claude edit", "related": "Subagents", "docs": "https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode"},
+"checkedChanges": {"feature": "A check Claude can run", "how": "Ask for the test, build or comparison that proves the change", "related": "Stop hook, CLAUDE.md", "docs": "https://code.claude.com/docs/en/best-practices#give-claude-a-check-to-run"},
+"repeatedInstructions": {"feature": "CLAUDE.md, or an output style", "how": "Put project rules in CLAUDE.md. For length, tone or format, such as \"make it short\", set an output style", "related": "Hooks", "docs": "https://code.claude.com/docs/en/features-overview#build-your-setup-over-time"},
+"repeatedMistakes": {"feature": "CLAUDE.md", "how": "Write the correction once as a rule", "related": "Hooks, when it must never happen", "docs": "https://code.claude.com/docs/en/features-overview#build-your-setup-over-time"},
+"pastedProcedures": {"feature": "Skill", "how": "Save the steps once and run them with one command", "related": "Hooks, scheduled tasks", "docs": "https://code.claude.com/docs/en/skills#create-your-first-skill"},
+"memoryCoverage": {"feature": "/init", "how": "Create a CLAUDE.md for the project, then trim it", "related": "Auto memory", "docs": "https://code.claude.com/docs/en/memory"},
+"memoryHealth": {"feature": "A shorter CLAUDE.md", "how": "Keep it under 200 lines; move procedures into skills", "related": "Path-scoped rules, /doctor", "docs": "https://code.claude.com/docs/en/best-practices#keep-claude-md-short"},
+"powerFeatures": {"feature": "The feature that fits work already done", "how": "Try one, chosen from the person's own tasks", "related": "/powerup", "docs": "https://code.claude.com/docs/en/features-overview#match-features-to-your-goal"},
+"subagents": {"feature": "Subagents", "how": "Ask Claude to use a subagent for wide searches and side tasks", "related": "Worktrees", "docs": "https://code.claude.com/docs/en/sub-agents"},
+"modelFit": {"feature": "/model", "how": "Use the everyday model for routine work", "related": "/effort", "docs": "https://code.claude.com/docs/en/costs#choose-the-right-model"},
+"riskyRules": {"feature": "Permission rules", "how": "Replace wildcards with the exact commands used", "related": "Auto mode, sandboxing", "docs": "https://code.claude.com/docs/en/permissions"},
+"secretFiles": {"feature": "A deny rule", "how": "Add a Read deny rule for the file", "related": "Sandboxing", "docs": "https://code.claude.com/docs/en/permissions"},
+"skipPermissions": {"feature": "Auto mode or allow rules", "how": "Keep checks on and pre-approve safe commands", "related": "Sandboxing", "docs": "https://code.claude.com/docs/en/permission-modes"}
+},
+"users":[
+{"id": "asha", "name": "Asha", "label": "Mostly Basic", "run": "First run", "firstRun": true, "sessions": 14, "areas": {"prompting": {"count": 3, "total": 16}, "steering": {"count": 58, "total": 16}, "context": {"count": 2, "total": 14}, "checking": {"count": 1, "total": 8}, "planning": {"count": 1, "total": 2}, "memory": {"count": 1, "total": 3}, "features": {"count": 2, "total": 12}, "model": {"count": 5, "total": 10}}, "progress": [], "top": [{"title": "Say the file, the problem and how to check", "evidence": "13 of 16 first prompts missed at least one of the three", "action": "Instead of \"Fix the login bug\", write \"Fix the 401 after refresh in @auth/session.ts, then run npm test\"", "kind": "time", "saving": [40, 120], "feature": "A specific prompt", "related": "Plan mode, CLAUDE.md", "docs": "https://code.claude.com/docs/en/best-practices#write-a-specific-prompt", "metric": "clearPrompts"}, {"title": "Check changes before moving on", "evidence": "7 of 8 edit tasks ended with no test, lint, type check or build", "action": "End the prompt with \"run the tests and fix any failures\"", "kind": "time", "saving": [25, 75], "feature": "A check Claude can run", "related": "Stop hook, CLAUDE.md", "docs": "https://code.claude.com/docs/en/best-practices#give-claude-a-check-to-run", "metric": "checkedChanges"}, {"title": "Create a CLAUDE.md", "evidence": "2 of 3 active projects have none", "action": "Run /init in each project, then trim the result", "kind": "setup", "feature": "/init", "related": "Auto memory", "docs": "https://code.claude.com/docs/en/memory", "metric": "memoryCoverage"}], "fix": "Add \"Run the tests after every change\" to your personal CLAUDE.md?", "next": "Clear first prompts go from 19% to 46%. That beats the 45% target for the month, and Prompting moves from Basic to Practicing.", "metrics": {"longLoops": 56, "earlyStops": 14, "correctionCost": 38, "pastedBulk": 6, "coldRestarts": 21, "cacheBreaks": 14, "cacheEfficiency": 92, "unusedServers": 50, "repeatedInstructions": 21, "repeatedMistakes": 5, "pastedProcedures": 0, "memoryHealth": 0, "subagents": 0, "riskyRules": 0, "secretFiles": 0, "skipPermissions": 0, "turns": 6.2, "savings": 22}, "firstTurns": 6.2, "details": {"clearPrompts": {"cause": "The file, the goal or the way to check was missing, so Claude had to guess. These tasks cost about 160 minutes in corrections.", "logs": [{"when": "Dec 9", "where": "web-login", "said": "Fix the login bug", "happened": "Claude changed the wrong file. 5 corrections followed"}, {"when": "Dec 4", "where": "client email", "said": "Write a mail to the client about the delay", "happened": "Too long and too formal. 4 corrections followed"}], "better": ["Write a mail to the client about the delay", "Write a 5-line email to our client. The release moves from Friday to Tuesday because of a failed payment test. Friendly tone, and end with the new date."]}, "corrections": {"cause": "Most corrections added a detail that could have been in the first message.", "logs": [{"when": "Dec 9", "where": "web-login", "said": "No, not that page, the one after refresh", "happened": "Third correction in the same task"}, {"when": "Dec 2", "where": "reports", "said": "I meant last month, not this month", "happened": "Claude rebuilt the whole table"}], "better": ["Make the sales report", "Make a table of November sales by region from @data/sales.csv, with a total row."]}, "longLoops": {"cause": "The chat kept going after two failed tries, so old attempts stayed in Claude's view.", "logs": [{"when": "Dec 9", "where": "web-login", "said": "Still not working", "happened": "7 corrections before it worked"}, {"when": "Dec 5", "where": "invoice-app", "said": "No, try again", "happened": "5 corrections, then the task was left"}]}, "earlyStops": {"cause": "Most redirects came after Claude had finished the wrong work.", "logs": [{"when": "Dec 5", "where": "invoice-app", "said": "That's not what I asked", "happened": "Claude had already changed 3 files"}]}, "correctionCost": {"cause": "Every correction re-reads the failed attempts before it.", "logs": [{"when": "Dec 9", "where": "web-login", "said": "Still not working", "happened": "The last 4 turns used more than the first 8"}]}, "turns": {"cause": "Corrections are more than half of the turns.", "logs": [{"when": "Dec 9", "where": "web-login", "said": "Fix the login bug", "happened": "14 turns for one fix"}]}, "pastedBulk": {"cause": "The whole file was pasted when Claude could have read the part it needed.", "logs": [{"when": "Dec 3", "where": "reports", "said": "[412 lines of CSV] what is wrong here?", "happened": "Only 6 lines mattered"}]}, "overlong": {"cause": "New tasks were started in the same chat.", "logs": [{"when": "Dec 5", "where": "invoice-app", "said": "Now help me with the monthly report", "happened": "The chat was already full from the invoice work"}]}, "coldRestarts": {"cause": "Coming back to a long chat after a break makes Claude load it all again.", "logs": [{"when": "Dec 4", "where": "invoice-app", "said": "ok continue", "happened": "Returned after 3 hours"}]}, "cacheBreaks": {"cause": "The model was changed in the middle of a task.", "logs": [{"when": "Dec 8", "where": "web-login", "said": "/model", "happened": "Switched models 20 turns into the chat"}]}, "unusedServers": {"cause": "1 of 2 connected servers was never used this month.", "logs": [{"when": "This month", "where": "calendar server", "said": null, "happened": "Connected, with no calls in 30 days"}]}, "checkedChanges": {"cause": "7 of 8 edit tasks ended without a check. Problems found later cost about 100 minutes.", "logs": [{"when": "Dec 8", "where": "web-login", "said": "thanks, looks good", "happened": "No test ran. The same bug came back the next day"}, {"when": "Dec 3", "where": "reports", "said": "ok done", "happened": "The total was wrong and was fixed later"}]}, "repeatedInstructions": {"cause": "The same instruction was typed in 3 of 14 sessions.", "logs": [{"when": "Dec 9", "where": "web-login", "said": "explain in simple words", "happened": "Also typed on Dec 2 and Dec 5"}]}, "repeatedMistakes": {"cause": "Claude made the same mistake in 3 sessions, because the correction stayed in each chat.", "logs": [{"when": "Dec 8", "where": "reports", "said": "Dates should be day first", "happened": "Also corrected on Dec 1 and Dec 4"}]}, "memoryCoverage": {"cause": "2 of 3 active projects have no CLAUDE.md, so Claude starts each chat without the project's rules.", "logs": [{"when": "This month", "where": "web-login", "said": null, "happened": "No CLAUDE.md, 6 sessions"}, {"when": "This month", "where": "reports", "said": null, "happened": "No CLAUDE.md, 3 sessions"}]}, "powerFeatures": {"cause": "2 of 12 used: CLAUDE.md and resume. Plan mode fits the work already being done.", "logs": [{"when": "Dec 5", "where": "invoice-app", "said": "Change how invoices are saved", "happened": "A change across 5 files, with no plan first"}]}, "subagents": {"cause": "Wide searches filled the main chat.", "logs": [{"when": "Dec 8", "where": "web-login", "said": "Find everywhere we check the login", "happened": "Claude read 22 files in the main chat"}]}, "modelFit": {"cause": "5 of 10 quick tasks ran on the most expensive model.", "logs": [{"when": "Dec 4", "where": "client email", "said": "Fix the spelling in this line", "happened": "Ran on the top model"}]}, "savings": {"cause": "Most of it comes from unclear first prompts and unchecked changes.", "logs": [{"when": "This month", "where": "All projects", "said": null, "happened": "Clear first prompts, then Checked changes, are the biggest parts"}]}}},
+{"id": "ravi", "name": "Ravi", "label": "Mostly Practicing", "run": "Third run", "sessions": 46, "areas": {"prompting": {"count": 31, "total": 60}, "steering": {"count": 138, "total": 60}, "context": {"count": 10, "total": 46}, "checking": {"count": 17, "total": 37}, "planning": {"count": 4, "total": 13}, "memory": {"count": 3, "total": 4}, "features": {"count": 6, "total": 12}, "model": {"count": 12, "total": 35}}, "progress": [{"habit": "Corrections per task", "change": "2.9 to 2.3", "target": "2.2 or less", "status": "Improved"}, {"habit": "Checked changes", "change": "45% to 46%", "target": "53% or more", "status": "No change yet"}], "top": [{"title": "Stop retyping \"use pnpm\"", "evidence": "Typed in 6 sessions this month", "action": "Write it once as a CLAUDE.md rule", "kind": "time", "saving": [30, 90], "feature": "CLAUDE.md", "related": "Hooks", "docs": "https://code.claude.com/docs/en/features-overview#build-your-setup-over-time", "metric": "repeatedInstructions"}, {"title": "Plan before big changes", "evidence": "9 of 13 big changes skipped plan mode", "action": "Start with \"Plan the payment refactor first. List the files, then wait for my OK\"", "kind": "time", "saving": [25, 75], "feature": "Plan mode", "related": "Subagents", "docs": "https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode", "metric": "plannedChanges"}, {"title": "Use the everyday model for quick tasks", "evidence": "12 of 35 quick tasks ran on the top model", "action": "Pick the everyday model when the session starts", "kind": "usage", "saving": [3, 9], "feature": "/model", "related": "/effort", "docs": "https://code.claude.com/docs/en/costs#choose-the-right-model", "metric": "modelFit"}], "fix": "Add \"Use pnpm, never npm\" to your personal CLAUDE.md?", "next": "\"Use pnpm\" wasn't typed again. The fix shows as Watching until the problem has stayed away for 2 months.", "metrics": {"longLoops": 32, "earlyStops": 36, "correctionCost": 21, "pastedBulk": 3, "coldRestarts": 13, "cacheBreaks": 9, "cacheEfficiency": 95, "unusedServers": 25, "repeatedInstructions": 13, "repeatedMistakes": 4, "pastedProcedures": 0, "memoryHealth": 33, "subagents": 7, "riskyRules": 0, "secretFiles": 0, "skipPermissions": 0, "turns": 5.1, "savings": 14}, "firstTurns": 6.0, "details": {"clearPrompts": {"cause": "29 of 60 first prompts missed the file, the goal or the check.", "logs": [{"when": "Dec 10", "where": "payments-api", "said": "Refunds are failing, please fix", "happened": "Claude asked which refunds. 2 corrections followed"}, {"when": "Dec 6", "where": "release notes", "said": "Summarise this week's changes", "happened": "It was written for developers, not for support"}], "better": ["Refunds are failing, please fix", "Partial refunds return a 500 in @src/refunds.ts since Monday. Find the cause, fix it, and run the refund tests."]}, "corrections": {"cause": "Corrections often changed the scope after Claude had started.", "logs": [{"when": "Dec 10", "where": "payments-api", "said": "Only partial refunds, leave the full ones", "happened": "Claude undid part of its change"}], "better": ["Clean up the checkout page", "Remove unused styles from @checkout/page.css only. Don't change the layout. Show me the list before deleting."]}, "longLoops": {"cause": "19 of 60 tasks needed 3 or more corrections.", "logs": [{"when": "Dec 7", "where": "checkout-web", "said": "Still flickering", "happened": "6 corrections in one chat"}, {"when": "Dec 2", "where": "payments-api", "said": "Same error again", "happened": "4 corrections, then a fresh chat fixed it"}]}, "earlyStops": {"cause": "Claude was often left to finish before being redirected.", "logs": [{"when": "Dec 7", "where": "checkout-web", "said": "Stop, wrong component", "happened": "Stopped only after 4 files had changed"}]}, "correctionCost": {"cause": "Failed attempts stay in the chat and are read again on every turn.", "logs": [{"when": "Dec 7", "where": "checkout-web", "said": "Still flickering", "happened": "The last 6 turns used half of that session"}]}, "turns": {"cause": "Tasks with a plan took fewer turns than tasks without one.", "logs": [{"when": "Dec 7", "where": "checkout-web", "said": "Fix the flicker on load", "happened": "13 turns"}]}, "pastedBulk": {"cause": "Long logs were pasted instead of being read from a file.", "logs": [{"when": "Dec 2", "where": "payments-api", "said": "[900 lines of server log] why does this fail?", "happened": "The error was in the last 20 lines"}]}, "overlong": {"cause": "10 of 46 sessions ran until Claude had to shorten the chat by itself.", "logs": [{"when": "Dec 7", "where": "checkout-web", "said": "Next, the payment form", "happened": "Third task in the same chat"}, {"when": "Nov 28", "where": "payments-api", "said": "One more thing", "happened": "Started after 60 turns"}]}, "coldRestarts": {"cause": "Long chats were picked up again after lunch or the next day.", "logs": [{"when": "Dec 8", "where": "payments-api", "said": "continue", "happened": "Returned after 2 hours"}]}, "cacheBreaks": {"cause": "The model was switched during the task instead of at the start.", "logs": [{"when": "Dec 3", "where": "ops-scripts", "said": "/model", "happened": "Switched twice in one session"}]}, "unusedServers": {"cause": "1 of 4 connected servers was never used this month.", "logs": [{"when": "This month", "where": "design server", "said": null, "happened": "Connected, with no calls in 30 days"}]}, "plannedChanges": {"cause": "9 of 13 big changes started without a plan. Rework cost about 100 minutes.", "logs": [{"when": "Dec 10", "where": "payments-api", "said": "Refactor the payment module", "happened": "11 files changed, then 3 corrections about the approach"}, {"when": "Dec 1", "where": "checkout-web", "said": "Move the form to the new design", "happened": "7 files changed, half of them twice"}]}, "checkedChanges": {"cause": "20 of 37 edit tasks ended with no test, lint, type check or build.", "logs": [{"when": "Dec 9", "where": "ops-scripts", "said": "great, next one", "happened": "The script failed that night"}]}, "repeatedInstructions": {"cause": "Typed in 6 of 46 sessions. Repeating it and fixing the result cost about 120 minutes.", "logs": [{"when": "Dec 10", "where": "payments-api", "said": "use pnpm, not npm", "happened": "Claude had already run npm install"}, {"when": "Dec 6", "where": "checkout-web", "said": "pnpm please", "happened": "Sixth session this month"}]}, "repeatedMistakes": {"cause": "Claude keeps using the old API path, because the correction stayed in the chat.", "logs": [{"when": "Dec 8", "where": "checkout-web", "said": "It's /v2/orders, not /v1", "happened": "Also corrected on Nov 26 and Dec 2"}]}, "memoryCoverage": {"cause": "1 of 4 active projects has no CLAUDE.md.", "logs": [{"when": "This month", "where": "ops-scripts", "said": null, "happened": "No CLAUDE.md, 5 sessions"}]}, "memoryHealth": {"cause": "1 of 3 CLAUDE.md files is too long, so Claude can miss rules in it.", "logs": [{"when": "This month", "where": "payments-api", "said": null, "happened": "340 lines, with the test steps written twice"}]}, "powerFeatures": {"cause": "6 of 12 used. Skills and hooks fit work already being done.", "logs": [{"when": "Dec 6", "where": "checkout-web", "said": "pnpm please", "happened": "A hook could block npm every time"}]}, "modelFit": {"cause": "12 of 35 quick tasks ran on the top model, using about 12% of the month's usage.", "logs": [{"when": "Dec 9", "where": "ops-scripts", "said": "Rename this variable", "happened": "Ran on the top model"}, {"when": "Dec 5", "where": "release notes", "said": "Make this line shorter", "happened": "Ran on the top model"}]}, "savings": {"cause": "Most of it comes from repeated instructions and big changes made without a plan.", "logs": [{"when": "This month", "where": "All projects", "said": null, "happened": "Repeated instructions, then Plan before big changes, are the biggest parts"}]}}},
+{"id": "meera", "name": "Meera", "label": "Mostly Advanced", "run": "Sixth run", "sessions": 88, "areas": {"prompting": {"count": 94, "total": 120}, "steering": {"count": 144, "total": 120}, "context": {"count": 3, "total": 88}, "checking": {"count": 57, "total": 80}, "planning": {"count": 8, "total": 18}, "memory": {"count": 5, "total": 5}, "features": {"count": 9, "total": 12}, "model": {"count": 2, "total": 50}}, "progress": [{"habit": "Plan before big changes", "change": "36% to 44%", "target": "43% or more", "status": "Target met"}, {"habit": "\"Round money to 2 decimals\" rule", "change": "No repeats in 2 months", "target": "No repeats", "status": "Fixed"}], "top": [{"title": "Narrow a risky permission rule", "evidence": "Bash(*) allows every shell command", "action": "Allow only the 4 commands you use", "kind": "safety", "feature": "Permission rules", "related": "Auto mode, sandboxing", "docs": "https://code.claude.com/docs/en/permissions", "metric": "riskyRules"}, {"title": "Turn a pasted checklist into a skill", "evidence": "The same release steps were pasted 5 times", "action": "Create a /release skill", "kind": "time", "saving": [20, 60], "feature": "Skill", "related": "Hooks, scheduled tasks", "docs": "https://code.claude.com/docs/en/skills#create-your-first-skill", "metric": "pastedProcedures"}, {"title": "Plan before big changes", "evidence": "10 of 18 big changes skipped plan mode", "action": "Start with \"Plan the cache change first, and list the risks\"", "kind": "time", "saving": [10, 30], "feature": "Plan mode", "related": "Subagents", "docs": "https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode", "metric": "plannedChanges"}], "fix": "Replace Bash(*) with the 4 exact commands seen in your logs?", "next": "The permission fix is rechecked. Planning reaches 56%, past its 50% target, so it moves from Practicing to Advanced.", "metrics": {"longLoops": 8, "earlyStops": 58, "correctionCost": 9, "pastedBulk": 1, "coldRestarts": 5, "cacheBreaks": 2, "cacheEfficiency": 97, "unusedServers": 0, "repeatedInstructions": 0, "repeatedMistakes": 0, "pastedProcedures": 4, "memoryHealth": 0, "subagents": 31, "riskyRules": 8, "secretFiles": 0, "skipPermissions": 0, "turns": 3.4, "savings": 6}, "firstTurns": 4.0, "details": {"turns": {"cause": "Already low. Big changes without a plan take the most turns.", "logs": [{"when": "Dec 8", "where": "cache-service", "said": "Change how the cache expires", "happened": "9 turns"}]}, "pastedBulk": {"cause": "One long log was pasted.", "logs": [{"when": "Dec 3", "where": "billing-core", "said": "[260 lines of test output] which one matters?", "happened": "The failing test was in the last 15 lines"}]}, "coldRestarts": {"cause": "4 of 88 sessions were picked up again after the cache expired.", "logs": [{"when": "Dec 2", "where": "infra", "said": "continue with the second part", "happened": "Returned after 90 minutes"}]}, "cacheBreaks": {"cause": "2 of 88 sessions changed the model partway.", "logs": [{"when": "Dec 4", "where": "billing-core", "said": "/model", "happened": "Switched 15 turns in"}]}, "plannedChanges": {"cause": "10 of 18 big changes skipped the plan. Rework cost about 40 minutes.", "logs": [{"when": "Dec 8", "where": "cache-service", "said": "Change how the cache expires", "happened": "6 files changed, then the approach changed"}, {"when": "Nov 30", "where": "infra", "said": "Split the deploy job", "happened": "5 files changed, 2 of them undone"}]}, "pastedProcedures": {"cause": "The same release checklist was pasted 5 times, which cost about 80 minutes.", "logs": [{"when": "Dec 9", "where": "billing-core", "said": "Release steps: 1. run tests 2. bump version 3. write notes…", "happened": "Fifth time this month"}, {"when": "Dec 2", "where": "cache-service", "said": "Do the release: tests, version, notes, tag", "happened": "Same steps in different words"}]}, "riskyRules": {"cause": "1 of 12 allow rules is too wide. It lets any shell command run without asking.", "logs": [{"when": "This month", "where": "Personal settings", "said": null, "happened": "Bash(*) is allowed. Only 4 commands were used"}]}, "savings": {"cause": "Little is left. Most of it is the pasted checklist.", "logs": [{"when": "This month", "where": "All projects", "said": null, "happened": "Pasted procedures, then Plan before big changes, are the biggest parts"}]}}}
 ]}
 </script>
 
 <script id="journey-logic">
 "use strict";
-// Level rules from requirements-v3.md section 2.7. Keep the two in step.
+// Level rules from requirements-v4.md section 3.3. Keep the two in step.
 // `practicing` and `advanced` are the thresholds for reaching each level.
 const AREAS = [
   {id: "prompting", name: "Prompting", unit: "percent", higher: true, practicing: 35, advanced: 70, text: "clear first prompts"},
@@ -136,12 +143,91 @@ function describe(area, counts) {
   const words = area.higher ? (target === 100 ? shown : `${shown} or more`) : toAdvanced ? `under ${shown}` : `${shown} or less`;
   return {...result, number, next: `${toAdvanced ? "Advanced" : "Practicing"} at ${words}`};
 }
+
+// The 26 metrics and their targets, from requirements-v4.md section 4.2. Keep the two in step.
+// `area` metrics take their number from the area counts. `strict` means "under", not "or less".
+// `direct` metrics are one-time fixes, so next month's target is the final target.
+const METRICS = [
+  {id: "clearPrompts", area: "prompting", name: "Clear first prompts", group: "Prompts and corrections", measure: "First prompts that are clear", higher: true, target: 70},
+  {id: "corrections", area: "steering", name: "Corrections per task", group: "Prompts and corrections", measure: "Average corrections in a task", unit: "number", strict: true, target: 1.5},
+  {id: "longLoops", name: "Long loops", group: "Prompts and corrections", measure: "Tasks with 3 or more corrections", strict: true, target: 10},
+  {id: "earlyStops", name: "Early stops", group: "Prompts and corrections", measure: "Redirects made by stopping Claude early", higher: true, target: 50},
+  {id: "correctionCost", name: "Cost of corrections", group: "Prompts and corrections", measure: "Usage spent on corrections", strict: true, target: 10},
+  {id: "turns", name: "Turns per task", group: "Prompts and corrections", measure: "Average turns in a task", unit: "number", fromFirst: 0.8},
+  {id: "pastedBulk", name: "Pasted bulk", group: "Long chats and wasted usage", measure: "Messages with a very large paste", target: 0},
+  {id: "overlong", area: "context", name: "Overlong sessions", group: "Long chats and wasted usage", measure: "Sessions that hit automatic compaction", strict: true, target: 10},
+  {id: "coldRestarts", name: "Cold restarts", group: "Long chats and wasted usage", measure: "Sessions resumed after the cache expired", target: 0},
+  {id: "cacheBreaks", name: "Cache breaks", group: "Long chats and wasted usage", measure: "Sessions where a model switch reset the cache", target: 0},
+  {id: "cacheEfficiency", name: "Cache efficiency", group: "Long chats and wasted usage", measure: "Input read from the cache", higher: true, target: 90},
+  {id: "unusedServers", name: "Unused MCP servers", group: "Long chats and wasted usage", measure: "Connected servers never used", direct: true, target: 0},
+  {id: "plannedChanges", area: "planning", name: "Plan before big changes", group: "Planning and checking", measure: "Big changes planned first", higher: true, target: 50},
+  {id: "checkedChanges", area: "checking", name: "Checked changes", group: "Planning and checking", measure: "Edit tasks checked before they ended", higher: true, target: 60},
+  {id: "repeatedInstructions", name: "Repeated instructions", group: "Repeated work", measure: "Sessions where a known instruction was typed again", target: 0},
+  {id: "repeatedMistakes", name: "Repeated mistakes", group: "Repeated work", measure: "Corrections for a mistake seen in 3 or more sessions", target: 0},
+  {id: "pastedProcedures", name: "Pasted procedures", group: "Repeated work", measure: "Tasks that ask for the same steps again", target: 0},
+  {id: "memoryCoverage", area: "memory", name: "CLAUDE.md coverage", group: "Repeated work", measure: "Active projects with a CLAUDE.md", higher: true, direct: true, target: 100},
+  {id: "memoryHealth", name: "CLAUDE.md health", group: "Repeated work", measure: "CLAUDE.md files that are too long or repeat lines", direct: true, target: 0},
+  {id: "powerFeatures", area: "features", name: "Power features used", group: "Features and model", measure: "Power features used, out of those that apply", higher: true, whole: true, target: 200 / 3},
+  {id: "subagents", name: "Subagent use", group: "Features and model", measure: "Sessions that used a subagent", higher: true, direct: true, anyUse: true, target: 0},
+  {id: "modelFit", area: "model", name: "Model fit", group: "Features and model", measure: "Quick tasks on the top model", strict: true, target: 10},
+  {id: "riskyRules", name: "Risky allow rules", group: "Safety", measure: "Allow rules that are too wide", direct: true, target: 0},
+  {id: "secretFiles", name: "Secret files touched", group: "Safety", measure: "Sessions that opened a secret file", direct: true, target: 0},
+  {id: "skipPermissions", name: "Skip-permissions mode", group: "Safety", measure: "Sessions with permission checks off", direct: true, target: 0},
+  {id: "savings", name: "Potential savings", group: "Result", measure: "Time that could still be saved", strict: true, target: 5}
+];
+
+// Next month's target from requirements-v4.md section 4.1: halve the gap, or finish it when it is small.
+// `total` is the number of features that apply, used only by the metric counted in whole features.
+function goalFor(metric, value, {firstValue, total} = {}) {
+  const number = metric.unit === "number";
+  const target = metric.fromFirst ? Math.round(firstValue * metric.fromFirst * 10) / 10 : metric.target;
+  if (!Number.isFinite(target)) throw new RangeError(`${metric.id} needs a first value`);
+  const round = n => number ? Math.round(n * 10) / 10 : Math.round(n);
+  const show = n => number ? n.toFixed(1) : `${round(n)}%`;
+  const final = metric.anyUse ? "Over 0%" : metric.strict ? `Under ${show(target)}`
+    : (metric.higher && target === 100) || (!metric.higher && target === 0) ? show(target)
+    : `${show(target)} or ${metric.higher ? "more" : "less"}`;
+  if (value === null) return {now: "Not enough data yet", next: "Set when there is enough data", target: final, met: false};
+  if (!Number.isFinite(value) || value < 0 || (!number && value > 100)) throw new RangeError(`Invalid value for ${metric.id}`);
+  const now = show(value);
+  const met = metric.anyUse || metric.strict ? (metric.higher ? value > target : value < target)
+    : metric.higher ? value >= target - 1e-9 : value <= target;
+  if (met) return {now, next: "Keep it", target: final, met};
+  const start = round(value);
+  const small = number ? target * 0.2 : 10;
+  if (metric.direct || Math.abs(start - target) <= small + 1e-9) return {now, next: final, target: final, met};
+  let middle = (start + target) / 2;
+  if (metric.whole) middle = Math.ceil((value + target) / 200 * total - 1e-9) * 100 / total;
+  else if (number) middle = Math.floor(middle * 10 + 1e-9) / 10;
+  else middle = metric.higher ? Math.ceil(middle) : Math.floor(middle);
+  return {now, next: `${show(middle)} or ${metric.higher ? "more" : "less"}`, target: final, met};
+}
+
+function metricFor(user, metric) {
+  const counts = metric.area && user.areas[metric.area];
+  const result = counts && levelFor(AREAS.find(a => a.id === metric.area), counts);
+  let value = user.metrics[metric.id];
+  if (result) value = !result.level ? null : metric.unit === "number" ? result.value : counts.count * 100 / counts.total;
+  if (value === undefined) throw new RangeError(`${user.id} has no value for ${metric.id}`);
+  return goalFor(metric, value, {firstValue: user.firstTurns, total: counts?.total});
+}
+
+// Saving types from requirements-v4.md section 4.3.
+function savingLabel({kind, saving}) {
+  switch (kind) {
+    case "time": return `${saving[0]}–${saving[1]} min a month`;
+    case "usage": return `${saving[0]}–${saving[1]}% of usage`;
+    case "setup": return "Setup";
+    case "safety": return "Safety";
+    default: throw new RangeError(`Unknown saving type: ${kind}`);
+  }
+}
 </script>
 
 <script id="journey-ui">
 "use strict";
 (() => {
-  const {users} = JSON.parse(document.getElementById("journey-data").textContent);
+  const {users, guide} = JSON.parse(document.getElementById("journey-data").textContent);
   const choices = document.getElementById("choices");
   const steps = document.getElementById("steps");
   const status = document.getElementById("status");
@@ -157,37 +243,115 @@ function describe(area, counts) {
     el("span", {className: "num", ariaHidden: "true"}, String(number)),
     el("div", {}, el("h2", {}, title), ...body));
 
+  // Each cell carries its column name, shown on narrow screens where the header row is hidden.
+  const cell = (label, ...content) => { const td = el("td", {}, ...content); td.dataset.label = label; return td; };
+  const header = names => el("thead", {}, el("tr", {}, ...names.map(t => el("th", {scope: "col"}, t))));
+
   function levels(user) {
-    const head = el("tr", {}, ...["Area", "Your number", "Level", "Next level"].map(t => el("th", {scope: "col"}, t)));
     const rows = AREAS.map(area => {
       const d = describe(area, user.areas[area.id]);
-      const level = el("td", {}, d.level ? badge(d.level, d.level.toLowerCase()) : badge("Not enough data yet"));
+      const goal = metricFor(user, METRICS.find(m => m.area === area.id));
+      const level = cell("Level", d.level ? badge(d.level, d.level.toLowerCase()) : badge("Not enough data yet"));
       if (d.closeTo) level.append(el("div", {className: "soft small"}, `Close to ${d.closeTo}`));
-      return el("tr", {}, el("th", {scope: "row"}, area.name), el("td", {}, d.number), level, el("td", {}, d.next));
+      if (d.level !== "Advanced") level.append(el("div", {className: "soft small"}, d.next));
+      return el("tr", {}, el("th", {scope: "row"}, area.name), cell("Now", d.number), cell("Next month", goal.next), cell("Target", goal.target), level);
     });
-    return el("table", {}, el("caption", {}, "One level for each area, set from the number beside it"), el("thead", {}, head), el("tbody", {}, ...rows));
+    return el("table", {}, el("caption", {}, "One level for each area, set from the number beside it"), header(["Area", "Now", "Next month", "Target", "Level"]), el("tbody", {}, ...rows));
+  }
+
+  const facts = pairs => el("dl", {}, ...pairs.flatMap(([term, ...content]) => [el("dt", {}, term), el("dd", {}, ...content)]));
+  const part = (title, ...content) => el("section", {className: "part"}, el("h3", {}, title), ...content);
+
+  // What opens when a metric is clicked: the examples behind it, then advice from both coaches.
+  function drillDown(user, metric) {
+    const goal = metricFor(user, metric), detail = user.details[metric.id], advice = guide[metric.id];
+    const body = [];
+    if (detail) {
+      body.push(part("Examples from your logs", el("ul", {className: "logs"}, ...detail.logs.map(x => el("li", {},
+        el("div", {className: "soft small"}, `${x.when} · ${x.where}`), ...(x.said ? [el("q", {}, x.said)] : []), el("div", {}, x.happened))))),
+        part("Why it happened and what it cost", p(detail.cause)));
+      if (detail.better) body.push(part("Prompt and loop coach: ask it this way", facts([["You asked", el("q", {}, detail.better[0])], ["Better", el("q", {}, detail.better[1])]])));
+    } else {
+      body.push(p(goal.met ? "Target met, so there is nothing to fix here." : "There is too little evidence this month to show examples or set a monthly target."));
+    }
+    if (advice) body.push(part(goal.met ? "Feature coach: what keeps it there" : "Feature coach: the best Claude feature for this",
+      facts([["Best feature", el("strong", {}, advice.feature)], ["How to use it", advice.how], ["Related", advice.related]]),
+      el("p", {className: "small"}, el("a", {href: advice.docs, target: "_blank", rel: "noopener noreferrer"}, `Claude docs: ${advice.feature}`))));
+    return body;
+  }
+
+  function metricRows(user, metric) {
+    const goal = metricFor(user, metric), id = `detail-${metric.id}`;
+    const button = el("button", {type: "button", className: "open"}, metric.name);
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", id);
+    const detail = el("tr", {id, className: "detail", hidden: true}, el("td", {colSpan: 4}, ...drillDown(user, metric)));
+    button.addEventListener("click", () => {
+      detail.hidden = !detail.hidden;
+      button.setAttribute("aria-expanded", String(!detail.hidden));
+    });
+    return [el("tr", {}, el("th", {scope: "row"}, button, el("div", {className: "soft small measure"}, metric.measure)),
+      cell("Now", goal.now), cell("Next month", goal.met ? badge("Keep it", "advanced") : goal.next), cell("Target", goal.target)), detail];
+  }
+
+  function openMetric(id) {
+    const button = document.querySelector(`[aria-controls="detail-${id}"]`);
+    if (button.getAttribute("aria-expanded") === "false") button.click();
+    button.focus({preventScroll: true});
+    button.scrollIntoView({block: "start"});
+  }
+
+  function allMetrics(user) {
+    const groups = [...new Set(METRICS.map(m => m.group))];
+    const bodies = groups.map(group => el("tbody", {},
+      el("tr", {className: "group"}, el("th", {scope: "rowgroup", colSpan: 4}, group)),
+      ...METRICS.filter(m => m.group === group).flatMap(metric => metricRows(user, metric))));
+    return el("table", {}, el("caption", {}, "Click a metric to see the examples behind it and what to do. Next month's target goes halfway to the final target, or all the way when the gap is small or one fix closes it"),
+      header(["Metric", "Now", "Next month", "Target"]), ...bodies);
   }
 
   const progress = user => user.progress.length
-    ? user.progress.map(x => el("div", {className: "card row"}, el("strong", {}, x.habit), el("span", {}, x.change),
+    ? user.progress.map(x => el("div", {className: "card row"}, el("strong", {}, x.habit), el("span", {}, x.change), el("span", {className: "soft"}, `Target: ${x.target}`),
         badge(x.status, x.status === "No change yet" ? "" : "advanced")))
     : [p("Hidden on the first run. It appears from the second run.", "soft")];
 
+  const goalLine = (user, id) => {
+    const goal = metricFor(user, METRICS.find(m => m.id === id));
+    return goal.next === goal.target ? `Now ${goal.now} → target for next month ${goal.target}` : `Now ${goal.now} → next month ${goal.next} → target ${goal.target}`;
+  };
+  const moreButton = action => {
+    const button = el("button", {type: "button", className: "link"}, "See the examples behind this");
+    button.addEventListener("click", () => openMetric(action.metric));
+    return button;
+  };
   const actions = user => user.top.map((a, i) => el("div", {className: "card"},
     el("p", {className: "row"}, el("strong", {}, `${i + 1}. ${a.title}`),
-      a.safety ? badge("Safety", "safety") : badge(a.saving ? `${a.saving[0]}–${a.saving[1]} min a month` : "Saves tokens")),
-    p(a.evidence, "soft"), p(`Try this: ${a.action}`)));
+      badge(savingLabel(a), a.kind === "safety" ? "safety" : "")),
+    el("dl", {}, ...[["What you did", a.evidence], ["Your goal", goalLine(user, a.metric)], ["Best feature", a.feature], ["How to use it", a.action], ["Related", a.related]]
+      .flatMap(([term, text]) => [el("dt", {}, term), el("dd", {}, text)])),
+    el("p", {className: "small"}, el("a", {href: a.docs, target: "_blank", rel: "noopener noreferrer"}, `Claude docs: ${a.feature}`)),
+    moreButton(a)));
 
   function show(user) {
     steps.replaceChildren(
-      step(1, "Run the coach", el("p", {}, "Types ", el("code", {}, "/usage-coach"), ". The report opens in the browser."),
-        p(`${user.run}, ${user.sessions} sessions in the last 30 days`, "soft")),
+      step(1, "Run the coach", el("p", {}, "Types ", el("code", {}, "/usage-coach"), ". This one command runs Claude's built-in insights, joins them with the logs, and opens the report in the browser."),
+        p(`${user.run}, ${user.sessions} sessions in the last 30 days`, "soft"),
+        ...(user.firstRun ? [el("div", {className: "card"}, p("First run only. Claude asks in the chat:", "soft"),
+          p("I'll read your Claude Code logs and settings on this computer, and run /insights, which uses some of your plan. Sampled prompts are processed by the Claude model you already use. The report stays on this computer, and nothing is shared unless you share it. You can exclude any project first. Continue?"),
+          p("Nothing is read without a yes.", "soft small"))] : [])),
       step(2, "Where you are today", levels(user)),
       step(3, "Progress on last month's priorities", ...progress(user)),
       step(4, "Start here: your top 3", ...actions(user), p("Savings are estimates. Every other finding is listed below these, in priority order.", "soft small")),
-      step(5, "Fix for good, then recheck next month",
+      step(5, "All 26 metrics: now, next month and target", allMetrics(user)),
+      step(6, "Fix for good, then recheck next month",
         el("div", {className: "card"}, p("Claude asks in the chat:", "soft"), p(user.fix), p("It shows the exact change first, and writes nothing without a yes. Any fix can be undone.", "soft small")),
-        el("p", {}, el("strong", {}, "Example of the next run: "), user.next)));
+        el("p", {}, el("strong", {}, "Example of the next run: "), user.next)),
+      step(7, "Share a summary, only if you want to",
+        p("Types /usage-coach share. It makes a small file on this computer. You see all of it first, then send it yourself."),
+        el("div", {className: "card"},
+          p("In it: the month, the numbers you leave ticked, features used, and how many suggestions you acted on."),
+          p("Never in it: prompts, code, file or project names, your levels or your targets. Your name is added only if you type it.")),
+        p("Nothing is sent automatically.", "soft small")));
   }
 
   function select(user, announce) {
