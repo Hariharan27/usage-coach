@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Claude Usage Coach: user journey</title>
+<style>
+:root{color-scheme:light dark;--page:#f6f7f9;--card:#fff;--ink:#1b1f24;--soft:#545c66;--line:#d9dde3;--plain:#e9ecf0;--accent:#0b57b7;
+--basic-bg:#fdebc8;--basic:#6a4000;--practicing-bg:#dceafc;--practicing:#0b4793;--advanced-bg:#d9f2e0;--advanced:#14532d;--safety-bg:#fde2e1;--safety:#8c1d18}
+@media (prefers-color-scheme:dark){:root{--page:#15181c;--card:#1e2227;--ink:#eceff3;--soft:#adb5bf;--line:#383e46;--plain:#30363d;--accent:#8ab8ff;
+--basic-bg:#4a3208;--basic:#ffd98a;--practicing-bg:#16355f;--practicing:#b9d6ff;--advanced-bg:#143d25;--advanced:#a9e6bd;--safety-bg:#56201d;--safety:#ffc4c0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main,header{max-width:860px;margin:0 auto;padding:0 20px}
+header{padding-top:32px}main{padding-bottom:48px}
+h1{font-size:26px;line-height:1.25;margin:0 0 8px}h2{font-size:18px;margin:2px 0 10px}
+p{margin:0 0 8px}.soft{color:var(--soft)}.small{font-size:14px}
+fieldset{border:0;padding:0;margin:20px 0}legend{font-weight:600;padding:0;margin-bottom:8px}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.choice{position:relative;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px 12px 42px;cursor:pointer}
+.choice input{position:absolute;left:14px;top:17px;margin:0;accent-color:var(--accent)}
+.choice:has(input:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.choice:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.choice strong,.choice span{display:block}
+ol.steps{list-style:none;margin:0;padding:0}
+.step{display:grid;grid-template-columns:32px minmax(0,1fr);gap:14px;padding:20px 0;border-top:1px solid var(--line)}
+.num{width:30px;height:30px;border-radius:50%;background:var(--plain);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:10px}
+.card p:last-child{margin-bottom:0}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:baseline}
+table{width:100%;border-collapse:collapse;background:var(--card);font-size:14px}
+caption{text-align:left;color:var(--soft);font-size:14px;padding-bottom:8px}
+th,td{text-align:left;padding:9px 10px;border:1px solid var(--line);vertical-align:top}
+.badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;background:var(--plain);color:var(--ink)}
+.basic{background:var(--basic-bg);color:var(--basic)}.practicing{background:var(--practicing-bg);color:var(--practicing)}
+.advanced{background:var(--advanced-bg);color:var(--advanced)}.safety{background:var(--safety-bg);color:var(--safety)}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (max-width:600px){.choices{grid-template-columns:1fr}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bottom:8px}tbody th,tbody td{display:block;border:0;padding:2px 0}}
+@media print{body{background:#fff}.card,.step{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>
+<h1>Claude Usage Coach: user journey</h1>
+<p>One monthly run, seen by three example users. The steps are the same; the output changes with their habits.</p>
+<p class="soft small">Sample data: the people and numbers are made up. "Mostly Basic" and similar labels describe these examples only. The report gives a level for each area and never an overall level.</p>
+</header>
+<main>
+<fieldset><legend>Choose an example user</legend><div class="choices" id="choices"></div></fieldset>
+<p class="sr" id="status" role="status"></p>
+<ol class="steps" id="steps"></ol>
+<noscript><p class="card">This page needs JavaScript. The same journey is written out in user-journey.md.</p></noscript>
+</main>
+
+<script type="application/json" id="journey-data">
+{"users":[
+{"id":"asha","name":"Asha","label":"Mostly Basic","run":"First run","sessions":14,
+"areas":{"prompting":{"count":3,"total":16},"steering":{"count":58,"total":16},"context":{"count":2,"total":14},"checking":{"count":1,"total":8},"planning":{"count":1,"total":2},"memory":{"count":1,"total":3},"features":{"count":2,"total":12},"model":{"count":5,"total":10}},
+"progress":[],
+"top":[
+{"title":"Say the file, the problem and how to check","evidence":"13 of 16 first prompts missed at least one of the three","action":"Instead of \"Fix the login bug\", write \"Fix the 401 after refresh in @auth/session.ts, then run npm test\"","saving":[40,120]},
+{"title":"Check changes before moving on","evidence":"7 of 8 edit tasks ended with no test, lint, type check or build","action":"End the prompt with \"run the tests and fix any failures\"","saving":[25,75]},
+{"title":"Create a CLAUDE.md","evidence":"2 of 3 active projects have none","action":"Run /init in each project, then trim the result","saving":[10,30]}],
+"fix":"Add \"Run the tests after every change\" to your personal CLAUDE.md?",
+"next":"Clear first prompts go from 19% to 42%, so Prompting moves from Basic to Practicing."},
+{"id":"ravi","name":"Ravi","label":"Mostly Practicing","run":"Third run","sessions":46,
+"areas":{"prompting":{"count":31,"total":60},"steering":{"count":138,"total":60},"context":{"count":10,"total":46},"checking":{"count":17,"total":37},"planning":{"count":4,"total":13},"memory":{"count":3,"total":4},"features":{"count":6,"total":12},"model":{"count":12,"total":35}},
+"progress":[{"habit":"Corrections per task","change":"2.9 to 2.3","status":"Improved"},{"habit":"Checked changes","change":"45% to 46%","status":"No change yet"}],
+"top":[
+{"title":"Stop retyping \"use pnpm\"","evidence":"Typed in 6 sessions this month","action":"Make it one CLAUDE.md rule","saving":[30,90]},
+{"title":"Plan before big changes","evidence":"9 of 13 big changes skipped plan mode","action":"Start with \"Plan the payment refactor first. List the files, then wait for my OK\"","saving":[25,75]},
+{"title":"Use the everyday model for quick tasks","evidence":"12 of 35 quick tasks ran on the top model","action":"Pick the model when the session starts","saving":null}],
+"fix":"Add \"Use pnpm, never npm\" to your personal CLAUDE.md?",
+"next":"\"Use pnpm\" wasn't typed again. The fix shows as Watching until the problem has stayed away for 2 months."},
+{"id":"meera","name":"Meera","label":"Mostly Advanced","run":"Sixth run","sessions":88,
+"areas":{"prompting":{"count":94,"total":120},"steering":{"count":144,"total":120},"context":{"count":3,"total":88},"checking":{"count":57,"total":80},"planning":{"count":8,"total":18},"memory":{"count":5,"total":5},"features":{"count":9,"total":12},"model":{"count":2,"total":50}},
+"progress":[{"habit":"Plan before big changes","change":"36% to 44%","status":"Improved"},{"habit":"\"Round money to 2 decimals\" rule","change":"No repeats in 2 months","status":"Fixed"}],
+"top":[
+{"title":"Narrow a risky permission rule","evidence":"Bash(*) allows every shell command","action":"Allow only the 4 commands you use","saving":null,"safety":true},
+{"title":"Turn a pasted checklist into a skill","evidence":"The same release steps were pasted 5 times","action":"Create a /release skill","saving":[20,60]},
+{"title":"Plan before big changes","evidence":"10 of 18 big changes skipped plan mode","action":"Start with \"Plan the cache change first, and list the risks\"","saving":[10,30]}],
+"fix":"Replace Bash(*) with the 4 exact commands seen in your logs?",
+"next":"The permission fix is rechecked. Planning reaches 56%, so it moves from Practicing to Advanced."}
+]}
+</script>
+
+<script id="journey-logic">
+"use strict";
+// Level rules from requirements-v3.md section 2.7. Keep the two in step.
+// `practicing` and `advanced` are the thresholds for reaching each level.
+const AREAS = [
+  {id: "prompting", name: "Prompting", unit: "percent", higher: true, practicing: 35, advanced: 70, text: "clear first prompts"},
+  {id: "steering", name: "Steering", unit: "rate", higher: false, practicing: 3, advanced: 1.5, text: "corrections per task"},
+  {id: "context", name: "Context", unit: "percent", higher: false, practicing: 30, advanced: 10, text: "overlong sessions"},
+  {id: "checking", name: "Checking", unit: "percent", higher: true, practicing: 30, advanced: 60, text: "of edit tasks checked"},
+  {id: "planning", name: "Planning", unit: "percent", higher: true, practicing: 25, advanced: 50, text: "of big changes planned first"},
+  {id: "memory", name: "Project memory", unit: "percent", higher: true, practicing: 50, advanced: 100, minimum: 1, text: "of active projects have a CLAUDE.md"},
+  {id: "features", name: "Features", unit: "share", higher: true, practicing: 1 / 3, advanced: 2 / 3, minimum: 1, text: "power features used"},
+  {id: "model", name: "Model choice", unit: "percent", higher: false, practicing: 30, advanced: 10, text: "of quick tasks on the top model"}
+];
+const CLOSE_POINTS = 5;
+
+function levelFor(area, {count, total}) {
+  const minimum = area.minimum ?? 5;
+  if (![count, total].every(n => Number.isInteger(n) && n >= 0)) throw new RangeError(`Invalid counts for ${area.id}`);
+  if (total < minimum) return {level: null, total, minimum};
+  const value = area.unit === "percent" ? count * 100 / total : count / total;
+  // Where lower is better, a value exactly on a threshold stays in Practicing.
+  const advanced = area.higher ? value >= area.advanced : value < area.advanced;
+  const practicing = area.higher ? value >= area.practicing : value <= area.practicing;
+  const level = advanced ? "Advanced" : practicing ? "Practicing" : "Basic";
+  let closeTo = null;
+  // Full coverage can't be borderline, so 100% is never marked.
+  if (area.unit === "percent" && !(area.higher && value === 100)) {
+    const near = t => Math.abs(value - t) <= CLOSE_POINTS;
+    if (near(area.advanced)) closeTo = level === "Advanced" ? "Practicing" : "Advanced";
+    else if (near(area.practicing)) closeTo = level === "Basic" ? "Practicing" : "Basic";
+  }
+  return {level, value, closeTo, total, minimum};
+}
+
+function describe(area, counts) {
+  const result = levelFor(area, counts);
+  if (!result.level) return {...result, number: `Only ${counts.total} so far`, next: `Needs ${result.minimum}`};
+  const number = area.unit === "share" ? `${counts.count} of ${counts.total} ${area.text}`
+    : area.unit === "rate" ? `${result.value.toFixed(1)} ${area.text}`
+    : `${Math.round(result.value)}% ${area.text}`;
+  if (result.level === "Advanced") return {...result, number, next: "Goal met"};
+  const toAdvanced = result.level === "Practicing";
+  const target = toAdvanced ? area.advanced : area.practicing;
+  const shown = area.unit === "share" ? `${Math.ceil(target * counts.total - 1e-9)} of ${counts.total}`
+    : area.unit === "rate" ? target.toFixed(1) : `${target}%`;
+  const words = area.higher ? (target === 100 ? shown : `${shown} or more`) : toAdvanced ? `under ${shown}` : `${shown} or less`;
+  return {...result, number, next: `${toAdvanced ? "Advanced" : "Practicing"} at ${words}`};
+}
+</script>
+
+<script id="journey-ui">
+"use strict";
+(() => {
+  const {users} = JSON.parse(document.getElementById("journey-data").textContent);
+  const choices = document.getElementById("choices");
+  const steps = document.getElementById("steps");
+  const status = document.getElementById("status");
+
+  function el(tag, props, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+  const p = (text, className = "") => el("p", {className}, text);
+  const badge = (text, kind = "") => el("span", {className: `badge ${kind}`.trim()}, text);
+  const step = (number, title, ...body) => el("li", {className: "step"},
+    el("span", {className: "num", ariaHidden: "true"}, String(number)),
+    el("div", {}, el("h2", {}, title), ...body));
+
+  function levels(user) {
+    const head = el("tr", {}, ...["Area", "Your number", "Level", "Next level"].map(t => el("th", {scope: "col"}, t)));
+    const rows = AREAS.map(area => {
+      const d = describe(area, user.areas[area.id]);
+      const level = el("td", {}, d.level ? badge(d.level, d.level.toLowerCase()) : badge("Not enough data yet"));
+      if (d.closeTo) level.append(el("div", {className: "soft small"}, `Close to ${d.closeTo}`));
+      return el("tr", {}, el("th", {scope: "row"}, area.name), el("td", {}, d.number), level, el("td", {}, d.next));
+    });
+    return el("table", {}, el("caption", {}, "One level for each area, set from the number beside it"), el("thead", {}, head), el("tbody", {}, ...rows));
+  }
+
+  const progress = user => user.progress.length
+    ? user.progress.map(x => el("div", {className: "card row"}, el("strong", {}, x.habit), el("span", {}, x.change),
+        badge(x.status, x.status === "No change yet" ? "" : "advanced")))
+    : [p("Hidden on the first run. It appears from the second run.", "soft")];
+
+  const actions = user => user.top.map((a, i) => el("div", {className: "card"},
+    el("p", {className: "row"}, el("strong", {}, `${i + 1}. ${a.title}`),
+      a.safety ? badge("Safety", "safety") : badge(a.saving ? `${a.saving[0]}–${a.saving[1]} min a month` : "Saves tokens")),
+    p(a.evidence, "soft"), p(`Try this: ${a.action}`)));
+
+  function show(user) {
+    steps.replaceChildren(
+      step(1, "Run the coach", el("p", {}, "Types ", el("code", {}, "/usage-coach"), ". The report opens in the browser."),
+        p(`${user.run}, ${user.sessions} sessions in the last 30 days`, "soft")),
+      step(2, "Where you are today", levels(user)),
+      step(3, "Progress on last month's priorities", ...progress(user)),
+      step(4, "Start here: your top 3", ...actions(user), p("Savings are estimates. Every other finding is listed below these, in priority order.", "soft small")),
+      step(5, "Fix for good, then recheck next month",
+        el("div", {className: "card"}, p("Claude asks in the chat:", "soft"), p(user.fix), p("It shows the exact change first, and writes nothing without a yes. Any fix can be undone.", "soft small")),
+        el("p", {}, el("strong", {}, "Example of the next run: "), user.next)));
+  }
+
+  function select(user, announce) {
+    document.getElementById(`user-${user.id}`).checked = true;
+    show(user);
+    if (announce) status.textContent = `Showing ${user.name}, ${user.label}`;
+  }
+  for (const user of users) {
+    const input = el("input", {type: "radio", name: "user", id: `user-${user.id}`, value: user.id});
+    input.addEventListener("change", () => {
+      select(user, true);
+      // Sandboxed previews can refuse URL changes; only the shareable link is lost.
+      try { history.replaceState(null, "", `#${user.id}`); } catch { /* keep the page working */ }
+    });
+    choices.append(el("label", {className: "choice"}, input, el("strong", {}, user.name), el("span", {className: "soft small"}, user.label)));
+  }
+  const fromHash = () => users.find(u => u.id === location.hash.slice(1)) ?? users[0];
+  addEventListener("hashchange", () => select(fromHash(), true));
+  select(fromHash(), false);
+})();
+</script>
+</body>
+</html>
