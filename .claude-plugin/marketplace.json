@@ -1,0 +1,12 @@
+{
+  "name": "usage-coach-marketplace",
+  "description": "Claude Usage Coach: private coaching on how you use Claude Code",
+  "owner": { "name": "Hari" },
+  "plugins": [
+    {
+      "name": "usage-coach",
+      "source": "./plugins/usage-coach",
+      "description": "Reads your own Claude Code logs and shows what to improve, with your own examples and the best Claude feature for each"
+    }
+  ]
+}

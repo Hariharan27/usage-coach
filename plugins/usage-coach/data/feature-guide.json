@@ -1,0 +1,35 @@
+{
+  "checked": "2026-12-13",
+  "entries": {
+    "clearPrompts": {
+      "feature": "A specific prompt",
+      "how": "Say what you want, the context and what a good result looks like. Use @ to include a file",
+      "related": "Plan mode, CLAUDE.md",
+      "docs": "https://code.claude.com/docs/en/best-practices#write-a-specific-prompt"
+    },
+    "corrections": {
+      "feature": "/clear and one better prompt",
+      "how": "After two failed corrections, start fresh with what you learned in the first message",
+      "related": "/rewind, plan mode",
+      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"
+    },
+    "overlong": {
+      "feature": "/clear",
+      "how": "Start fresh for each new task; /resume brings the old one back",
+      "related": "/compact, /btw",
+      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"
+    },
+    "repeatedInstructions": {
+      "feature": "CLAUDE.md, or an output style",
+      "how": "Put project rules in CLAUDE.md. For length, tone or format, such as \"make it short\", set an output style",
+      "related": "Hooks",
+      "docs": "https://code.claude.com/docs/en/features-overview#build-your-setup-over-time"
+    },
+    "memoryCoverage": {
+      "feature": "/init",
+      "how": "Create a CLAUDE.md for the project, then trim it",
+      "related": "Auto memory",
+      "docs": "https://code.claude.com/docs/en/memory"
+    }
+  }
+}

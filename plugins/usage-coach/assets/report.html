@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Claude Usage Coach</title>
+<style>
+:root{color-scheme:light dark;--page:#f6f7f9;--card:#fff;--ink:#1b1f24;--soft:#545c66;--line:#d9dde3;--plain:#e9ecf0;--accent:#0b57b7;
+--basic-bg:#fdebc8;--basic:#6a4000;--practicing-bg:#dceafc;--practicing:#0b4793;--advanced-bg:#d9f2e0;--advanced:#14532d}
+@media (prefers-color-scheme:dark){:root{--page:#15181c;--card:#1e2227;--ink:#eceff3;--soft:#adb5bf;--line:#383e46;--plain:#30363d;--accent:#8ab8ff;
+--basic-bg:#4a3208;--basic:#ffd98a;--practicing-bg:#16355f;--practicing:#b9d6ff;--advanced-bg:#143d25;--advanced:#a9e6bd}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
+main,header{max-width:900px;margin:0 auto;padding:0 20px}header{padding-top:32px}main{padding-bottom:48px}
+h1{font-size:26px;line-height:1.25;margin:0 0 8px}h2{font-size:19px;margin:32px 0 10px}h3{font-size:15px;margin:0 0 6px}
+p{margin:0 0 8px}.soft{color:var(--soft)}.small{font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:baseline}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.stats .card{margin:0}.stats strong{display:block;font-size:22px}
+table{width:100%;border-collapse:collapse;background:var(--card);font-size:15px}caption{text-align:left;color:var(--soft);font-size:14px;padding-bottom:8px}
+th,td{text-align:left;padding:9px 10px;border:1px solid var(--line);vertical-align:top}
+.badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;background:var(--plain);color:var(--ink)}
+.basic{background:var(--basic-bg);color:var(--basic)}.practicing{background:var(--practicing-bg);color:var(--practicing)}.advanced{background:var(--advanced-bg);color:var(--advanced)}
+dl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 12px;margin:0 0 8px}dt{color:var(--soft)}dd{margin:0}a{color:var(--accent)}q{font-style:italic}
+button{font:inherit;color:var(--accent);background:none;border:0;padding:4px 0;cursor:pointer;text-align:left}.link{text-decoration:underline}
+.open{font-weight:600}.open::before{content:"▸";display:inline-block;width:1.1em}.open[aria-expanded=true]::before{content:"▾"}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.detail>td{background:var(--page);padding:14px 16px}.part{margin-bottom:14px}.part:last-child{margin-bottom:0}
+.logs{margin:0;padding:0;list-style:none}.logs li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:6px}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:8px}summary{cursor:pointer}
+.turn{display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}.turn.start{font-weight:600}.turn label{font-weight:400;white-space:nowrap}
+@media (max-width:640px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:6px}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bottom:8px}tbody th,tbody td{display:block;border:0;padding:2px 0}td[data-label]::before{content:attr(data-label) ": ";color:var(--soft)}.detail>td{padding:4px}}
+@media print{body{background:#fff}.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><h1>Claude Usage Coach</h1><p class="soft" id="period"></p>
+<p class="small">This page is private. It contains parts of your own prompts, and it stays on this computer unless you share it.</p></header>
+<main id="main"><noscript><p class="card">This report needs JavaScript. It loads nothing from the internet.</p></noscript></main>
+<script type="application/json" id="data">__REPORT_DATA__</script>
+<script>
+"use strict";
+(() => {
+  const data = JSON.parse(document.getElementById("data").textContent);
+  const main = document.getElementById("main");
+  const metric = id => data.metrics.find(m => m.id === id);
+
+  function el(tag, props, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter(child => child !== null && child !== undefined));
+    return node;
+  }
+  const p = (text, className = "") => el("p", {className}, text);
+  const badge = (text, kind = "") => el("span", {className: `badge ${kind}`.trim()}, text);
+  const cell = (label, ...content) => { const td = el("td", {}, ...content); td.dataset.label = label; return td; };
+  const header = names => el("thead", {}, el("tr", {}, ...names.map(name => el("th", {scope: "col"}, name))));
+  const facts = pairs => el("dl", {}, ...pairs.flatMap(([term, ...content]) => [el("dt", {}, term), el("dd", {}, ...content)]));
+  const part = (title, ...content) => el("section", {className: "part"}, el("h3", {}, title), ...content);
+  const docs = guide => p("", "small").appendChild(el("a", {href: guide.docs, target: "_blank", rel: "noopener noreferrer"}, `Claude docs: ${guide.feature}`)).parentNode;
+  const lower = text => text.replace(/^Under/, "under");
+  const goal = m => {
+    const target = lower(m.target);
+    if (!m.enough) return `${m.now}. Target ${target}`;
+    if (m.met) return `Now ${m.now}. Target ${target} met`;
+    return m.next === m.target ? `Now ${m.now} → target for next month ${target}` : `Now ${m.now} → next month ${m.next} → target ${target}`;
+  };
+
+  function openMetric(id) {
+    const button = document.querySelector(`[aria-controls="detail-${id}"]`);
+    if (button.getAttribute("aria-expanded") === "false") button.click();
+    button.focus({preventScroll: true});
+    button.scrollIntoView({block: "start"});
+  }
+
+  function overview() {
+    const stat = (value, label) => el("div", {className: "card"}, el("strong", {}, value.toLocaleString()), label);
+    const {sessions, tasks, messages, corrections, activeMinutes} = data.totals;
+    return [el("h2", {}, "Your month in numbers"), el("div", {className: "stats"},
+      stat(sessions, "sessions"), stat(tasks, "tasks"), stat(messages, "messages"), stat(corrections, "corrections"), stat(Math.round(activeMinutes / 6) / 10, "active hours"))];
+  }
+
+  function levels() {
+    const rows = data.metrics.filter(m => m.level).map(m => {
+      const level = cell("Level", badge(m.level.name, m.level.name.toLowerCase()));
+      if (m.level.closeTo) level.append(el("div", {className: "soft small"}, `Close to ${m.level.closeTo}`));
+      return el("tr", {}, el("th", {scope: "row"}, m.level.area), cell("Now", `${m.now} · ${m.measure.toLowerCase()}`), level);
+    });
+    return rows.length ? [el("h2", {}, "Where you are today"), el("table", {}, el("caption", {}, "One level for each area. There is no overall level."), header(["Area", "Now", "Level"]), el("tbody", {}, ...rows))] : [];
+  }
+
+  function progress() {
+    const rows = data.metrics.filter(m => m.progress).map(({progress: x}) => el("div", {className: "card row"}, el("strong", {}, x.name), el("span", {}, x.change),
+      el("span", {className: "soft"}, `Target: ${lower(x.target)}`), badge(x.status, ["Target met", "Improved"].includes(x.status) ? "advanced" : "")));
+    return rows.length ? [el("h2", {}, "Progress on last month's targets"), ...rows] : [];
+  }
+
+  function top() {
+    const cards = data.top.map((id, index) => {
+      const m = metric(id);
+      const more = el("button", {type: "button", className: "link"}, "See the examples behind this");
+      more.addEventListener("click", () => openMetric(id));
+      return el("div", {className: "card"}, el("p", {className: "row"}, el("strong", {}, `${index + 1}. ${m.name}`), badge(m.saving)),
+        facts([["What happened", m.why], ["Your goal", goal(m)], ["What to do", m.tip], ["Best feature", el("strong", {}, m.guide.feature)], ["How to use it", m.guide.how], ["Related", m.guide.related]]),
+        docs(m.guide), more);
+    });
+    return [el("h2", {}, data.top.length ? `Start here: your top ${data.top.length}` : "Nothing to fix this month"), ...(cards.length ? cards : [p("Every metric with enough data has met its target.", "card")]),
+      p("Savings are estimates for this period. They assume you reach about half of what is possible.", "soft small")];
+  }
+
+  function drillDown(m) {
+    const parts = [];
+    if (m.why) parts.push(part("What happened", p(m.why)));
+    if (m.examples.length) parts.push(part("Examples from your logs", el("ul", {className: "logs"}, ...m.examples.map(x => el("li", {}, el("div", {className: "soft small"}, `${x.when} · ${x.where}`), el("q", {}, x.said), el("div", {}, x.happened))))));
+    if (!m.enough) parts.push(p("There is too little evidence in this period to give a number or a monthly target."));
+    else if (m.met) parts.push(p("Target met, so there is nothing to fix here."));
+    if (m.tip) parts.push(part("What to do", p(m.tip)));
+    if (m.better) parts.push(part("Prompt and loop coach: ask it this way", facts([["You asked", el("q", {}, m.better.asked)], ["Better", el("q", {}, m.better.text)]])));
+    parts.push(part(m.met ? "Feature coach: what keeps it there" : "Feature coach: the best Claude feature for this", facts([["Best feature", el("strong", {}, m.guide.feature)], ["How to use it", m.guide.how], ["Related", m.guide.related]]), docs(m.guide)));
+    parts.push(part("How this is counted", p(`${m.counted} Source: ${m.source.toLowerCase()}.`, "small soft")));
+    return parts;
+  }
+
+  function metrics() {
+    const bodies = [...new Set(data.metrics.map(m => m.group))].map(group => el("tbody", {}, el("tr", {}, el("th", {scope: "rowgroup", colSpan: 4, className: "soft"}, group)),
+      ...data.metrics.filter(m => m.group === group).flatMap(m => {
+        const id = `detail-${m.id}`;
+        const button = el("button", {type: "button", className: "open"}, m.name);
+        button.setAttribute("aria-expanded", "false");
+        button.setAttribute("aria-controls", id);
+        const detail = el("tr", {id, className: "detail", hidden: true}, el("td", {colSpan: 4}, ...drillDown(m)));
+        button.addEventListener("click", () => { detail.hidden = !detail.hidden; button.setAttribute("aria-expanded", String(!detail.hidden)); });
+        return [el("tr", {}, el("th", {scope: "row"}, button, el("div", {className: "soft small", style: "font-weight:400"}, m.measure)),
+          cell("Now", m.now), cell("Next month", m.met ? badge("Keep it", "advanced") : m.next ?? "Set when there is enough data"), cell("Target", m.target)), detail];
+      })));
+    return [el("h2", {}, "Your metrics: now, next month and target"), el("table", {}, el("caption", {}, "Click a metric to see your own examples and what to do."), header(["Metric", "Now", "Next month", "Target"]), ...bodies)];
+  }
+
+  // Lets the person check the task splitting. Nothing they tick is saved or sent.
+  function splitting() {
+    const result = p("", "card"); result.setAttribute("role", "status");
+    const wrong = new Set();
+    const judged = data.sessions.flatMap(s => s.turns).filter(t => !t.first);
+    const update = () => {
+      const right = judged.filter(t => t.start && !wrong.has(t.n)).length;
+      const all = right + wrong.size;
+      result.textContent = wrong.size ? `${wrong.size} marked wrong. The splitting agrees with you on ${Math.round(right * 100 / all)}% of task starts.` : "Nothing is marked wrong yet. Tick any message where the split looks wrong.";
+    };
+    const sessions = data.sessions.map(s => el("details", {}, el("summary", {}, `${s.when} · ${s.name} · ${s.turns.filter(t => t.start).length} tasks, ${s.turns.length} messages`),
+      s.friction ? p(`/insights noted: ${s.friction}`, "small soft") : null,
+      ...s.turns.map(t => {
+        const box = el("input", {type: "checkbox"});
+        box.addEventListener("change", () => { box.checked ? wrong.add(t.n) : wrong.delete(t.n); update(); });
+        return el("div", {className: `turn${t.start ? " start" : ""}`}, t.first ? el("span", {className: "soft"}, "First message") : el("label", {}, box, t.start ? " Not a new task" : " New task"),
+          el("div", {}, t.start && t.goal ? el("div", {}, `Task: ${t.goal}`) : null, el("span", {className: "soft", style: "font-weight:400"}, t.said), t.correction ? el("span", {}, " ", badge("Correction")) : null));
+      })));
+    update();
+    return [el("h2", {}, "Check how your chats were split into tasks"), p("Most numbers depend on this split. Each bold line is where the coach thinks a new task started.", "soft"), result, ...sessions];
+  }
+
+  function about() {
+    const c = data.coverage;
+    return [el("h2", {}, "About this report"), el("div", {className: "card"}, facts([["Read", `${c.files} log files on this computer`], ["Could not read", `${c.unreadableFiles} files and ${c.unreadableLines} lines`],
+      ["Copied messages", `${c.copiedTurns} skipped, so copied chats are counted once`], ["/insights", data.insights.note], ["Feature guide", `Checked against the Claude docs on ${data.guideChecked}`],
+      ["Not covered", "Other computers, cloud sessions and claude.ai chats"]]))];
+  }
+
+  document.getElementById("period").textContent = `The ${data.days} days up to ${new Date(data.created).toLocaleDateString(undefined, {dateStyle: "long"})}${data.project ? ` · ${data.project} only` : ""}`;
+  main.replaceChildren(...overview(), ...levels(), ...progress(), ...top(), ...metrics(), ...splitting(), ...about());
+})();
+</script>
+</body>
+</html>

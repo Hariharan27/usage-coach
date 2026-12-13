@@ -1,0 +1,216 @@
+"""Reads Claude Code's session logs."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import tempfile
+from collections import Counter
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+IDLE_CAP_MS = 5 * 60 * 1000
+_WRAPPERS = re.compile(
+    r"<(system-reminder|artifact-view-context|recent-project-folders|local-command-caveat|ide_[a-z_]+)(?:\s[^>]*)?>.*?</\1>", re.DOTALL)
+_COMMAND = re.compile(
+    r"\s*(?:<(?:command-(?:name|message)|bash-input|bash-stdout|local-command-stdout)>|/[a-z][\w:-]*(?:\s|\Z))", re.IGNORECASE | re.ASCII)
+_NOT_TYPED = re.compile(r"\s*(?:<task-notification>|Caveat:|This session is being continued from a previous conversation)")
+
+
+@dataclass(eq=False)
+class Turn:
+    """One message the person typed. Times are in milliseconds."""
+    id: str
+    at: int
+    text: str
+    before: str = ""
+    interrupted: bool = False
+    active_ms: int = 0
+
+
+@dataclass(eq=False)
+class Session:
+    id: str
+    project: str = ""
+    name: str = ""
+    turns: list[Turn] = field(default_factory=list)
+    auto_compactions: int = 0
+    last_at: int = 0
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Session:
+        return cls(**{**data, "turns": [Turn(**turn) for turn in data["turns"]]})
+
+
+@dataclass
+class Coverage:
+    files: int = 0
+    unreadable_files: int = 0
+    unreadable_lines: int = 0
+    copied_turns: int = 0
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _text_parts(content: Any) -> list[str]:
+    parts = content if isinstance(content, list) else []
+    return [part["text"] for part in map(_dict, parts) if part.get("type") == "text" and isinstance(part.get("text"), str)]
+
+
+def _typed_text(content: Any) -> str | None:
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list) or any(_dict(part).get("type") == "tool_result" for part in content):
+        return None
+    return "\n".join(_text_parts(content)) or ("(attachment only)" if content else None)
+
+
+def classify(record: dict[str, Any]) -> tuple[str, str]:
+    """What a log line is to the coach: ("turn" | "command" | "interrupt" | "other", text)."""
+    other = ("other", "")
+    if record.get("type") != "user" or record.get("isSidechain") or record.get("isMeta") or record.get("isCompactSummary"):
+        return other
+    raw = _typed_text(_dict(record.get("message")).get("content"))
+    if raw is None:
+        return other
+    if raw.startswith("[Request interrupted"):
+        return "interrupt", ""
+    # Older versions have no `origin`, so fall back to the shape of the text.
+    origin = _dict(record.get("origin")).get("kind")
+    if origin:
+        typed = origin == "human"
+    else:
+        typed = not _NOT_TYPED.match(raw) and record.get("turnOrigin") in (None, "", "human")
+    text = _WRAPPERS.sub("", raw).strip()
+    if not typed or not text:
+        return other
+    return ("command" if _COMMAND.match(text) else "turn"), text
+
+
+def _git_root(folder: str) -> str | None:
+    path = Path(os.path.abspath(folder))
+    return next((str(parent) for parent in (path, *path.parents) if (parent / ".git").exists()), None)
+
+
+def _inside(folder: str, parent: str) -> bool:
+    return os.path.abspath(folder).startswith(os.path.abspath(parent).rstrip(os.sep) + os.sep)
+
+
+def project_for(folders: list[str]) -> str:
+    """The folder that holds the work: the git root, otherwise the top folder the session used."""
+    if not folders:
+        return ""
+    main = Counter(folders).most_common(1)[0][0]
+    return _git_root(main) or min((folder for folder in folders if folder == main or _inside(main, folder)), key=len)
+
+
+def is_real_project(folder: str, home: str | None = None, temporary: Iterable[str] | None = None) -> bool:
+    """Home, temporary and Claude's own folders are not projects that could hold a CLAUDE.md."""
+    home = home or str(Path.home())
+    if not folder or not os.path.isdir(folder) or os.path.abspath(folder) == os.path.abspath(home):
+        return False
+    if temporary is None:
+        temporary = (tempfile.gettempdir(), "/tmp", "/private/tmp")
+    claude = (os.path.join(home, *parts) for parts in (
+        (".claude",), ("Library", "Application Support", "Claude"), ("AppData", "Roaming", "Claude"), (".config", "Claude")))
+    return not any(_inside(folder, parent) for parent in (*temporary, *claude))
+
+
+def has_claude_md(folder: str) -> bool:
+    return any(Path(folder, name).exists() for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"))
+
+
+def _born(path: Path) -> float:
+    stat = path.stat()
+    return getattr(stat, "st_birthtime", stat.st_ctime if sys.platform == "win32" else stat.st_mtime)
+
+
+def _milliseconds(timestamp: Any) -> int | None:
+    try:
+        moment = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        return round((moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp() * 1000)
+    except (AttributeError, ValueError, OverflowError):
+        return None
+
+
+def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Coverage) -> tuple[Session, list[str]]:
+    session = Session(id=path.stem)
+    folders: list[str] = []
+    previous_at: int | None = None
+    current: Turn | None = None
+    interrupted, before = False, ""
+    # newline="\n": only real line ends split records. U+2028 is legal inside JSON text.
+    with open(path, encoding="utf-8", errors="replace", newline="\n") as file:
+        for line in file:
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except (ValueError, RecursionError):
+                record = None
+            if not isinstance(record, dict):
+                coverage.unreadable_lines += 1
+                continue
+            kind, text = classify(record)
+            uuid = record.get("uuid")
+            if isinstance(uuid, str) and uuid:
+                if uuid in seen:
+                    coverage.copied_turns += kind == "turn"
+                    continue
+                seen.add(uuid)
+            at = _milliseconds(record.get("timestamp"))
+            if at is None:
+                continue
+            gap = 0 if previous_at is None else min(max(at - previous_at, 0), IDLE_CAP_MS)
+            previous_at = at if previous_at is None else max(previous_at, at)
+            session.last_at = max(session.last_at, at)
+            in_period = since <= at <= until
+            if kind == "turn":
+                # Reading and typing time before a message belongs to that message.
+                current = Turn(uuid if isinstance(uuid, str) and uuid else f"{session.id}:{at}", at, text, before, interrupted, gap)
+                interrupted, before = False, ""
+                if in_period:
+                    session.turns.append(current)
+                    if isinstance(record.get("cwd"), str) and record["cwd"]:
+                        folders.append(record["cwd"])
+                continue
+            if current:
+                current.active_ms += gap
+            if kind == "interrupt":
+                interrupted = True
+            if record.get("type") == "assistant" and not record.get("isSidechain"):
+                before = " ".join(_text_parts(_dict(record.get("message")).get("content"))).strip() or before
+            if in_period and record.get("subtype") == "compact_boundary" and _dict(record.get("compactMetadata")).get("trigger") == "auto":
+                session.auto_compactions += 1
+    return session, folders
+
+
+def read_sessions(projects: Path, since: int, until: int,
+                  include: Callable[[Session], bool] = lambda session: True) -> tuple[list[Session], Coverage]:
+    """Reads every session in the period. Records already seen in another file are skipped."""
+    # Oldest first, so a copied session loses to its original.
+    files = sorted(projects.glob("*/*.jsonl"), key=lambda path: (_born(path), str(path)))
+    seen: set[str] = set()
+    sessions, coverage = [], Coverage()
+    for path in files:
+        try:
+            session, folders = _read_file(path, since, until, seen, coverage)
+        except OSError:
+            coverage.unreadable_files += 1
+            continue
+        coverage.files += 1
+        if not session.turns:
+            continue
+        session.project = project_for(folders)
+        session.name = os.path.basename(session.project).strip() or "unknown"
+        if include(session):
+            sessions.append(session)
+    return sessions, coverage
