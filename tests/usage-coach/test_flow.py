@@ -16,10 +16,13 @@ from usage_coach.goals import METRICS
 SECRET = "hunter2-very-secret"
 
 
-def judge(text):
-    """Stands in for Claude: the first message in a session starts a task, and the rest are corrections."""
-    return "\n".join(f"{n} | start | code | unclear | Fix a bug" if first else f"{n} | correction | rule: Keep it short"
-                     for n, first in re.findall(r"^#(\d+)( \(first)?", text, re.MULTILINE))
+def review(text):
+    """Stands in for Claude: every chat started unclear, and ended with the same rule."""
+    blocks = []
+    for number, messages in re.findall(r"^# Chat (\d+)(.*?)(?=^# Chat|\Z)", text, re.MULTILINE | re.DOTALL):
+        first, *_, last = re.findall(r"^(\d+)(?: \([^)]*\))*:", messages, re.MULTILINE)
+        blocks += [f"# {number}", "about: Fix a bug", "prompting: basic", "steering: advanced", f"note {first} prompt: The wrong bug was fixed", f"rule {last}: Keep it short"]
+    return "\n".join(blocks)
 
 
 class Flow(SandboxCase):
@@ -45,16 +48,15 @@ class Flow(SandboxCase):
 
     def run_all(self, *extra):
         collected = json.loads(self.step("collect", *extra))
-        while not (text := self.step("batch")).startswith("All messages"):
-            self.step("judge", answer=judge(text))
-        numbers = re.findall(r"^#(\d+)", self.step("instructions"), re.MULTILINE)
-        self.step("group", answer=f"Keep it short: {', '.join(numbers)}")
+        while not (text := self.step("chats")).startswith("All chats"):
+            self.assertNotIn(SECRET, text)
+            self.step("review", answer=review(text))
         findings = json.loads(self.step("findings"))
         advice = []
         for finding in findings:
             advice += [f"# {finding['id']}", "tip: Do this", "detail: This is why", "step: First", "step: Then"]
             for candidate in finding["candidates"][:1]:
-                advice += [f"example {candidate['n']}: It took a second try", f"better {candidate['n']}: Better prompt"]
+                advice += [f"better {candidate['n']}: Better prompt"]
             for draft in finding["drafts"]:
                 advice += [f"draft {draft['draft']}", "# Rules", "- Keep it short", "end draft"]
         return collected, findings, json.loads(self.step("report", "--no-open", answer="\n".join(advice)))
@@ -79,7 +81,8 @@ class Flow(SandboxCase):
         self.assertNotIn(SECRET, page)
         shown = json.loads(re.search(r'id="data">(.*?)</script>', page, re.DOTALL)[1])
         self.assertEqual(len(shown["metrics"]), len(METRICS))
-        self.assertEqual(next(m["now"] for m in shown["metrics"] if m["id"] == "repeatedInstructions"), "100%")
+        self.assertEqual(next(m["now"] for m in shown["metrics"] if m["id"] == "repeatedInstructions"), "In 6 of 6 chats")
+        self.assertEqual(next(m["examples"][0]["happened"] for m in shown["metrics"] if m["id"] == "clearPrompts"), "The wrong bug was fixed")
         [draft] = next(m["drafts"] for m in shown["metrics"] if m["id"] == "repeatedInstructions")
         self.assertEqual(draft, {"label": "all your projects", "path": str(self.root / "claude" / "CLAUDE.md"), "exists": False, "inGit": False, "text": "# Rules\n- Keep it short"})
         self.assertFalse((self.root / "claude" / "CLAUDE.md").exists(), "a draft is only a suggestion")
@@ -88,13 +91,13 @@ class Flow(SandboxCase):
         self.assertFalse((data / "work").exists(), "working files are removed")
         [snapshot] = (data / "snapshots").iterdir()
         self.assertNotRegex(snapshot.read_text(encoding="utf-8"), "Fix|short|app", "snapshots hold numbers only")
-        self.assertNotRegex((data / "decisions.json").read_text(encoding="utf-8"), f"{SECRET}|Fix bug|other one", "decisions hold no message text")
+        self.assertNotRegex((data / "reviews.json").read_text(encoding="utf-8"), f"{SECRET}|Fix bug|other one", "reviews hold no message text")
 
-    def test_running_again_needs_no_new_judgement(self):
+    def test_running_again_needs_no_new_review(self):
         self.step("accept")
         _, _, first = self.run_all("--no-insights")
         collected, _, second = self.run_all("--no-insights")
-        self.assertEqual(collected["batchesToJudge"], 0)
+        self.assertEqual(collected["pagesToReview"], 0)
         self.assertEqual(first["metrics"], second["metrics"])
 
     def test_insights_runs_inside_the_command(self):
@@ -121,16 +124,16 @@ class Flow(SandboxCase):
     def test_mistakes_give_a_clear_message(self):
         self.fails("invalid choice", "run_all")
         self.fails("--nope", "collect", "--nope")
-        self.fails("no run in progress", "batch")
+        self.fails("no run in progress", "chats")
         self.step("accept")
         self.fails("1 to 90", "collect", "--days", "0")
         self.fails("invalid int", "collect", "--days", "many")
         self.step("collect", "--no-insights")
-        self.fails("not judged yet", "report", answer="none")
-        self.fails("Nothing was saved", "judge", answer="none")
+        self.fails("not reviewed yet", "report", answer="none")
+        self.fails("Nothing was saved", "review", answer="none")
         self.step("cancel")
-        self.fails("no run in progress", "batch")
-        self.assertIn("# How to judge", self.step("rubric"))
+        self.fails("no run in progress", "chats")
+        self.assertIn("# How to review", self.step("guide"))
 
 
 class Package(unittest.TestCase):

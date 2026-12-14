@@ -61,12 +61,12 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
   const facts = pairs => el("dl", {}, ...pairs.flatMap(([term, ...content]) => [el("dt", {}, term), el("dd", {}, ...content)]));
   const part = (title, ...content) => el("section", {className: "part"}, el("h3", {}, title), ...content);
   const docs = guide => p("", "small").appendChild(el("a", {href: guide.docs, target: "_blank", rel: "noopener noreferrer"}, `Claude docs: ${guide.feature}`)).parentNode;
-  const lower = text => text.replace(/^Under/, "under");
+  const lower = text => text.replace(/^(Under|In|Not) /, word => word.toLowerCase());
   const goal = m => {
     const target = lower(m.target);
     if (!m.enough) return `${m.now}. Target ${target}`;
-    if (m.met) return `Now ${m.now}. Target ${target} met`;
-    return m.next === m.target ? `Now ${m.now} → target for next month ${target}` : `Now ${m.now} → next month ${m.next} → target ${target}`;
+    if (m.met) return `Now ${lower(m.now)}. Target ${target} met`;
+    return m.next === m.target ? `Now ${lower(m.now)} → target for next month ${target}` : `Now ${lower(m.now)} → next month ${lower(m.next)} → target ${target}`;
   };
 
   function openMetric(id) {
@@ -78,16 +78,16 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
 
   function overview() {
     const stat = (value, label) => el("div", {className: "card"}, el("strong", {}, value.toLocaleString()), label);
-    const {sessions, tasks, messages, corrections, activeMinutes} = data.totals;
+    const {sessions, projects, messages, activeMinutes} = data.totals;
     return [el("h2", {}, "Your month in numbers"), el("div", {className: "stats"},
-      stat(sessions, "sessions"), stat(tasks, "tasks"), stat(messages, "messages"), stat(corrections, "corrections"), stat(Math.round(activeMinutes / 6) / 10, "active hours"))];
+      stat(sessions, "sessions"), stat(messages, "messages"), stat(projects, "projects"), stat(Math.round(activeMinutes / 6) / 10, "active hours"))];
   }
 
   function levels() {
     const rows = data.metrics.filter(m => m.level).map(m => {
       const level = cell("Level", badge(m.level.name, m.level.name.toLowerCase()));
       if (m.level.closeTo) level.append(el("div", {className: "soft small"}, `Close to ${m.level.closeTo}`));
-      return el("tr", {}, el("th", {scope: "row"}, m.level.area), cell("Now", `${m.now} · ${m.measure.toLowerCase()}`), level);
+      return el("tr", {}, el("th", {scope: "row"}, m.level.area), cell("Now", m.exact ? `${m.now} · ${m.measure[0].toLowerCase()}${m.measure.slice(1)}` : m.why || "Nothing to fix"), level);
     });
     return rows.length ? [el("h2", {}, "Where you are today"), el("table", {}, el("caption", {}, "One level for each area. There is no overall level."), header(["Area", "Now", "Level"]), el("tbody", {}, ...rows))] : [];
   }
@@ -119,13 +119,13 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
   function top() {
     const cards = data.top.map((id, index) => {
       const m = metric(id);
-      const more = el("button", {type: "button", className: "link"}, "See the examples behind this");
+      const more = el("button", {type: "button", className: "link"}, "See your own examples");
       more.addEventListener("click", () => openMetric(id));
       return el("div", {className: "card"}, el("p", {className: "row"}, el("strong", {}, `${index + 1}. ${m.name}`), badge(m.saving)),
         facts([["What happened", m.why], ["Your goal", goal(m)], ["In short", m.tip]]), ...coaching(m), ...feature(m), m.examples.length ? more : null);
     });
     return [el("h2", {}, data.top.length ? `Start here: your top ${data.top.length}` : "Nothing to fix this month"), ...(cards.length ? cards : [p("Every metric with enough data has met its target.", "card")]),
-      p("Savings are estimates for this period. They assume you reach about half of what is possible.", "soft small")];
+      p("Ordered by how many of your chats each one touched, and how easy it is to fix.", "soft small")];
   }
 
   function drillDown(m) {
@@ -137,7 +137,7 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
     parts.push(...coaching(m));
     for (const x of m.better) parts.push(part("Prompt and loop coach: ask it this way", facts([["You asked", el("q", {}, x.asked)], ["Better", el("q", {}, x.text)]])));
     parts.push(...feature(m));
-    parts.push(part("How this is counted", p(`${m.counted} Source: ${m.source.toLowerCase()}.`, "small soft")));
+    parts.push(part("How this is counted", p(`${m.counted} Source: ${m.source[0].toLowerCase()}${m.source.slice(1)}.${m.exact ? "" : " This is a view on your chats, not an exact score, so check it against your own examples."}`, "small soft")));
     return parts;
   }
 

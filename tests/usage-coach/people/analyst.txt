@@ -1,0 +1,42 @@
+expect clearPrompts: Advanced | Practicing
+expect pastedProcedures: yes
+expect planning: yes
+expect pastedBulk: yes
+
+## sales-reports
+Open sales-week-41.csv, remove the test orders, sum the revenue by region, make a bar chart and save it as week-41.pdf.
+> Done. week-41.pdf is saved.
+thanks
+
+## sales-reports
+Open sales-week-42.csv, remove the test orders, sum the revenue by region, make a bar chart and save it as week-42.pdf.
+> Done. week-42.pdf is saved.
+ok
+
+## sales-reports
+Same again for week 43: remove test orders, revenue by region, bar chart, save as week-43.pdf.
+> Done. week-43.pdf is saved.
+thanks
+
+## forecast
+Build a forecast tool for next year's sales, with a web page where the team can change the numbers.
+> I built a web app with a database, user accounts and a forecast for each product.
+hmm, we never talked about how it should work. nobody here can run a server. it must be one Excel file
+> I rebuilt everything as an Excel file with a forecast for each product.
+the forecast should be by region, not by product. we need to start again
+> I changed the structure to regions.
+ok this is usable now
+
+## forecast
+Why are sales in the north lower in August? Here is the data: date;region;orders;revenue 2026-08-01;north;12;1440 2026-08-01;south;31;3980 2026-08-02;north;9;1010 2026-08-02;south;28;3510 2026-08-03;north;11;1290 2026-08-03;south;35;4220 2026-08-04;north;8;930 2026-08-04;south;30;3805 2026-08-05;north;10;1180 2026-08-05;south;33;4015 2026-08-06;north;7;845 2026-08-06;south;29;3640 and so on, the rest is the same as in august.csv which is in this folder
+> Two large customers in the north ordered nothing in August.
+Interesting, thanks
+
+## dashboard
+Make a dashboard for the support team.
+> I built a dashboard with ten charts about ticket volume.
+They need waiting times, and it has to work on the phone. We should have discussed this first.
+> I rebuilt it around waiting times, with a layout for phones.
+Better. Use this list of teams: copied from teams.xlsx: Billing;Anna;12;09:00-17:00 Returns;Ben;8;08:00-16:00 Technical;Chris;15;10:00-18:00 Business;Dana;6;09:00-17:00 Orders;Eli;11;08:00-16:00 Delivery;Fay;9;07:00-15:00 Complaints;Gus;4;09:00-17:00 Partners;Hana;5;09:00-17:00 Warranty;Ivan;7;08:00-16:00 Online;Jo;10;12:00-20:00
+> Added the teams.
+good

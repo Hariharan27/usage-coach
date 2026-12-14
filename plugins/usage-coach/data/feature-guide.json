@@ -30,6 +30,30 @@
       "how": "Create a CLAUDE.md for the project, then trim it",
       "related": "Auto memory",
       "docs": "https://code.claude.com/docs/en/memory"
+    },
+    "pastedBulk": {
+      "feature": "@file",
+      "how": "Point to the file and say what to look for",
+      "related": "Subagents",
+      "docs": "https://code.claude.com/docs/en/best-practices#write-a-specific-prompt"
+    },
+    "planning": {
+      "feature": "Plan mode",
+      "how": "Start with /plan, agree the approach, then let Claude edit",
+      "related": "Subagents",
+      "docs": "https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode"
+    },
+    "checking": {
+      "feature": "A check Claude can run",
+      "how": "Ask for the test, build or comparison that proves the change",
+      "related": "Stop hook, CLAUDE.md",
+      "docs": "https://code.claude.com/docs/en/best-practices#give-claude-a-check-to-run"
+    },
+    "pastedProcedures": {
+      "feature": "Skill",
+      "how": "Save the steps once and run them with one command",
+      "related": "Hooks, scheduled tasks",
+      "docs": "https://code.claude.com/docs/en/skills#create-your-first-skill"
     }
   }
 }

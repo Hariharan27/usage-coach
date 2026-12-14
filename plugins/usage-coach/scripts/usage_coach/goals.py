@@ -1,4 +1,4 @@
-"""Metrics, targets, levels and progress, from requirements v4 sections 3.3, 4.1 and 4.2."""
+"""Metrics, targets, levels and progress, from requirements v4 sections 2.6, 3.3, 4.1 and 4.2."""
 from __future__ import annotations
 
 import math
@@ -6,24 +6,27 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 1
+METRIC_VERSION = 2
+LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
+CLOSE_RATING = 0.2
 EPSILON = 1e-9
+PERCENT, LEVEL, CHATS = "percent", "level", "chats"
 
 
 @dataclass(frozen=True)
 class Metric:
+    """`percent` is counted by code. `level` and `chats` come from Claude's review of each chat, so they show no exact score."""
     id: str
     name: str
     group: str
     measure: str
     counted: str
-    target: float
-    saving: str  # "time", "usage" or "setup"
-    source: str = "Judged by Claude"
-    confidence: float = 0.6
-    ease: float = 1.0
-    is_percent: bool = True
+    kind: str
+    saving: str
+    target: float = 1  # for `chats`: once is an accident, twice is a habit
+    topic: str | None = None  # the notes or repeats in a review that belong here
+    ease: float = 1.0  # 1 when one fix lasts, less when a habit has to change
     higher: bool = False  # a higher number is better
     strict: bool = False  # the target is "under", not "or less"
     direct: bool = False  # go straight to the final target
@@ -31,23 +34,38 @@ class Metric:
     area: str | None = None
     practicing: float = 0
 
+    @property
+    def source(self) -> str:
+        return "Counted exactly" if self.kind == PERCENT else "Claude's review of each chat"
+
+
+def _level(id: str, name: str, measure: str, counted: str, area: str, topic: str) -> Metric:
+    return Metric(id, name, "Prompts and corrections", measure, counted, LEVEL, "Saves time", target=2, topic=topic, ease=0.7, higher=True, area=area, practicing=1)
+
 
 METRICS = (
-    Metric("clearPrompts", "Clear first prompts", "Prompts and corrections", "First prompts that are clear",
-           "Each task's first prompt is clear when it says what you want, gives the context, and says what a good result looks like. Open questions are left out.",
-           70, "time", ease=0.7, higher=True, area="Prompting", practicing=35),
-    Metric("corrections", "Corrections per task", "Prompts and corrections", "Average corrections in a task",
-           "Messages that reject or redirect what Claude just did, divided by the number of tasks.",
-           1.5, "time", ease=0.7, is_percent=False, strict=True, area="Steering", practicing=3),
+    _level("clearPrompts", "Clear prompts", "How often Claude had what it needed the first time",
+           "Claude reads each chat and rates how well it was briefed. The level is the average of all your chats.", "Prompting", "prompt"),
+    _level("corrections", "Corrections", "How quickly problems were put right",
+           "Claude reads each chat and rates how quickly wrong turns were fixed. The level is the average of all your chats.", "Steering", "steering"),
     Metric("overlong", "Overlong sessions", "Long chats and wasted usage", "Sessions that hit automatic compaction",
-           "Sessions where Claude had to shorten the chat by itself, divided by all sessions.",
-           10, "usage", source="Counted exactly", confidence=1, ease=0.7, strict=True, area="Context", practicing=30),
-    Metric("repeatedInstructions", "Repeated instructions", "Repeated work", "Sessions where a known instruction was typed again",
-           "Sessions that contain an instruction you gave in 3 or more sessions, divided by all sessions.", 0, "time"),
+           "Sessions where Claude had to shorten the chat by itself, divided by all sessions.", PERCENT, "Saves usage",
+           target=10, ease=0.7, strict=True, area="Context", practicing=30),
+    Metric("pastedBulk", "Long pasted text", "Long chats and wasted usage", "Chats where a long text was pasted instead of opening the file",
+           "Chats with at least one such moment in Claude's review.", CHATS, "Saves usage", topic="paste"),
+    Metric("planning", "Big work without a plan", "Planning and checking", "Chats where bigger work had to change because it started without a plan",
+           "Chats with at least one such moment in Claude's review.", CHATS, "Saves time", topic="plan", ease=0.7),
+    Metric("checking", "Mistakes you had to find", "Planning and checking", "Chats where you found a mistake Claude could have found itself",
+           "Chats with at least one such moment in Claude's review.", CHATS, "Saves time", topic="check", ease=0.7),
+    Metric("repeatedInstructions", "Repeated instructions", "Repeated work", "Chats where you typed a rule you also gave in another chat",
+           "Chats that contain a rule you gave in 2 or more chats.", CHATS, "Saves time", topic="rule"),
+    Metric("pastedProcedures", "Repeated steps", "Repeated work", "Chats where you asked for the same steps as in another chat",
+           "Chats that contain a set of steps you asked for in 2 or more chats.", CHATS, "Saves time", topic="routine"),
     Metric("memoryCoverage", "CLAUDE.md coverage", "Repeated work", "Active projects with a CLAUDE.md",
-           "Projects you worked in this period that have a CLAUDE.md, divided by all projects you worked in.",
-           100, "setup", source="Counted exactly", confidence=1, higher=True, direct=True, minimum=1, area="Project memory", practicing=50),
+           "Projects you worked in this period that have a CLAUDE.md, divided by all projects you worked in.", PERCENT, "Setup",
+           target=100, higher=True, direct=True, minimum=1, area="Project memory", practicing=50),
 )
+TOPICS = tuple(metric.topic for metric in METRICS if metric.topic and metric.topic not in ("rule", "routine"))
 
 
 def round_half_up(value: float) -> int:
@@ -55,27 +73,37 @@ def round_half_up(value: float) -> int:
     return math.floor(value + 0.5)
 
 
-def _round(metric: Metric, value: float) -> float:
-    return round_half_up(value) if metric.is_percent else round_half_up(value * 10) / 10
+def _whole(metric: Metric, value: float) -> int:
+    """An average exactly between two levels counts as the lower one: Advanced means more than half of the way there."""
+    return math.ceil(value - 0.5 - EPSILON) if metric.kind == LEVEL else round_half_up(value)
 
 
 def _show(metric: Metric, value: float) -> str:
-    return f"{_round(metric, value)}%" if metric.is_percent else f"{_round(metric, value):.1f}"
+    whole = _whole(metric, value)
+    if metric.kind == LEVEL:
+        return LEVELS[whole]
+    return f"{whole}%" if metric.kind == PERCENT else f"{whole} chat{'' if whole == 1 else 's'}"
 
 
 def _or_better(metric: Metric, value: float) -> str:
+    if metric.kind == LEVEL:
+        return _show(metric, value)
     return f"{_show(metric, value)} or {'more' if metric.higher else 'less'}"
 
 
 def reached(metric: Metric, value: float, goal: float | None = None) -> bool:
     """Whether a value meets a goal. Only the final target can be strict."""
     goal = metric.target if goal is None else goal
+    if metric.kind == LEVEL:
+        return _whole(metric, value) >= goal
     if metric.higher:
         return value >= goal - EPSILON
     return value < goal if metric.strict and goal == metric.target else value <= goal + EPSILON
 
 
 def final_label(metric: Metric) -> str:
+    if metric.kind == CHATS:
+        return "Not a habit"
     if metric.strict:
         return f"Under {_show(metric, metric.target)}"
     if metric.target == (100 if metric.higher else 0):
@@ -88,32 +116,37 @@ def _is_number(value: Any) -> bool:
 
 
 def goal_for(metric: Metric, value: float | None, total: int, previous: Any = None) -> dict[str, Any]:
-    """Current number, next month's target and the final target.
+    """Where the person is now, next month's target and the final target.
 
     `total` is how many instances stand behind the value. `previous` is the target set last month.
     """
     target = final_label(metric)
     if value is None or total < metric.minimum:
         return {"enough": False, "now": "Not enough data yet", "next": None, "nextValue": None, "target": target, "met": False}
-    if not _is_number(value) or value < 0 or (metric.is_percent and value > 100):
+    highest = {PERCENT: 100, LEVEL: 2, CHATS: total}[metric.kind]
+    if not _is_number(value) or not 0 <= value <= highest:
         raise ValueError(f"Invalid value for {metric.id}")
+    now = _show(metric, value)
+    if metric.kind == CHATS:
+        now = f"In {round_half_up(value)} of {total} chats" if value else "Not seen"
 
     def result(next_value: float, label: str | None = None, met: bool = False) -> dict[str, Any]:
         label = label or (target if next_value == metric.target else _or_better(metric, next_value))
-        return {"enough": True, "now": _show(metric, value), "next": label, "nextValue": next_value, "target": target, "met": met}
+        return {"enough": True, "now": now, "next": label, "nextValue": next_value, "target": target, "met": met}
 
     if reached(metric, value):
         return result(metric.target, "Keep it", True)
+    if metric.kind == LEVEL:
+        return result(_whole(metric, value) + 1)
+    if metric.kind == CHATS:
+        return result(metric.target)
     # A missed target stays the same for another month. It never gets easier.
     if _is_number(previous) and not reached(metric, value, previous):
         return result(previous)
-    start = _round(metric, value)
-    small_gap = 10 if metric.is_percent else metric.target * 0.2
-    if metric.direct or abs(start - metric.target) <= small_gap + EPSILON:
+    start = round_half_up(value)
+    if metric.direct or abs(start - metric.target) <= 10:
         return result(metric.target)
     middle = (start + metric.target) / 2
-    if not metric.is_percent:
-        return result(math.floor(middle * 10 + EPSILON) / 10)
     return result(math.ceil(middle) if metric.higher else math.floor(middle))
 
 
@@ -122,11 +155,13 @@ def level_for(metric: Metric, value: float | None, total: int) -> dict[str, Any]
     if not metric.area or value is None or total < metric.minimum:
         return None
     name = "Advanced" if reached(metric, value) else "Practicing" if reached(metric, value, metric.practicing) else "Basic"
+    # A rating changes level halfway between two levels, and a percentage on its threshold.
+    edges, close = ((1.5, 0.5), CLOSE_RATING) if metric.kind == LEVEL else ((metric.target, metric.practicing), CLOSE_POINTS)
     close_to = None
-    if metric.is_percent and not (metric.higher and value == 100):
-        if abs(value - metric.target) <= CLOSE_POINTS:
+    if metric.kind == LEVEL or not (metric.higher and value == 100):
+        if abs(value - edges[0]) <= close + EPSILON:
             close_to = "Practicing" if name == "Advanced" else "Advanced"
-        elif abs(value - metric.practicing) <= CLOSE_POINTS:
+        elif abs(value - edges[1]) <= close + EPSILON:
             close_to = "Practicing" if name == "Basic" else "Basic"
     return {"area": metric.area, "name": name, "closeTo": close_to}
 
@@ -136,8 +171,8 @@ def progress_for(metric: Metric, value: float | None, previous: Any) -> dict[str
     if value is None or not isinstance(previous, dict) or not _is_number(previous.get("value")) or not _is_number(previous.get("nextValue")):
         return None
     before, goal = previous["value"], previous["nextValue"]
-    gain = (1 if metric.higher else -1) * (_round(metric, value) - _round(metric, before))
-    margin = (5 if metric.is_percent else 0.2) + EPSILON
+    gain = (1 if metric.higher else -1) * (_whole(metric, value) - _whole(metric, before))
+    margin = 5 if metric.kind == PERCENT else 0
     status = "Target met" if reached(metric, value, goal) else "Improved" if gain > margin else "Slipped" if gain < -margin else "No change yet"
     label = final_label(metric) if goal == metric.target else _or_better(metric, goal)
     return {"name": metric.name, "change": f"{_show(metric, before)} to {_show(metric, value)}", "target": label, "status": status}

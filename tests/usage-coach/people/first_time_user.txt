@@ -1,0 +1,48 @@
+expect clearPrompts: Basic | Practicing
+expect pastedBulk: no
+expect planning: no
+
+## home
+hi
+> Hi! How can I help you today?
+naan oru chinna shop vechiruken, website venum
+> I can build you a simple website. What do you sell, and what should be on it?
+saree and dhoti. phone number um address um podanum
+> I made a page with your products, phone number and address. Please give me the real phone number and address.
+super, aana color nalla illa
+> I changed the colours to red and gold.
+romba nalla iruku
+
+## home
+website la oru mistake iruku
+> Which mistake do you see? I checked the page and it loads correctly.
+price
+> Which price is wrong, and what should it be?
+cotton saree 850 nu irukanum, 580 nu iruku
+> Corrected to 850.
+ok
+
+## home
+photo podu
+> Which photos should I use, and where are they?
+phone la iruku
+> I can't reach your phone. Please copy the photos into the shop folder first.
+copy panniten, shop folder la photos nu oru folder iruku
+> I added the six photos to the product list.
+nalla iruku thanks
+
+## home
+can other people see my website now?
+> Not yet. It is only on your computer. To put it online you need a hosting service. Do you want me to explain the options?
+aama, simple ah sollu
+> The easiest way is a free static hosting service. You make an account and upload the folder.
+ok naalaiku panren
+
+## home
+change it
+> What would you like me to change?
+the timing
+> Do you mean the opening hours on the contact part of the page? What should they be?
+10 to 9, sunday leave
+> Updated: 10:00 to 21:00, closed on Sunday.
+super

@@ -156,6 +156,41 @@ A first prompt is clear when it has all three parts for its kind of work. Short 
 
 **All 26 metrics feed the coaches.** Each one names the feature it can suggest (§4.4). The report shows only metrics that fit the person's kind of work.
 
+### 2.6 How judged metrics work (decided Dec 14, 2026)
+
+**This section replaces** every other part of this document that splits sessions into tasks, judges each message, or gives a percentage or average for a metric in the first table below.
+
+**Why it changed.** In the first version, Claude labelled every message with a long list of rules. On one person's 247 messages, two runs gave the same label only about 73% of the time. Stricter rules raised that to 81%, but made the rules longer and tuned them to one person's chats. The exact percentages changed between runs, although the advice mattered more.
+
+**What happens now**
+
+1. **Claude reviews whole chats**, the way an experienced colleague would, with a short guide and no word lists. For each chat it writes what it was for, two ratings, up to 8 moments worth learning from, and any rules or steps the person repeats.
+2. **Code turns the reviews into levels and counts.** A level is the average of the chats. A problem seen in one chat is an accident; in two or more it is a habit.
+3. **No exact score for a judgement.** Judged metrics show a level or a number of chats, with the person's own examples. Counted metrics keep their percentages.
+4. **Next month** is the next level, or no longer a habit. The halfway rule (§4.1) applies to counted metrics only.
+5. **Ranking** uses the share of chats a finding touches and how easy it is to fix, until time savings can be measured.
+
+**Judged metrics in the first version**
+
+| Metric (§4.2) | Name in the report | What it shows | Shown as |
+| --- | --- | --- | --- |
+| 1 | Clear prompts | How often Claude had what it needed the first time | Level |
+| 2 | Corrections | How quickly problems were put right | Level |
+| 7 | Long pasted text | Chats where a long text was pasted instead of opening the file | Chats |
+| 13 | Big work without a plan | Chats where bigger work had to change because it started without a plan | Chats |
+| 14 | Mistakes you had to find | Chats where you found a mistake Claude could have found itself | Chats |
+| 15 | Repeated instructions | Chats where you typed a rule you also gave in another chat | Chats |
+| 17 | Repeated steps | Chats where you asked for the same steps as in another chat | Chats |
+
+**Counted metrics in the first version**
+
+| Metric (§4.2) | Name in the report | What it shows | Shown as |
+| --- | --- | --- | --- |
+| 8 | Overlong sessions | Sessions that hit automatic compaction | Percent |
+| 18 | CLAUDE.md coverage | Active projects with a CLAUDE.md | Percent |
+
+**How it is tested:** the same chats are reviewed several times, from made-up people with different jobs and from volunteers. The level and the top 3 must stay the same.
+
 ---
 
 ## 3. What the report shows

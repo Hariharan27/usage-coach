@@ -1,0 +1,60 @@
+expect clearPrompts: Basic | Practicing
+expect corrections: Basic | Practicing
+expect checking: yes
+expect repeatedInstructions: yes
+
+## shop-api
+fix the bug
+> Which bug do you mean? I see three open TODOs in the orders module.
+the one with the orders
+> I fixed the sorting of the orders list.
+no not that. the total is wrong when there is a coupon
+> I changed the coupon calculation. The total now subtracts the coupon.
+still wrong, tax is added twice now
+> Fixed the tax. All totals should be right now.
+I ran the tests and 4 of them fail
+> You're right, I didn't run them. Fixed now.
+ok works. and please never commit by yourself, I do that
+
+## shop-api
+make the login better
+> I redesigned the login page with a new layout and colours.
+what? I meant the api, it is slow
+> I added caching to the login endpoint.
+users get logged in as someone else now!! the cache key is wrong
+> I corrected the cache key.
+it still mixes users up when two people sign in at the same time
+> I removed the shared variable that caused it.
+ok now it works. don't commit, I will do it
+
+## admin-panel
+In src/pages/Users.tsx, add a search box above the table that filters by name and email as you type. Follow the pattern in src/pages/Orders.tsx and run npm test when done.
+> Done. The search box filters by name and email, and all 48 tests pass.
+great, thanks
+
+## admin-panel
+export doesn't work
+> I rewrote the CSV export.
+it's the PDF export
+> I fixed the PDF export.
+I opened it and the last column is cut off
+> I made the page landscape.
+now the header is missing
+> I put the header back.
+good
+
+## shop-api
+add rate limiting
+> I added rate limiting of 100 requests a minute to all endpoints.
+only the public ones
+> I limited it to the public endpoints.
+the server does not even start, did you try it?
+> Sorry, I had a typo in the import. Fixed.
+ok
+
+## shop-api
+can you update the dependencies
+> I updated all dependencies to the latest major versions.
+no!! only minor versions, the build is broken now
+> I reverted and updated only the minor versions. The build passes.
+fine. leave the commit to me as always

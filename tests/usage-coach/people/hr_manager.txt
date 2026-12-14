@@ -1,0 +1,41 @@
+expect clearPrompts: Advanced
+expect corrections: Advanced | Practicing
+expect repeatedInstructions: yes
+expect planning: no
+expect checking: no
+
+## hr-docs
+Write an email to all staff about the new leave policy in leave-policy.docx. Main points: 2 more days of leave, requests go through the new form, starts on 1 March. Friendly tone.
+> Here is the draft. It has five paragraphs and explains each point in detail.
+Too long. Keep it under 120 words, please.
+> Here is a version with 110 words.
+Perfect.
+
+## hr-docs
+Make a checklist for the first week of a new colleague in the finance team, based on onboarding-general.docx. One page, grouped by day, with an owner for each item.
+> Here is the checklist, grouped by day.
+Very good. Add a lunch with the team on Wednesday.
+> Added.
+
+## hr-docs
+Draft a reply to a candidate who asked to move the interview from Tuesday to Friday. We can offer Friday at 10:00 or 14:00. Polite and under 120 words.
+> Here is the reply.
+Thank you!
+
+## hr-docs
+Summarise the answers in exit-interviews-q3.xlsx. I need the three most common reasons for leaving, with how many people gave each one, for a slide. No names.
+> The three reasons are pay (9), growth (6) and commute (4).
+Great, that is what I need.
+> Happy to help.
+Can you also turn it into one sentence for the notes?
+> Done.
+
+## hr-docs
+Write a job ad for a payroll specialist from payroll-role.docx. Same structure as ad-accountant.docx. Please keep it short, under 120 words for the intro.
+> Here is the job ad.
+Looks good, thanks.
+
+## hr-docs
+Write an email to managers: reviews are due on 15 December, use the new template in reviews/, ask me with questions. Keep it under 120 words.
+> Here is the email.
+Good.

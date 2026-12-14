@@ -4,21 +4,22 @@ from __future__ import annotations
 import json
 import os
 import stat
+import sys
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import DAY, MINUTE, SandboxCase, compaction, human, record, reply, untagged, write_log
+from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, untagged, write_log
 
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import METRICS, goal_for, level_for, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
-from usage_coach.judge import batches, number_turns, parse_groups, parse_judgements, print_batch
 from usage_coach.logs import Coverage, Session, Turn, classify, is_real_project, project_for, read_sessions
 from usage_coach.metrics import analyse
 from usage_coach.redact import redact, snippet
 from usage_coach.report import parse_advice, render_page
+from usage_coach.review import chats_from, pages, parse_reviews, print_page
 from usage_coach.store import CoachError, Store
 
 START = 1796115600000  # 1 December 2026
@@ -116,143 +117,205 @@ class Logs(SandboxCase):
 class Goals(unittest.TestCase):
     def test_next_month_follows_the_halfway_rule(self):
         for metric, value, previous, expected in (
-            ("clearPrompts", 52, None, "61% or more"), ("clearPrompts", 60, None, "70% or more"),
-            ("corrections", 2.3, None, "1.9 or less"), ("corrections", 1.8, None, "Under 1.5"),
-            ("overlong", 21, None, "15% or less"), ("overlong", 9.9, None, "Keep it"), ("memoryCoverage", 10, None, "100%"),
-            ("clearPrompts", 55, 61, "61% or more"),  # missed: the same target stays
-            ("clearPrompts", 40, 61, "61% or more"),  # it never gets easier
-            ("clearPrompts", 62, 61, "70% or more"),  # met: a new target is set
+            ("overlong", 21, None, "15% or less"), ("overlong", 9.9, None, "Keep it"), ("overlong", 18, None, "Under 10%"), ("memoryCoverage", 10, None, "100%"),
+            ("overlong", 20, 15, "15% or less"),  # missed: the same target stays
+            ("overlong", 40, 15, "15% or less"),  # it never gets easier
+            ("overlong", 14, 15, "Under 10%"),  # met: a new target is set
             ("overlong", 10, 10, "Under 10%"),  # exactly 10% does not meet "under 10%"
+            ("clearPrompts", 0.4, None, "Practicing"), ("clearPrompts", 0.5, None, "Practicing"), ("clearPrompts", 1.5, None, "Advanced"), ("clearPrompts", 1.6, None, "Keep it"),
+            ("checking", 0, None, "Keep it"), ("checking", 1, None, "Keep it"), ("checking", 2, None, "Not a habit"),
         ):
             with self.subTest(metric=metric, value=value, previous=previous):
                 self.assertEqual(goal_for(METRIC[metric], value, 50, previous)["next"], expected)
 
-    def test_halves_round_up(self):
-        self.assertEqual(goal_for(METRIC["clearPrompts"], 12.5, 50)["now"], "13%")
+    def test_what_is_judged_never_shows_an_exact_score(self):
+        self.assertEqual([goal_for(METRIC["corrections"], value, 9)["now"] for value in (0.2, 1.1, 1.9)], ["Basic", "Practicing", "Advanced"])
+        self.assertEqual([goal_for(METRIC["checking"], value, 9)["now"] for value in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
+        self.assertEqual(goal_for(METRIC["overlong"], 12.5, 50)["now"], "13%", "halves round up")
 
     def test_thin_evidence_gives_no_number_target_or_level(self):
-        goal = goal_for(METRIC["clearPrompts"], 50, 4)
-        self.assertEqual((goal["enough"], goal["now"], goal["next"]), (False, "Not enough data yet", None))
-        self.assertIsNone(level_for(METRIC["clearPrompts"], 50, 4))
+        for metric in ("overlong", "clearPrompts", "checking"):
+            goal = goal_for(METRIC[metric], 1, 4)
+            self.assertEqual((goal["enough"], goal["now"], goal["next"]), (False, "Not enough data yet", None))
+            self.assertIsNone(level_for(METRIC[metric], 1, 4))
         self.assertTrue(goal_for(METRIC["memoryCoverage"], 100, 1)["met"])
-        with self.assertRaises(ValueError):
-            goal_for(METRIC["clearPrompts"], 101, 9)
+        for metric, value in (("overlong", 101), ("clearPrompts", 2.1), ("checking", 10), ("overlong", -1)):
+            with self.subTest(metric), self.assertRaises(ValueError):
+                goal_for(METRIC[metric], value, 9)
 
     def test_levels_change_on_their_thresholds(self):
         order = ["Basic", "Practicing", "Practicing", "Advanced"]
-        for metric, values in (("clearPrompts", (34.9, 35, 69.9, 70)), ("corrections", (3.01, 3, 1.5, 1.49)), ("overlong", (30.1, 30, 10, 9.9))):
+        for metric, values in (("clearPrompts", (0.5, 0.51, 1.5, 1.51)), ("overlong", (30.1, 30, 10, 9.9)), ("memoryCoverage", (49, 50, 99, 100))):
             self.assertEqual([level_for(METRIC[metric], value, 50)["name"] for value in values], order, metric)
-        self.assertEqual(level_for(METRIC["clearPrompts"], 66, 50)["closeTo"], "Advanced")
+        self.assertEqual([level_for(METRIC["clearPrompts"], value, 50)["closeTo"] for value in (0.4, 0.6, 1, 1.4, 1.6, 2)],
+                         ["Practicing", "Basic", None, "Advanced", "Practicing", None])
+        self.assertEqual([level_for(METRIC["overlong"], value, 50)["closeTo"] for value in (33, 20, 12, 8)], ["Practicing", None, "Advanced", "Practicing"])
 
     def test_progress_compares_with_last_months_target(self):
-        previous = {"value": 52, "nextValue": 61}
-        for value, expected in ((61, "Target met"), (58, "Improved"), (57, "No change yet"), (40, "Slipped")):
-            self.assertEqual(progress_for(METRIC["clearPrompts"], value, previous)["status"], expected)
+        for metric, previous, cases in (
+            ("overlong", {"value": 30, "nextValue": 20}, ((20, "Target met"), (24, "Improved"), (26, "No change yet"), (40, "Slipped"))),
+            ("clearPrompts", {"value": 0.8, "nextValue": 2}, ((1.6, "Target met"), (1.2, "No change yet"), (0.3, "Slipped"))),
+            ("checking", {"value": 4, "nextValue": 1}, ((1, "Target met"), (3, "Improved"), (4, "No change yet"), (5, "Slipped"))),
+        ):
+            for value, expected in cases:
+                self.assertEqual(progress_for(METRIC[metric], value, previous)["status"], expected, (metric, value))
+        shown = progress_for(METRIC["checking"], 3, {"value": 4, "nextValue": 1})
+        self.assertEqual((shown["change"], shown["target"]), ("4 chats to 3 chats", "Not a habit"))
         for damaged in (None, {}, {"value": "52", "nextValue": 61}):
-            self.assertIsNone(progress_for(METRIC["clearPrompts"], 50, damaged))
+            self.assertIsNone(progress_for(METRIC["overlong"], 50, damaged))
 
 
-def make_session(name, ids, minutes=2, compactions=0):
-    return Session(name, "/work/app", "app", [Turn(i, START, f"text {i}", active_ms=minutes * MINUTE) for i in ids], compactions, START)
+def make_session(name, ids, minutes=2, compactions=0, project="/work/app"):
+    return Session(name, project, project.rsplit("/", 1)[1], [Turn(i, START, f"text {i}", active_ms=minutes * MINUTE) for i in ids], compactions, START)
 
 
-class Judging(unittest.TestCase):
-    """t1 is an unclear task with two corrections, t4 a clear one, and t5 a question in a second session."""
+def make_review(prompting=2, steering=2, about="Fix a bug", **found):
+    """`prompt=["t1"]` is a note about prompting on turn t1, and `rule=[("t1", "Keep it short")]` a rule."""
+    notes = [{"turn": turn, "topic": topic, "happened": f"{topic} at {turn}"} for topic, turns in found.items() if topic not in ("rule", "routine") for turn in turns]
+    return {"about": about, "prompting": prompting, "steering": steering, "notes": notes,
+            **{kind: [{"turn": turn, "label": label} for turn, label in found.get(kind, [])] for kind in ("rule", "routine")}}
+
+
+class Numbers(unittest.TestCase):
+    def setUp(self):
+        self.sessions = [make_session(f"s{s}", [f"s{s}t{t}" for t in range(3)], compactions=int(s == 0)) for s in range(6)]
+        self.chats = chats_from(self.sessions)
+
+    def analyse(self, *reviews, projects=({"folder": "/work/app", "name": "app", "covered": True},), previous=None):
+        reviews = [*reviews, *[make_review()] * (len(self.chats) - len(reviews))]
+        analysis = analyse(self.chats, {chat.key: review for chat, review in zip(self.chats, reviews)}, list(projects), previous)
+        return analysis, {result.metric.id: result for result in analysis.results}
+
+    def test_a_good_month_has_only_counted_problems(self):
+        analysis, results = self.analyse()
+        self.assertEqual([result.metric.id for result in analysis.ranked], ["overlong"])
+        self.assertEqual(results["overlong"].goal["now"], "17%")
+        self.assertIn("grew to 3 messages, and Claude had to shorten it 1 time.", results["overlong"].evidence[0].happened)
+        self.assertEqual(results["clearPrompts"].goal["now"], "Advanced")
+        self.assertEqual(analysis.totals, {"sessions": 6, "messages": 18, "projects": 1, "activeMinutes": 36})
+
+    def test_levels_are_the_average_of_the_chats(self):
+        _, results = self.analyse(*[make_review(prompting=0, prompt=[f"s{s}t0"]) for s in range(3)])
+        result = results["clearPrompts"]
+        self.assertEqual((result.value, result.goal["now"], result.why), (1, "Practicing", "In 3 of 6 chats, a request left out something Claude needed."))
+        self.assertEqual(len(result.evidence), 3)
+
+    def test_any_note_can_explain_trouble_along_the_way(self):
+        _, results = self.analyse(*[make_review(steering=0, check=[f"s{s}t1"]) for s in range(4)])
+        self.assertEqual([found.happened for found in results["corrections"].evidence], [f"check at s{s}t1" for s in range(4)])
+
+    def test_one_chat_judged_differently_moves_a_level_by_little(self):
+        for other in range(3):
+            _, results = self.analyse(make_review(1, prompt=["s0t0"]), make_review(1, prompt=["s1t0"]), make_review(1, prompt=["s2t0"]), make_review(1, prompt=["s3t0"]), make_review(other, prompt=["s4t0"]))
+            self.assertEqual(results["clearPrompts"].goal["now"], "Practicing")
+
+    def test_once_is_an_accident_and_twice_a_habit(self):
+        _, results = self.analyse(make_review(check=["s0t0", "s0t1"]))
+        self.assertFalse(results["checking"].needs_work, "twice in one chat is not a habit")
+        _, results = self.analyse(make_review(check=["s0t0", "s0t1"]), make_review(check=["s1t0"]))
+        self.assertEqual(results["checking"].goal["now"], "In 2 of 6 chats")
+        self.assertEqual([found.item.turn.id for found in results["checking"].evidence], ["s0t0", "s1t0", "s0t1"], "one from each chat first")
+
+    def test_repeats_are_found_by_their_label(self):
+        analysis, results = self.analyse(make_review(rule=[("s0t0", "Keep it short."), ("s0t1", "Only once")]), make_review(rule=[("s1t1", "keep it short")]),
+                                         make_review(routine=[("s2t0", "Build and install")]))
+        self.assertEqual(analysis.rules, ["Keep it short"])
+        self.assertEqual(results["repeatedInstructions"].why, '"Keep it short" in 2 chats.')
+        self.assertEqual(results["repeatedInstructions"].evidence[0].happened, 'You asked for this in 2 chats: "Keep it short".')
+        self.assertEqual(results["pastedProcedures"].goal["now"], "Not seen")
+
+    def test_what_touches_more_chats_comes_first(self):
+        analysis, _ = self.analyse(*[make_review(check=[f"s{s}t0"], rule=[(f"s{s}t1", "Keep it short")] if s < 2 else []) for s in range(6)],
+                                   projects=[{"folder": "/work/app", "name": "app", "covered": False}])
+        self.assertEqual([result.metric.id for result in analysis.ranked], ["checking", "memoryCoverage", "repeatedInstructions", "overlong"])
+
+    def test_last_month_is_used(self):
+        _, results = self.analyse(previous={"overlong": {"value": 40, "nextValue": 15}})
+        self.assertEqual((results["overlong"].goal["next"], results["overlong"].progress["status"]), ("15% or less", "Improved"))
+
+
+class Reviews(unittest.TestCase):
+    GOOD = ["# 1", "about: Fix the total. password: hunter2", "prompting: Practicing", "steering: advanced", "note 2 prompt: The page: not named", "rule #1: Keep it short",
+            "routine 2: Build and install", "# Chat 2 · app", "about: Ask", "prompting: advanced", "steering: advanced"]
 
     def setUp(self):
-        self.sessions = [make_session("s1", ["t1", "t2", "t3", "t4"], compactions=1), make_session("s2", ["t5"])]
-        self.items = number_turns(self.sessions)
-        self.decisions = {
-            "t1": {"start": True, "goal": "a", "kind": "code", "clear": False}, "t2": {"start": False, "correction": True},
-            "t3": {"start": False, "correction": True, "instruction": "keep it short"},
-            "t4": {"start": True, "goal": "b", "kind": "code", "clear": True}, "t5": {"start": True, "goal": "c", "kind": "research", "clear": None},
-        }
+        self.chats = chats_from([make_session("a", ["t1", "t2"]), make_session("b", ["t3"])])
 
-    def analyse(self, groups=()):
-        return analyse(self.items, self.decisions, list(groups), [{"name": "app", "covered": False}])
+    def test_a_page_of_reviews_is_read(self):
+        [page] = pages(self.chats, {})
+        saved = parse_reviews("\r\n".join(self.GOOD), page)
+        self.assertEqual(saved["t1:t2"], {"about": "Fix the total. password: [hidden]", "prompting": 1, "steering": 2, "notes": [{"turn": "t2", "topic": "prompt", "happened": "The page: not named"}],
+                                          "rule": [{"turn": "t1", "label": "Keep it short"}], "routine": [{"turn": "t2", "label": "Build and install"}]})
+        self.assertEqual(pages(self.chats, saved), [])
 
-    def test_numbers_come_from_the_decisions(self):
-        analysis = self.analyse()
-        self.assertEqual({x.metric.id: x.value for x in analysis.results},
-                         {"clearPrompts": 50, "corrections": 2 / 3, "overlong": 50, "repeatedInstructions": 0, "memoryCoverage": 0})
-        self.assertEqual(analysis.totals, {"sessions": 2, "tasks": 3, "messages": 5, "corrections": 2, "activeMinutes": 10})
-        self.assertEqual([x.metric.id for x in analysis.ranked], ["memoryCoverage"], "thin evidence is not ranked")
-
-    def test_an_instruction_counts_only_from_three_sessions(self):
-        analysis = self.analyse([{"label": "keep it short", "turns": ["t3", "t5"]}])
-        self.assertEqual(next(x.value for x in analysis.results if x.metric.id == "repeatedInstructions"), 0)
-
-    def test_no_message_is_counted_twice_in_the_savings(self):
-        sessions = [make_session(f"s{s}", [f"s{s}t{i}" for i in range(5)], minutes=20) for s in range(6)]
-        items = number_turns(sessions)
-        decisions = {x.turn.id: {"start": True, "goal": "g", "kind": "code", "clear": False} if x.first else {"start": False, "correction": True} for x in items}
-        groups = [{"label": "keep it short", "turns": [f"s{s}t1" for s in range(6)]}]
-        savings = {x.metric.id: x.saving for x in analyse(items, decisions, groups, []).results}
-        # 6 repeated messages = 120 min. The other 18 corrections = 360 min, less the 30% allowed by the target.
-        self.assertEqual(savings["repeatedInstructions"], "30–90 min")
-        self.assertEqual(savings["clearPrompts"], "63–189 min")
-        self.assertEqual(savings["corrections"], "Under 1 min", "its corrections are already counted above")
-
-    def test_judgements_are_checked_completely_before_saving(self):
-        [batch] = batches(self.items, {})
-        good = ["1 | start | code | unclear | Fix a | b", "#2 | correction", "3 | same | rule: keep it short", "", "4|start|code|clear|Second task", "5 | start | other | open | Third"]
-        saved = parse_judgements("\r\n".join(good), batch, {})
-        self.assertEqual(saved, {
-            "t1": {"start": True, "kind": "code", "clear": False, "goal": "Fix a b"}, "t2": {"start": False, "correction": True},
-            "t3": {"start": False, "correction": False, "instruction": "keep it short"},
-            "t4": {"start": True, "kind": "code", "clear": True, "goal": "Second task"}, "t5": {"start": True, "kind": "other", "clear": None, "goal": "Third"},
-        })
-        self.assertEqual(batches(self.items, saved), [])
+    def test_nothing_is_saved_until_the_whole_page_is_right(self):
+        [page] = pages(self.chats, {})
         for index, line, expected in (
-            (5, "", "missing: #5"), (3, "99 | same", '"99 | same" does not begin'), (3, "2 | same", "#2 is judged twice"), (5, "5 | same", "must be a start"),
-            (0, "1 | start | poem | clear | a", "kind must be"), (0, "1 | start | code | yes | a", "clear, unclear or open"), (0, "1 | start | code | clear", "short goal"),
-            (0, "1 | start", "kind must be"), (1, "2 | maybe", "start, same or correction"), (1, "2", "start, same or correction"), (1, "2 | same | code", "only a start"),
-            (2, "3 | same | rule:", "rule is empty"), (1, "rule: x", "does not begin"),
+            (0, "", "not a line from the review guide"), (7, "# 9", "chat 9 is not on this page"), (7, "# 1", "chat 1 is there twice"), (1, "", "chat 1 needs an about"),
+            (2, "", "chat 1 needs a prompting line"), (2, "prompting: good", "must be basic, practicing, advanced"), (4, "", "add a prompt note that shows why"),
+            (10, "steering: basic", "chat 2: steering is below advanced, so add a note"), (4, "note 3 prompt: x", "message 3 is not in chat 1"), (4, "note 2 mood: x", "topic must be one of prompt, steering"),
+            (4, "note 2: x", "topic must be one of"), (5, "rule: x", 'such as "rule 12: ..."'), (4, "note prompt: x", 'such as "note 12 prompt: ..."'), (6, "\n".join(["note 1 check: x"] * 8), "more than 8 notes"),
         ):
-            with self.subTest(line):
-                bad = [*good]
-                bad[index] = line
-                with self.assertRaises(CoachError) as caught:
-                    parse_judgements("\n".join(bad), batch, {})
-                self.assertIn(expected, str(caught.exception))
+            with self.subTest(line or index), self.assertRaises(CoachError) as caught:
+                parse_reviews("\n".join([*self.GOOD[:index], line, *self.GOOD[index + 1:]]), page)
+            self.assertIn(expected, str(caught.exception))
+        with self.assertRaisesRegex(CoachError, "chat 1 is missing"):
+            parse_reviews("", page)
 
-    def test_saved_decisions_are_reused(self):
-        del self.decisions["t5"]
-        self.assertEqual([[x.number for x in batch] for batch in batches(self.items, self.decisions)], [[5]])
+    def test_every_chat_is_shown_in_full_with_what_is_known(self):
+        self.chats[1].items[0].turn.before, self.chats[1].items[0].turn.interrupted = "Which one?", True
+        text = print_page(self.chats, {"old": make_review(rule=[("x", "Keep it short")])}, {"a": Facet("Ship it", "Wrong file", START + 1), "b": Facet("Old", "", START - 1)})
+        self.assertIn("Rules found so far: Keep it short", text)
+        self.assertIn("# Chat 1 · project app\n/insights noted the goal: Ship it\n/insights noted a problem: Wrong file\n1: text t1\n2: text t2", text)
+        self.assertIn("# Chat 2 · project app\n   Claude had said: Which one?\n3 (sent after stopping Claude): text t3", text, "an old /insights note is left out")
 
-    def test_only_the_last_messages_come_along_as_context(self):
-        self.sessions[0].turns.append(Turn("new", START, "new one", before="Earlier reply", interrupted=True))
-        [batch] = batches(number_turns(self.sessions), self.decisions)
-        self.assertEqual([x.number for x in batch], [2, 3, 4, 5])
-        text = print_batch(batch, self.decisions, {"s1": Facet("Ship it", "", START - 1)})
-        self.assertIn("goal (out of date): Ship it", text)
-        self.assertEqual(text.count("for context only"), 3)
-        self.assertIn("Claude had said: Earlier reply\n#5 (sent after stopping Claude): new one", text)
+    def test_a_long_chat_is_read_in_parts_and_counted_once(self):
+        long = Session("long", "/work/app", "app", [Turn(f"x{i}", START, "y" * 900) for i in range(60)])
+        chats = chats_from([long, *[make_session(f"s{s}", [f"s{s}"]) for s in range(5)]])
+        parts = [chat for chat in chats if chat.session is long]
+        self.assertGreater(len(parts), 1)
+        self.assertEqual([item.number for chat in chats for item in chat.items], list(range(1, 66)))
+        self.assertEqual([item.number for item in parts[1].before], [item.number for item in parts[0].items[-3:]])
+        self.assertIn("part 2 of", print_page([parts[1]], {}, {}))
+        for page in pages(chats, {}):
+            self.assertLess(len(print_page(page, {}, {})), 30000, "Claude Code cuts longer output")
+        reviews = {chat.key: make_review(0, prompt=[chat.items[0].turn.id]) if chat is parts[0] else make_review() for chat in chats}
+        result = next(x for x in analyse(chats, reviews, []).results if x.metric.id == "clearPrompts")
+        self.assertGreater(result.value, 10 / 6, "one weak part does not make the whole chat weak")
+        long.turns.append(Turn("new", START, "one more"))
+        self.assertEqual([chat.part for page in pages(chats_from([long]), reviews) for chat in page], [len(parts)], "only the last part is read again")
 
-    def test_big_inputs_are_split(self):
-        split = batches(number_turns([Session(f"m{i}", turns=[Turn(f"x{i}", START, "y" * 900)]) for i in range(40)]), {})
-        self.assertGreater(len(split), 1)
-        self.assertEqual(sum(map(len, split)), 40)
 
-    def test_groups_use_known_messages_once(self):
-        self.assertEqual(parse_groups("Style: short: #3", self.items, self.decisions), [{"label": "Style: short", "turns": ["t3"]}])
-        self.assertEqual(parse_groups("None\n", self.items, self.decisions), [])
-        for text, expected in (("", 'or "none"'), ("short: 1", "no instruction"), ("a: 3\nb: 3", "two groups"), ("short", "must look like")):
-            with self.subTest(text), self.assertRaisesRegex(CoachError, expected):
-                parse_groups(text, self.items, self.decisions)
+class MadeUpPeople(unittest.TestCase):
+    def test_their_files_can_be_used(self):
+        sys.path.insert(0, str(REPO / "tools"))
+        self.addCleanup(sys.path.remove, str(REPO / "tools"))
+        from review_agreement import as_expected, load
+
+        files = sorted((REPO / "tests" / "usage-coach" / "people").glob("*.txt"))
+        self.assertGreaterEqual(len(files), 4)
+        for path in files:
+            with self.subTest(path.stem):
+                sessions, projects, expected = load(path)
+                self.assertGreaterEqual(len(sessions), 5)
+                self.assertTrue(expected and all(session.turns for session in sessions))
+                chats = chats_from(sessions)
+                analysis = analyse(chats, {chat.key: make_review() for chat in chats}, projects)
+                for metric, wanted in expected.items():
+                    self.assertEqual(as_expected(wanted, analysis, metric), wanted == "no" or "Advanced" in wanted)
 
 
 class Report(unittest.TestCase):
     FINDINGS = [{"id": "clearPrompts", "candidates": [{"n": 1}], "drafts": []},
                 {"id": "memoryCoverage", "candidates": [], "drafts": [{"draft": "1", "label": "app", "path": "/work/app/CLAUDE.md", "exists": False, "inGit": True, "files": []}]}]
-    CLEAR = ["# clearPrompts", "tip: Say the file. password: hunter2", "detail: Why: it helps", "step: One", "step: Two", "example 1: Two corrections: both small", "better #1: Fix x in y"]
+    CLEAR = ["# clearPrompts", "tip: Say the file. password: hunter2", "detail: Why: it helps", "step: One", "step: Two", "better #1: Fix x in y"]
     MEMORY = ["# memoryCoverage", "tip: Add it", "detail: Why", "step: One", "step: Two", "draft 1", "# App", "", "## Commands", "- Test: npm test", "  - tip: nested", "token: abc123", "end draft"]
 
     def test_detailed_advice_is_read(self):
         advice = parse_advice("\r\n".join([*self.CLEAR, "", *self.MEMORY]), self.FINDINGS)
         self.assertEqual(advice["clearPrompts"], {
             "tip": "Say the file. password: [hidden]", "detail": "Why: it helps", "steps": ["One", "Two"], "drafts": [],
-            "examples": [{"n": 1, "happened": "Two corrections: both small"}], "better": [{"n": 1, "text": "Fix x in y"}]})
+            "better": [{"n": 1, "text": "Fix x in y"}]})
         self.assertEqual(advice["memoryCoverage"]["drafts"], [{"label": "app", "path": "/work/app/CLAUDE.md", "exists": False, "inGit": True,
                          "text": "# App\n\n## Commands\n- Test: npm test\n  - tip: nested\ntoken: [hidden]"}])
 
@@ -261,10 +324,10 @@ class Report(unittest.TestCase):
             return [line for line in lines if not line.startswith(start)]
 
         for clear, memory, expected in (
-            ([*self.CLEAR, "example 2: x"], self.MEMORY, "#2 is not one of the examples"), ([*self.CLEAR, "better: x"], self.MEMORY, "not one of the examples"),
-            (without(self.CLEAR, "example"), self.MEMORY, "at least one example"), (without(self.CLEAR, "tip"), self.MEMORY, "missing its tip"),
+            ([*self.CLEAR, "better 2: x"], self.MEMORY, "#2 is not one of the examples"), ([*self.CLEAR, "better: x"], self.MEMORY, "not one of the examples"),
+            (without(self.CLEAR, "tip"), self.MEMORY, "missing its tip"),
             (without(self.CLEAR, "detail"), self.MEMORY, "missing its detail"), (without(self.CLEAR, "step: Two"), self.MEMORY, "2 to 6 steps"),
-            ([*self.CLEAR, *["example 1: x"] * 3], self.MEMORY, "at most 3"), ([*self.CLEAR, "tip: " + "x" * 301], self.MEMORY, "over 300"),
+            ([*self.CLEAR, *["better 1: x"] * 3], self.MEMORY, "at most 3"), ([*self.CLEAR, "tip: " + "x" * 301], self.MEMORY, "over 300"),
             ([*self.CLEAR, "hello"], self.MEMORY, 'must be a "# finding"'), (["# other"], self.MEMORY, "not a finding"), ([*self.CLEAR, "# clearPrompts"], self.MEMORY, "there twice"),
             (self.CLEAR, [], "memoryCoverage"), (self.CLEAR, self.MEMORY[:-1], "closing line"), (self.CLEAR, self.MEMORY[:5], "needs draft 1, for app"),
             (self.CLEAR, [*self.MEMORY, "draft 2", "x", "end draft"], "no file to draft called 2"), (self.CLEAR, [*self.MEMORY, "draft 1", "x", "end draft"], "draft 1 twice"),
@@ -272,6 +335,13 @@ class Report(unittest.TestCase):
         ):
             with self.subTest(expected), self.assertRaisesRegex(CoachError, expected):
                 parse_advice("\n".join([*clear, *memory]), self.FINDINGS)
+
+    def test_an_existing_file_may_need_nothing(self):
+        finding = {"id": "repeatedInstructions", "candidates": [], "drafts": [{"draft": "personal", "label": "all", "path": "/x", "exists": True, "inGit": False}]}
+        text = "# repeatedInstructions\ntip: a\ndetail: b\nstep: c\nstep: d\ndraft personal\nNothing to add.\nend draft"
+        self.assertEqual(parse_advice(text, [finding])["repeatedInstructions"]["drafts"], [])
+        finding["drafts"][0]["exists"] = False
+        self.assertEqual(len(parse_advice(text, [finding])["repeatedInstructions"]["drafts"]), 1)
 
     def test_a_prompt_cannot_break_out_of_the_page(self):
         said = "</script><script>alert(1)</script> \\1 \\g<0>"
@@ -293,16 +363,22 @@ class Drafts(SandboxCase):
         empty.mkdir()
         (empty / "package.json").write_text("[]", encoding="utf-8")
         sessions = [Session("a", str(empty), "empty", [Turn("e1", START, "x")]), Session("b", str(shop), "shop", [Turn("s1", START, "x"), Turn("s2", START, "x")])]
-        decisions = {"e1": {"start": True, "goal": "Look"}, "s1": {"start": True, "goal": "Fix cart"}, "s2": {"start": False, "correction": True, "instruction": "Keep it short"}}
+        chats = chats_from(sessions)
+        reviews = {chats[0].key: make_review(about="Look"), chats[1].key: make_review(about="Fix cart", rule=[("s2", "Keep it short")])}
         projects = [{"folder": str(empty), "name": "empty", "covered": False}, {"folder": str(shop), "name": "shop", "covered": False}, {"folder": "/gone", "name": "gone", "covered": False},
                     {"folder": "/done", "name": "done", "covered": True}]
-        first, second, gone = project_targets(projects, number_turns(sessions), decisions)
+        first, second, gone = project_targets(projects, chats, reviews)
         self.assertEqual(first, {"draft": "1", "label": "shop", "path": str(shop / "CLAUDE.md"), "exists": False, "inGit": True, "files": ["package.json", "README.md", "src/"],
                                  "readmeStart": "# Shop\npassword: [hidden]", "commands": {"test": "vitest"}, "tasksHere": ["Fix cart"], "rulesTypedHere": ["Keep it short"]})
         self.assertEqual((second["label"], second["commands"], second["readmeStart"]), ("empty", {}, ""))
-        groups = [{"label": "Keep it short", "turns": ["e1", "s1", "old"]}, {"label": "Once", "turns": ["s1", "s2"]}]
-        self.assertEqual(personal_target(groups, number_turns(sessions))["rulesToCover"], ["Keep it short"])
         self.assertEqual((gone["label"], gone["files"]), ("gone", []))
+
+    def test_the_personal_file_is_read_so_nothing_is_suggested_twice(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.root)}):
+            self.assertEqual((personal_target(["Keep it short"])["exists"], personal_target([])["alreadyInFile"]), (False, ""))
+            (self.root / "CLAUDE.md").write_text("- Short answers\ntoken: abc123", encoding="utf-8")
+            target = personal_target(["Keep it short"])
+            self.assertEqual((target["exists"], target["alreadyInFile"], target["rulesToCover"]), (True, "- Short answers\ntoken: [hidden]", ["Keep it short"]))
 
 
 class Files(SandboxCase):

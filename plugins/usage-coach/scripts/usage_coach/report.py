@@ -10,32 +10,28 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .insights import Facet
-from .judge import Item, lines_in
+from .goals import PERCENT
 from .metrics import Analysis, Evidence
+from .review import Item, lines_in
 from .redact import redact, snippet
 from .store import CoachError
 
 CANDIDATES = 5
 MAX_EXAMPLES = 3
+MAX_BETTER = 3
 MAX_STEPS = 6
-LIMITS = {"tip": 300, "detail": 1000, "step": 300, "example": 250, "better": 700}
+LIMITS = {"tip": 300, "detail": 1000, "step": 300, "better": 700}
 DRAFT_LIMIT = 4000
+NOTHING = "nothing to add"
 SNIPPET = 260
 MARKER = "__REPORT_DATA__"
 HEADING = re.compile(r"#+\s*(\w+)")
 
 
-def findings_for(analysis: Analysis, guide: dict[str, Any], facets: dict[str, Facet], targets: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def findings_for(analysis: Analysis, guide: dict[str, Any], targets: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     """What Claude needs to write the advice: each finding with its strongest examples, and the files it should draft."""
     def candidate(found: Evidence) -> dict[str, Any]:
-        item, facet = found.item, facets.get(found.item.session.id)
-        result = {"n": item.number, "project": item.session.name, "said": snippet(item.turn.text, 400)}
-        if found.label:
-            result["instruction"] = found.label
-        if facet and facet.friction and item.session.last_at <= facet.saved_at:
-            result["insightsNoted"] = snippet(facet.friction, 300)
-        return result
+        return {"n": found.item.number, "project": found.item.session.name, "said": snippet(found.item.turn.text, 400), "happened": found.happened}
 
     return [{
         "id": result.metric.id, "name": result.metric.name, "now": result.goal["now"], "next": result.goal["next"], "why": result.why,
@@ -86,7 +82,6 @@ def parse_advice(text: str, findings: list[dict[str, Any]]) -> dict[str, dict[st
         detail: Why this matters for this person, in a few sentences.
         step: Start with the file.
         step: End with the check.
-        example 12: Claude changed the wrong page first.
         better 12: Fix the 401 after refresh in @auth/session.ts, then run the tests.
         draft 1
         (the suggested file, on as many lines as it needs)
@@ -106,11 +101,11 @@ def parse_advice(text: str, findings: list[dict[str, Any]]) -> dict[str, dict[st
                 raise CoachError(f'"{current}" is not a finding.')
             if current in advice:
                 raise CoachError(f'"{current}" is there twice.')
-            advice[current] = {"tip": None, "detail": None, "steps": [], "examples": [], "better": [], "drafts": []}
+            advice[current] = {"tip": None, "detail": None, "steps": [], "better": [], "drafts": []}
             continue
-        match = re.fullmatch(r"(tip|detail|step|example|better)(?:\s+#?([0-9]{1,9}))?\s*:\s*(.+)", line, re.IGNORECASE)
+        match = re.fullmatch(r"(tip|detail|step|better)(?:\s+#?([0-9]{1,9}))?\s*:\s*(.+)", line, re.IGNORECASE)
         if current is None or not match:
-            raise CoachError(f'"{snippet(line, 60)}" must be a "# finding" line, or begin with tip:, detail:, step:, example <number>: or better <number>:.')
+            raise CoachError(f'"{snippet(line, 60)}" must be a "# finding" line, or begin with tip:, detail:, step: or better <number>:.')
         kind, number, value = match[1].lower(), int(match[2]) if match[2] else None, match[3]
         entry, where = advice[current], f"{current} {kind}"
         words = _words(value, where, LIMITS[kind])
@@ -120,10 +115,8 @@ def parse_advice(text: str, findings: list[dict[str, Any]]) -> dict[str, dict[st
             entry["steps"].append(words)
         elif number not in {candidate["n"] for candidate in by_id[current]["candidates"]}:
             raise CoachError(f"{where}: #{'?' if number is None else number} is not one of the examples given.")
-        elif kind == "better":
-            entry["better"].append({"n": number, "text": words})
         else:
-            entry["examples"].append({"n": number, "happened": words})
+            entry["better"].append({"n": number, "text": words})
     for name, finding in by_id.items():
         _check_complete(name, finding, advice.get(name))
         targets = {target["draft"]: target for target in finding["drafts"]}
@@ -134,6 +127,8 @@ def parse_advice(text: str, findings: list[dict[str, Any]]) -> dict[str, dict[st
             body = drafts.get((name, key))
             if not body:
                 raise CoachError(f'"{name}" needs draft {key}, for {target["label"]}.')
+            if target["exists"] and body.rstrip(".").lower() == NOTHING:
+                continue
             advice[name]["drafts"].append({**{field: target[field] for field in ("label", "path", "exists", "inGit")}, "text": _words(body, f"{name} draft {key}", DRAFT_LIMIT)})
     return advice
 
@@ -144,10 +139,8 @@ def _check_complete(name: str, finding: dict[str, Any], entry: dict[str, Any] | 
             raise CoachError(f'Advice for "{name}" is missing its {kind}.')
     if not 2 <= len(entry["steps"]) <= MAX_STEPS:
         raise CoachError(f'Advice for "{name}" needs 2 to {MAX_STEPS} steps.')
-    if finding["candidates"] and not entry["examples"]:
-        raise CoachError(f'Advice for "{name}" needs at least one example.')
-    if max(len(entry["examples"]), len(entry["better"])) > MAX_EXAMPLES:
-        raise CoachError(f'Advice for "{name}" can have at most {MAX_EXAMPLES} examples and {MAX_EXAMPLES} better prompts.')
+    if len(entry["better"]) > MAX_BETTER:
+        raise CoachError(f'Advice for "{name}" can have at most {MAX_BETTER} better prompts.')
 
 
 def _day(at: int) -> str:
@@ -160,8 +153,7 @@ def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: di
     """Everything the page shows. Prompts are redacted and shortened here."""
     by_number = {item.number: item for item in items}
 
-    def quote(number: int) -> dict[str, str]:
-        item = by_number[number]
+    def quote(item: Item) -> dict[str, str]:
         return {"when": _day(item.turn.at), "where": item.session.name, "said": snippet(item.turn.text, SNIPPET)}
 
     metrics = []
@@ -170,10 +162,10 @@ def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: di
         metrics.append({
             "id": metric.id, "name": metric.name, "group": metric.group, "measure": metric.measure, "counted": metric.counted, "source": metric.source,
             **{key: result.goal[key] for key in ("enough", "now", "next", "target", "met")},
-            "level": result.level, "progress": result.progress, "saving": result.saving, "why": result.why,
+            "level": result.level, "progress": result.progress, "saving": metric.saving, "why": result.why, "exact": metric.kind == PERCENT,
             "guide": guide["entries"][metric.id], "tip": tips.get("tip"), "detail": tips.get("detail"), "steps": tips.get("steps", []), "drafts": tips.get("drafts", []),
-            "examples": [{**quote(example["n"]), "happened": example["happened"]} for example in tips.get("examples", [])],
-            "better": [{"asked": quote(better["n"])["said"], "text": better["text"]} for better in tips.get("better", [])],
+            "examples": [{**quote(found.item), "happened": redact(found.happened)} for found in result.evidence[:MAX_EXAMPLES]],
+            "better": [{"asked": quote(by_number[better["n"]])["said"], "text": better["text"]} for better in tips.get("better", [])],
         })
 
     coverage = run["coverage"]

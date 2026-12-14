@@ -1,13 +1,13 @@
 # Usage Coach
 
-Private coaching on how you use Claude Code. Usage Coach reads your own Claude Code logs on your computer, splits your chats into tasks, and opens a report that shows:
+Private coaching on how you use Claude Code. Usage Coach reads your own Claude Code logs on your computer, reviews your chats the way an experienced colleague would, and opens a report that shows:
 
 - your **top improvements**, with your own examples and a better way to ask
 - **where you are now → next month's target → the final target** for each metric
 - **detailed coaching**: why it matters for you, what to do step by step, and a ready CLAUDE.md to copy for projects that don't have one
 - the **best Claude feature** for each one, how to use it, and a link to the Claude docs
 
-It works for coding, emails, research and any other work you do in Claude Code. This is an early version with 5 metrics: clear first prompts, corrections per task, overlong sessions, repeated instructions and CLAUDE.md coverage.
+It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 9 things: clear prompts, corrections, overlong sessions, long pasted text, big work without a plan, mistakes you had to find, repeated instructions, repeated steps and CLAUDE.md coverage.
 
 ## Use it
 
@@ -24,10 +24,10 @@ The first run explains what it reads and waits for your yes. You need Python 3.9
 
 | | What |
 | --- | --- |
-| **Reads** | Your session logs in `~/.claude/projects`, the results `/insights` saves in `~/.claude/usage-data`, and whether each project you worked in has a CLAUDE.md file. For up to 3 projects without one: the names of the files in the top folder, the start of the README, and the commands in `package.json` |
+| **Reads** | Your session logs in `~/.claude/projects`, the results `/insights` saves in `~/.claude/usage-data`, your personal `~/.claude/CLAUDE.md`, and whether each project you worked in has a CLAUDE.md file. For up to 3 projects without one: the names of the files in the top folder, the start of the README, and the commands in `package.json` |
 | **Runs** | `claude auth status`, to check that you are signed in, and `claude -p "/insights"`, at most once a day. It runs your browser to open the report |
 | **Sends** | Your messages, the start of the Claude reply before each one, and the project details above go to the Claude model you already use, under your own account. `/insights` does the same. Nothing goes anywhere else, and there is no tracking |
-| **Saves** | Reports, monthly numbers and its own labels, in the plugin's data folder, readable only by you. Temporary copies of messages are deleted when the report is made |
+| **Saves** | Reports, monthly numbers and its own short notes on each chat, in the plugin's data folder, readable only by you. Temporary copies of messages are deleted when the report is made |
 | **Changes** | Nothing by itself. It can suggest a CLAUDE.md, and creates it only if you say yes |
 
 Passwords, keys, tokens and email addresses are hidden before any message is shown to Claude or saved. Hiding works by pattern, so an unusual secret can be missed. The report contains parts of your own prompts, so check it before you share it.
@@ -38,7 +38,11 @@ If a run of `/insights` fails, your last `/insights` report is put back.
 
 ## How the numbers are made
 
-Code counts every number. Claude decides only what needs understanding: where a task starts, whether a first prompt was clear, whether a message was a correction, and which instructions repeat. Those decisions are saved, so running again on the same chats gives the same numbers.
+Code counts what can be counted, such as overlong sessions and projects with a CLAUDE.md. These show an exact number.
+
+The rest needs understanding. Claude reads each chat from start to end and notes what slowed you down. There are no word lists, and nothing is tuned to one person, language or kind of work. These show a level (Basic, Practicing or Advanced) or the number of chats it was seen in, always with your own examples, because a percentage would look more exact than it is.
+
+The notes are saved, so running again on the same chats gives the same result.
 
 It is for your own use. It has no overall score and no ranking.
 

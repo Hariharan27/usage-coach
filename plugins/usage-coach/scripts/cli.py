@@ -19,15 +19,15 @@ from typing import Any
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import METRIC_VERSION
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights
-from usage_coach.judge import RUBRIC_VERSION, Item, batches, number_turns, parse_groups, parse_judgements, print_batch, with_instructions
 from usage_coach.logs import Session, has_claude_md, is_real_project, read_sessions
 from usage_coach.metrics import Analysis, analyse
 from usage_coach.redact import snippet
 from usage_coach.report import findings_for, open_page, parse_advice, render_page, report_data
+from usage_coach.review import REVIEW_VERSION, Chat, chats_from, pages, parse_reviews, print_page
 from usage_coach.store import CoachError, Store, claude_dir
 
 # Raise this when the first-run notice covers more, so people are asked again.
-NOTICE_VERSION = 2
+NOTICE_VERSION = 3
 DAY_MS = 24 * 60 * 60 * 1000
 MINIMUM_SESSIONS = 5
 KEEP_CHARACTERS = 1000
@@ -117,7 +117,7 @@ class Coach:
         show({
             "sessions": len(sessions), "messages": sum(len(session.turns) for session in sessions),
             "projects": list(dict.fromkeys(session.name for session in sessions)), "insights": insights["note"], "coverage": asdict(coverage),
-            "batchesToJudge": len(batches(number_turns(sessions), self._decisions()["turns"])),
+            "pagesToReview": len(pages(chats_from(sessions), self._reviews())),
         })
 
     def _insights(self, sessions: list[Session], some_excluded: bool) -> dict[str, str]:
@@ -129,62 +129,50 @@ class Coach:
         others = sorted(sessions, key=lambda session: session.last_at)[:-1]
         return refresh_insights(self.claude / "usage-data", max(session.turns[0].at for session in others), find_claude())
 
-    def _decisions(self) -> dict[str, Any]:
-        """Decisions hold labels and record IDs only, and belong to one rubric version."""
-        saved = self.store.read_json("decisions.json")
-        return saved if saved and saved.get("rubric") == RUBRIC_VERSION else {"rubric": RUBRIC_VERSION, "turns": {}, "groups": []}
+    def _reviews(self) -> dict[str, dict[str, Any]]:
+        """Claude's notes on each chat. They hold record IDs, never the messages, and belong to one version of the guide."""
+        saved = self.store.read_json("reviews.json", {})
+        return saved["chats"] if saved.get("version") == REVIEW_VERSION else {}
 
     def _context(self) -> Context:
         run = self.store.read_json("work/run.json")
         if not run:
             raise CoachError('There is no run in progress. Start with "collect".')
         use_facets = run["insights"]["status"] in ("ran", "recent")
-        return Context(run, number_turns([Session.from_json(data) for data in run["sessions"]]), self._decisions(),
+        return Context(run, chats_from([Session.from_json(data) for data in run["sessions"]]), self._reviews(),
                        read_facets(self.claude / "usage-data") if use_facets else {})
 
-    def rubric(self) -> None:
-        show((ROOT / "skills" / "usage-coach" / "reference" / "rubric.md").read_text(encoding="utf-8"))
+    def guide(self) -> None:
+        show((ROOT / "skills" / "usage-coach" / "reference" / "review-guide.md").read_text(encoding="utf-8"))
 
-    def batch(self) -> None:
+    def chats(self) -> None:
         context = self._context()
-        waiting = batches(context.items, context.turns)
+        waiting = pages(context.chats, context.reviews)
         if not waiting:
-            return show("All messages are judged.")
-        show(f"Batches left after this one: {len(waiting) - 1}\n\n{print_batch(waiting[0], context.turns, context.facets)}")
+            return show("All chats are reviewed.")
+        known = {chat.key: context.reviews[chat.key] for chat in context.chats if chat.key in context.reviews}
+        show(f"Pages left after this one: {len(waiting) - 1}\n\n{print_page(waiting[0], known, context.facets)}")
 
-    def judge(self) -> None:
+    def review(self) -> None:
         context = self._context()
-        waiting = batches(context.items, context.turns)
+        waiting = pages(context.chats, context.reviews)
         if not waiting:
-            return show("All messages are judged.")
-        context.turns.update(parse_judgements(read_input(), waiting[0], context.turns))
-        self.store.write_json("decisions.json", context.decisions)
-        show(f"Saved. Batches left: {len(waiting) - 1}")
-
-    def instructions(self) -> None:
-        context = self._context()
-        found = with_instructions(context.items, context.turns)
-        order = list(dict.fromkeys(item.session for item, _ in found))
-        show("\n".join(f"#{item.number} (session {order.index(item.session) + 1}): {instruction}" for item, instruction in found)
-             or 'No standing instructions were found. Send "none" to group.')
-
-    def group(self) -> None:
-        context = self._context()
-        context.decisions["groups"] = parse_groups(read_input(), context.items, context.turns)
-        self.store.write_json("decisions.json", context.decisions)
-        show(f"Saved {len(context.decisions['groups'])} groups.")
+            return show("All chats are reviewed.")
+        context.reviews.update(parse_reviews(read_input(), waiting[0]))
+        self.store.write_json("reviews.json", {"version": REVIEW_VERSION, "chats": context.reviews})
+        show(f"Saved. Pages left: {len(waiting) - 1}")
 
     def _analysis(self, context: Context) -> Analysis:
-        if batches(context.items, context.turns):
-            raise CoachError('Some messages are not judged yet. Run "batch" first.')
+        if pages(context.chats, context.reviews):
+            raise CoachError('Some chats are not reviewed yet. Run "chats" first.')
         previous = {} if context.run["project"] else self._previous_month(local_date(context.run["until"])[:7])
-        return analyse(context.items, context.turns, context.decisions["groups"], context.run["projects"], previous)
+        return analyse(context.chats, context.reviews, context.run["projects"], previous)
 
     def _previous_month(self, month: str) -> dict[str, Any]:
         """The newest earlier month, if it used the same definitions."""
         names = [name for name in self.store.names("snapshots") if name < f"{month}.json"]
         snapshot = self.store.read_json(f"snapshots/{names[-1]}") if names else {}
-        same = snapshot.get("metricVersion") == METRIC_VERSION and snapshot.get("rubric") == RUBRIC_VERSION
+        same = snapshot.get("metricVersion") == METRIC_VERSION and snapshot.get("review") == REVIEW_VERSION
         return snapshot["metrics"] if same else {}
 
     @staticmethod
@@ -192,9 +180,9 @@ class Coach:
         return json.loads((ROOT / "data" / "feature-guide.json").read_text(encoding="utf-8"))
 
     def _findings(self, context: Context, analysis: Analysis) -> list[dict[str, Any]]:
-        return findings_for(analysis, self._guide(), context.facets, {
-            "memoryCoverage": project_targets(context.run["projects"], context.items, context.turns),
-            "repeatedInstructions": [personal_target(context.decisions["groups"], context.items)],
+        return findings_for(analysis, self._guide(), {
+            "memoryCoverage": project_targets(context.run["projects"], context.chats, context.reviews),
+            "repeatedInstructions": [personal_target(analysis.rules)],
         })
 
     def findings(self) -> None:
@@ -207,13 +195,13 @@ class Coach:
         findings = self._findings(context, analysis)
         advice = parse_advice(read_input(), findings) if findings else {}
         created = int(time.time() * 1000)
-        data = report_data(analysis, advice, self._guide(), context.items, run, created)
+        data = report_data(analysis, advice, self._guide(), [item for chat in context.chats for item in chat.items], run, created)
         page = render_page((ROOT / "assets" / "report.html").read_text(encoding="utf-8"), data)
         path = self.store.write(f"reports/usage-coach-{local_date(created)}{'-project' if run['project'] else ''}.html", page)
         if not run["project"]:
             month = local_date(run["until"])[:7]
             self.store.write_json(f"snapshots/{month}.json", {
-                "month": month, "metricVersion": METRIC_VERSION, "rubric": RUBRIC_VERSION, "totals": analysis.totals,
+                "month": month, "metricVersion": METRIC_VERSION, "review": REVIEW_VERSION, "totals": analysis.totals,
                 "metrics": {result.metric.id: {"value": result.value, "nextValue": result.goal["nextValue"]} for result in analysis.results if result.goal["enough"]},
             })
         self.store.remove_folder("work")
@@ -229,16 +217,12 @@ class Coach:
 class Context:
     """The run in progress, with everything saved about it."""
     run: dict[str, Any]
-    items: list[Item]
-    decisions: dict[str, Any]
+    chats: list[Chat]
+    reviews: dict[str, dict[str, Any]]
     facets: dict[str, Facet]
 
-    @property
-    def turns(self) -> dict[str, dict[str, Any]]:
-        return self.decisions["turns"]
 
-
-STEPS = ("status", "accept", "collect", "rubric", "batch", "judge", "instructions", "group", "findings", "report", "exclude", "include", "cancel")
+STEPS = ("status", "accept", "collect", "guide", "chats", "review", "findings", "report", "exclude", "include", "cancel")
 
 
 class Parser(argparse.ArgumentParser):

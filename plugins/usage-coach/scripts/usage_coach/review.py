@@ -1,0 +1,187 @@
+"""Shows whole chats to Claude for review, and checks the answers.
+
+Claude answers in plain lines, not JSON: Claude Code asks for permission when a command contains
+braces with quotes, which would interrupt every page.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from .goals import LEVELS, TOPICS
+from .insights import Facet
+from .logs import Session, Turn
+from .redact import snippet
+from .store import CoachError
+
+# Raise this when the review guide changes, so old reviews are not mixed with new ones.
+REVIEW_VERSION = 1
+RATINGS = {name.lower(): value for value, name in enumerate(LEVELS)}
+RATED = {"prompting": "prompt", "steering": "steering"}  # each rating, and the topic that belongs to it
+REPEATS = ("rule", "routine")
+# Claude Code cuts command output at 30,000 characters.
+PAGE_CHARACTERS = 18000
+PROMPT_LIMIT = 700
+BEFORE_LIMIT = 220
+LABEL_LIMIT = 90
+NOTE_LIMIT = 250
+MAX_NOTES = 8
+CONTEXT_MESSAGES = 3
+
+Review = "dict[str, Any]"
+
+
+@dataclass(eq=False)
+class Item:
+    """A numbered message, so Claude can point to it instead of copying text."""
+    number: int
+    turn: Turn
+    session: Session
+
+
+@dataclass(eq=False)
+class Chat:
+    """What is reviewed in one go: a whole chat, or one part of a very long one."""
+    number: int
+    session: Session
+    items: list[Item]
+    before: list[Item]  # the last messages of the part before this one
+    part: int
+    parts: int = 1
+
+    @property
+    def key(self) -> str:
+        """Changes when the chat goes on, so only new work is reviewed again."""
+        return f"{self.items[0].turn.id}:{self.items[-1].turn.id}"
+
+
+def lines_in(text: str) -> list[str]:
+    return [line.strip() for line in text.split("\n") if line.strip()]
+
+
+def _cost(item: Item) -> int:
+    return min(len(item.turn.text), PROMPT_LIMIT) + min(len(item.turn.before), BEFORE_LIMIT) + 40
+
+
+def chats_from(sessions: list[Session]) -> list[Chat]:
+    """Numbers every message, and cuts a chat that is too long for one page into parts."""
+    chats: list[Chat] = []
+    number = 0
+    for session in sessions:
+        items = [Item(number + index, turn, session) for index, turn in enumerate(session.turns, 1)]
+        number += len(items)
+        parts: list[list[Item]] = []
+        size = 0
+        for item in items:
+            if not parts or size + _cost(item) > PAGE_CHARACTERS:
+                parts.append([])
+                size = 0
+            parts[-1].append(item)
+            size += _cost(item)
+        for index, part in enumerate(parts):
+            chats.append(Chat(len(chats) + 1, session, part, parts[index - 1][-CONTEXT_MESSAGES:] if index else [], index + 1, len(parts)))
+    return chats
+
+
+def pages(chats: list[Chat], reviews: dict[str, Review]) -> list[list[Chat]]:
+    """The chats that still need a review, in groups small enough to print."""
+    result: list[list[Chat]] = []
+    size = 0
+    for chat in chats:
+        if chat.key in reviews:
+            continue
+        cost = sum(map(_cost, [*chat.before, *chat.items])) + 300
+        if not result or size + cost > PAGE_CHARACTERS:
+            result.append([])
+            size = 0
+        result[-1].append(chat)
+        size += cost
+    return result
+
+
+def print_page(page: list[Chat], reviews: dict[str, Review], facets: dict[str, Facet]) -> str:
+    lines: list[str] = []
+    for kind in REPEATS:
+        known = list(dict.fromkeys(entry["label"] for review in reviews.values() for entry in review[kind]))
+        if known:
+            lines.append(f"{kind.capitalize()}s found so far: {'; '.join(known)}")
+    for chat in page:
+        part = f", part {chat.part} of {chat.parts}" if chat.parts > 1 else ""
+        lines += ["", f"# Chat {chat.number}{part} · project {snippet(chat.session.name, 60)}"]
+        facet = facets.get(chat.session.id)
+        if facet and chat.session.last_at <= facet.saved_at:
+            lines += [f"/insights noted {what}: {snippet(text, 300)}" for what, text in (("the goal", facet.goal), ("a problem", facet.friction)) if text]
+        for item in [*chat.before, *chat.items]:
+            if item.turn.before:
+                lines.append(f"   Claude had said: {snippet(item.turn.before, BEFORE_LIMIT)}")
+            flags = (" (from the part before, only for context)" if item in chat.before else "") + (" (sent after stopping Claude)" if item.turn.interrupted else "")
+            lines.append(f"{item.number}{flags}: {snippet(item.turn.text, PROMPT_LIMIT)}")
+    return "\n".join(lines).strip()
+
+
+def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
+    """Reads one block for each chat, as shown in the review guide. Everything is checked before anything is saved."""
+    wanted = {chat.number: chat for chat in page}
+    errors: list[str] = []
+    result: dict[int, Review] = {}
+    chat, review = None, None
+    for line in lines_in(text):
+        heading = re.fullmatch(r"#+\s*(?:chat\s*)?([0-9]{1,9})\b.*", line, re.IGNORECASE)
+        if heading:
+            number = int(heading[1])
+            chat, review = wanted.get(number), {"about": "", "notes": [], **{kind: [] for kind in REPEATS}}
+            if not chat:
+                errors.append(f"chat {number} is not on this page")
+            elif number in result:
+                errors.append(f"chat {number} is there twice")
+            else:
+                result[number] = review
+            continue
+        field = re.fullmatch(r"(about|prompting|steering)\s*:\s*(.+)", line, re.IGNORECASE)
+        moment = re.fullmatch(r"(note|rule|routine)\s+#?([0-9]{1,9})(?:\s+([a-z]+))?\s*:\s*(.+)", line, re.IGNORECASE)
+        unnumbered = re.match(r"(note|rule|routine)\b", line, re.IGNORECASE)
+        if review is not None and unnumbered and not moment:
+            example = "note 12 prompt" if unnumbered[1].lower() == "note" else f"{unnumbered[1].lower()} 12"
+            errors.append(f'"{snippet(line, 60)}" needs the number of its message, such as "{example}: ..."')
+        elif review is None or not (field or moment):
+            errors.append(f'"{snippet(line, 60)}" is not a line from the review guide')
+        elif field:
+            name, value = field[1].lower(), field[2]
+            if name == "about":
+                review["about"] = snippet(value, LABEL_LIMIT)
+            elif value.strip().lower() in RATINGS:
+                review[name] = RATINGS[value.strip().lower()]
+            else:
+                errors.append(f"{name} must be {', '.join(RATINGS)}")
+        elif chat:
+            kind, number, topic = moment[1].lower(), int(moment[2]), (moment[3] or "").lower()
+            turn = next((item.turn.id for item in chat.items if item.number == number), None)
+            if turn is None:
+                errors.append(f"message {number} is not in chat {chat.number}")
+            elif kind in REPEATS:
+                review[kind].append({"turn": turn, "label": snippet(moment[4], LABEL_LIMIT)})
+            elif topic not in TOPICS:
+                errors.append(f"note {number}: the topic must be one of {', '.join(TOPICS)}")
+            else:
+                review["notes"].append({"turn": turn, "topic": topic, "happened": snippet(moment[4], NOTE_LIMIT)})
+    for number in wanted:
+        errors += _missing(number, result.get(number))
+    if errors:
+        raise CoachError("Nothing was saved. Fix these and send the whole page again:\n- " + "\n- ".join(errors[:30]))
+    return {wanted[number].key: review for number, review in result.items()}
+
+
+def _missing(number: int, review: Review | None) -> list[str]:
+    if review is None:
+        return [f"chat {number} is missing"]
+    errors = [] if review["about"] else [f"chat {number} needs an about line"]
+    for rating, topic in RATED.items():
+        if rating not in review:
+            errors.append(f"chat {number} needs a {rating} line")
+        elif review[rating] < RATINGS["advanced"] and not any(topic in (note["topic"], "steering") for note in review["notes"]):
+            # Trouble along the way can have any cause, so any note explains a steering rating.
+            errors.append(f'chat {number}: {rating} is below advanced, so add a {"" if topic == "steering" else f"{topic} "}note that shows why')
+    if len(review["notes"]) > MAX_NOTES:
+        errors.append(f"chat {number} has more than {MAX_NOTES} notes. Keep the most useful ones")
+    return errors

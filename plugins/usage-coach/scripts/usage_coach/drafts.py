@@ -7,9 +7,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from .judge import Item
 from .logs import git_root
 from .redact import redact, snippet
+from .review import Chat
 from .store import claude_dir
 
 PERSONAL = "personal"
@@ -17,6 +17,7 @@ MAX_PROJECTS = 3
 MAX_NAMES = 40
 MAX_GOALS = 12
 README_CHARACTERS = 1500
+MEMORY_CHARACTERS = 6000
 
 
 def _read(path: Path, limit: int) -> str:
@@ -44,27 +45,29 @@ def _file_names(folder: Path) -> list[str]:
         return []
 
 
-def project_targets(projects: list[dict[str, Any]], items: list[Item], decisions: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def project_targets(projects: list[dict[str, Any]], chats: list[Chat], reviews: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """The most used projects without a CLAUDE.md, with facts for a draft: file names, README, commands, and the person's own work there."""
-    messages = Counter(item.session.project for item in items)
+    messages = Counter(chat.session.project for chat in chats for _ in chat.items)
     missing = sorted((project for project in projects if not project["covered"]), key=lambda project: -messages[project["folder"]])
     targets = []
     for number, project in enumerate(missing[:MAX_PROJECTS], 1):
         folder = Path(project["folder"])
-        own = [decisions[item.turn.id] for item in items if item.session.project == project["folder"]]
+        own = [reviews[chat.key] for chat in chats if chat.session.project == project["folder"]]
         readme = next((path for path in sorted(folder.glob("*")) if path.name.lower() in ("readme.md", "readme", "readme.txt", "readme.rst")), None)
         targets.append({
             "draft": str(number), "label": project["name"], "path": str(folder / "CLAUDE.md"), "exists": False, "inGit": git_root(str(folder)) is not None,
             "files": _file_names(folder), "readmeStart": redact(_read(readme, README_CHARACTERS)).strip() if readme else "", "commands": _scripts(folder),
-            "tasksHere": list(dict.fromkeys(decision["goal"] for decision in own if decision.get("goal")))[:MAX_GOALS],
-            "rulesTypedHere": list(dict.fromkeys(decision["instruction"] for decision in own if decision.get("instruction"))),
+            "tasksHere": list(dict.fromkeys(review["about"] for review in own))[:MAX_GOALS],
+            "rulesTypedHere": list(dict.fromkeys(entry["label"] for review in own for entry in review["rule"])),
         })
     return targets
 
 
-def personal_target(groups: list[dict[str, Any]], items: list[Item]) -> dict[str, Any]:
-    """The person's own CLAUDE.md, which Claude Code reads in every project. It covers each rule typed in two or more sessions."""
-    session_of = {item.turn.id: item.session for item in items}
-    labels = [group["label"] for group in groups if len({session_of[turn] for turn in group["turns"] if turn in session_of}) > 1]
+def personal_target(rules: list[str]) -> dict[str, Any]:
+    """The person's own CLAUDE.md, which Claude Code reads in every project. It covers the rules they typed in two or more chats.
+
+    What the file already says is included, so the coach never suggests the same line twice.
+    """
     path = claude_dir() / "CLAUDE.md"
-    return {"draft": PERSONAL, "label": "all your projects", "path": str(path), "exists": path.exists(), "inGit": False, "rulesToCover": labels}
+    return {"draft": PERSONAL, "label": "all your projects", "path": str(path), "exists": path.exists(), "inGit": False,
+            "rulesToCover": rules, "alreadyInFile": redact(_read(path, MEMORY_CHARACTERS)).strip()}
