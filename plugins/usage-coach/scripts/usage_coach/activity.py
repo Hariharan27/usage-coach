@@ -1,12 +1,21 @@
 """Follows the requests and tool calls in a log, for the cache and feature metrics. Keeps names and counts only."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 BREAK_MS = 60 * 60 * 1000
 COACH = "usage-coach"
 PLAN, SKILLS, SUBAGENTS, WORKTREES, COMPACT, HEADLESS = "plan mode", "skills", "subagents", "worktrees", "/compact", "headless runs"
+# The model families that cost more than the everyday one, Sonnet. Checked against the Claude price list on 2026-12-14.
+TOP_MODELS = {"fable", "mythos", "opus"}
+_EDITS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 _TOOLS = {"EnterPlanMode": PLAN, "ExitPlanMode": PLAN, "Agent": SUBAGENTS, "Task": SUBAGENTS, "EnterWorktree": WORKTREES}
+
+
+def is_top_model(name: str) -> bool:
+    """Works for every spelling of a model's name, such as claude-opus-5-5 and us.anthropic.claude-opus-5-5."""
+    return not TOP_MODELS.isdisjoint(re.split(r"[^a-z]+", name.lower()))
 
 
 def _number(usage: dict[str, Any], key: str) -> int:
@@ -21,6 +30,7 @@ class CacheWatch:
         self.read = self.sent = self.requests = 0
         self.cold: list[int] = []  # when a chat went on after a long break
         self.breaks: list[tuple[int, str, str]] = []  # when the model changed, from which, to which
+        self.models: set[str] = set()
         self._seen = seen
         self._own = ""
         self._last: tuple[int, str, Any] | None = None  # when, the model that answered, the model that was asked for
@@ -54,6 +64,7 @@ class CacheWatch:
         if not count:
             return
         self.requests += 1
+        self.models.add(model)
         self.read += read
         self.sent += read + written + _number(usage, "input_tokens")
         if last is None or written <= read:
@@ -67,11 +78,12 @@ class CacheWatch:
 
 
 class ToolWatch:
-    """Which Claude Code features and MCP servers a chat used."""
+    """Which Claude Code features and MCP servers a chat used, and which files it changed."""
 
     def __init__(self) -> None:
         self.features: set[str] = set()
         self.servers: set[str] = set()
+        self.changed: set[str] = set()
 
     def see(self, record: dict[str, Any], at: int) -> None:
         if record.get("permissionMode") == "plan":
@@ -90,6 +102,9 @@ class ToolWatch:
                 self._tool(part["name"], part["input"] if isinstance(part.get("input"), dict) else {})
 
     def _tool(self, name: str, given: dict[str, Any]) -> None:
+        path = given.get(_EDITS.get(name, ""))
+        if isinstance(path, str):
+            self.changed.add(path)
         if name in _TOOLS:
             self.features.add(_TOOLS[name])
         if given.get("isolation") == "worktree":

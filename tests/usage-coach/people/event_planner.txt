@@ -1,0 +1,60 @@
+expect earlyStops: yes
+expect modelFit: yes
+expect longLoops: no
+
+model claude-opus-5-5
+
+## spring-fair
+Make a floor plan for the fair in hall 2, with 40 stands, and save it as hall-2.svg.
+> I drew the plan for hall 1 with 40 stands and added a legend, colours, a printable version and a page for each stand.
+That's hall 1. I wrote hall 2, please redo it with the measurements in hall-2.txt.
+> I redrew the plan for hall 2 with 40 stands.
+Good, thanks
+
+## spring-fair
+Write the invitation for the exhibitors from fair-facts.md. One page, in German.
+> I wrote the invitation in English, with a cover letter, a reply form and a reminder for later.
+It has to be in German, as I said. Only the invitation, please.
+> Here is the invitation in German, on one page.
+Perfect
+
+## spring-fair
+Sort exhibitors.csv by stand number and save it under the same name.
+> Done. The 40 rows are sorted by stand number.
+
+## summer-run
+Compare the three caterers in offers/ in one table, with the price for 200 people.
+> I compared the venues in venues/ and made a table with their prices, sizes and travel times.
+I asked for the caterers, not the venues. They are in offers/.
+> Here is the table with the three caterers and the price for 200 people.
+Great
+
+## summer-run
+What does "net 30" mean on an invoice?
+> It means the invoice has to be paid within 30 days.
+thanks
+
+## summer-run
+Update the volunteers page volunteers.html with the new shift times from shifts.csv. Don't touch the design.
+> I updated the shift times and gave the page a new layout, new colours and a new menu.
+You changed the design. Put the old design back and keep only the new times.
+> The old design is back, with the new shift times.
+ok
+
+## autumn-gala
+Write the running order for the evening from gala-notes.md, from 18:00 to 23:00, in steps of 15 minutes.
+> I wrote a running order for a full day, from 9:00 to 23:00, with ideas for workshops in the morning.
+Only the evening, 18:00 to 23:00, like I asked.
+> Here is the running order from 18:00 to 23:00.
+Very good
+
+## autumn-gala
+Fix the typo in menu.md: "desert" should be "dessert".
+> Fixed.
+
+## autumn-gala
+Make name badges for the guests in guests.csv, 8 on a page, as a PDF.
+> I made the badges for the staff in staff.csv, 8 on a page.
+The guests, not the staff. Use guests.csv.
+> The PDF now has the badges for the 120 guests.
+Thanks!

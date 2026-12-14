@@ -1,0 +1,49 @@
+expect earlyStops: no
+expect modelFit: no
+expect longLoops: no
+
+model claude-sonnet-5-5
+
+## stock
+Count the items in stock.xlsx that are below 5 pieces and list them with their supplier.
+> I am opening orders.xlsx and adding up last year's orders.
+! Not orders.xlsx, stock.xlsx. Only the items below 5 pieces.
+> There are 7 items below 5 pieces. Here they are with their supplier.
+Great
+
+## stock
+Write an order to the supplier for the 7 items, 20 pieces each. Keep it short.
+> Here is the order for the 7 items, 20 pieces each.
+Thanks
+
+## website
+Change the opening hours on contact.html to 9:00 to 18:00.
+> I am rewriting the whole contact page with a new form.
+! Stop, only the opening hours. Leave the rest as it was.
+> Only the opening hours changed. They are now 9:00 to 18:00.
+Good
+
+## website
+Add the 12 new photos in photos/new to the gallery page, in the order of their names.
+> I am first converting the gallery to a new framework.
+! No new framework. Just add the photos to the page we have.
+> The 12 photos are on the gallery page, in the order of their names.
+Nice
+
+## accounts
+Add up the card payments for November from payments.csv, by week.
+> I am adding up the cash payments for November.
+! Card payments, not cash.
+> Here are the card payments for November, by week.
+ok thanks
+
+## accounts
+Make a table of the rent, power and phone bills in bills/ for this year, by month.
+> I am making the table for last year.
+! This year, 2026.
+> Here is the table for 2026, by month.
+Perfect
+
+## accounts
+What is the VAT on 250 euros at 19 percent?
+> 47.50 euros.

@@ -16,9 +16,10 @@ from .redact import snippet
 from .store import CoachError
 
 # Raise this when the review guide changes, so old reviews are not mixed with new ones.
-REVIEW_VERSION = 1
+REVIEW_VERSION = 2
 RATINGS = {name.lower(): value for value, name in enumerate(LEVELS)}
 RATED = {"prompting": "prompt", "steering": "steering"}  # each rating, and the topic that belongs to it
+WORK = ("simple", "demanding")  # whether a smaller model could have done it just as well
 REPEATS = ("rule", "routine")
 # Claude Code cuts command output at 30,000 characters.
 PAGE_CHARACTERS = 18000
@@ -138,7 +139,7 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
             else:
                 result[number] = review
             continue
-        field = re.fullmatch(r"(about|prompting|steering)\s*:\s*(.+)", line, re.IGNORECASE)
+        field = re.fullmatch(r"(about|prompting|steering|work)\s*:\s*(.+)", line, re.IGNORECASE)
         moment = re.fullmatch(r"(note|rule|routine)\s+#?([0-9]{1,9})(?:\s+([a-z]+))?\s*:\s*(.+)", line, re.IGNORECASE)
         unnumbered = re.match(r"(note|rule|routine)\b", line, re.IGNORECASE)
         if review is not None and unnumbered and not moment:
@@ -150,6 +151,11 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
             name, value = field[1].lower(), field[2]
             if name == "about":
                 review["about"] = snippet(value, LABEL_LIMIT)
+            elif name == "work":
+                if value.strip().lower() in WORK:
+                    review["work"] = value.strip().lower()
+                else:
+                    errors.append(f"work must be {' or '.join(WORK)}")
             elif value.strip().lower() in RATINGS:
                 review[name] = RATINGS[value.strip().lower()]
             else:
@@ -176,6 +182,8 @@ def _missing(number: int, review: Review | None) -> list[str]:
     if review is None:
         return [f"chat {number} is missing"]
     errors = [] if review["about"] else [f"chat {number} needs an about line"]
+    if "work" not in review:
+        errors.append(f"chat {number} needs a work line")
     for rating, topic in RATED.items():
         if rating not in review:
             errors.append(f"chat {number} needs a {rating} line")

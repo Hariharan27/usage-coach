@@ -39,21 +39,24 @@ def read_person(text: str) -> tuple[list[Session], dict[str, str]]:
     """The chats of a made-up person, and what a fair review should find."""
     sessions: list[Session] = []
     expected: dict[str, str] = {}
-    said = ""
+    said, models = "", []
     for line in filter(None, map(str.strip, text.split("\n"))):
         rule = re.fullmatch(r"expect (\w+): (.+)", line)
         if rule:
             if rule[1] not in METRIC_IDS:
                 raise ValueError(f"Unknown metric: {rule[1]}")
             expected[rule[1]] = rule[2]
+        elif line.startswith("model "):
+            models = [line[6:].strip()]
         elif line.startswith("## "):
-            sessions.append(Session(f"s{len(sessions)}", line[3:], line[3:]))
+            sessions.append(Session(f"s{len(sessions)}", line[3:], line[3:], models=models))
             said = ""
         elif line.startswith(">"):
             said = line[1:].strip()
         else:
             session = sessions[-1]
-            session.turns.append(Turn(f"{session.id}t{len(session.turns)}", len(sessions), line, said))
+            stopped = line.startswith("! ")
+            session.turns.append(Turn(f"{session.id}t{len(session.turns)}", len(sessions), line[2:] if stopped else line, said, stopped))
     return sessions, expected
 
 
@@ -90,6 +93,7 @@ def review_all(chats: list[Chat], model: str | None) -> tuple[dict[str, Any], fl
                 break
             except CoachError as error:
                 refused += 1
+                print(f"refused: {str(error).splitlines()[-1]}", flush=True)
                 problem = f"\n\nYour last answer was:\n\n{text}\n\nIt was refused. {error}"
                 last_error = error
         else:

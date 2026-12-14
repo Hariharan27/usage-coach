@@ -21,7 +21,7 @@ def review(text):
     blocks = []
     for number, messages in re.findall(r"^# Chat (\d+)(.*?)(?=^# Chat|\Z)", text, re.MULTILINE | re.DOTALL):
         first, *_, last = re.findall(r"^(\d+)(?: \([^)]*\))*:", messages, re.MULTILINE)
-        blocks += [f"# {number}", "about: Fix a bug", "prompting: basic", "steering: advanced", f"note {first} prompt: The wrong bug was fixed", f"rule {last}: Keep it short"]
+        blocks += [f"# {number}", "about: Fix a bug", "prompting: basic", "steering: advanced", "work: demanding", f"note {first} prompt: The wrong bug was fixed", f"rule {last}: Keep it short"]
     return "\n".join(blocks)
 
 
@@ -86,6 +86,8 @@ class Flow(SandboxCase):
         [draft] = next(m["drafts"] for m in shown["metrics"] if m["id"] == "repeatedInstructions")
         self.assertEqual(draft, {"label": "all your projects", "path": str(self.root / "claude" / "CLAUDE.md"), "exists": False, "inGit": False, "text": "# Rules\n- Keep it short"})
         self.assertFalse((self.root / "claude" / "CLAUDE.md").exists(), "a draft is only a suggestion")
+        trend = next(m for m in shown["metrics"] if m["id"] == "messagesPerChat")
+        self.assertEqual((trend["now"], trend["next"], trend["trend"], trend["exact"], trend["guide"]), ("2 messages", "No target", True, True, None))
         # The page reads these by name.
         self.assertEqual(set(shown["coverage"]), {"files", "unreadableFiles", "unreadableLines", "copiedTurns"})
         self.assertFalse((data / "work").exists(), "working files are removed")
@@ -175,6 +177,10 @@ class Package(unittest.TestCase):
         requirements = (REPO / "docs" / "requirements-v4.md").read_text(encoding="utf-8").replace("`", "")
         guide = json.loads((PLUGIN / "data" / "feature-guide.json").read_text(encoding="utf-8"))["entries"]
         for metric in METRICS:
+            if metric.trend:
+                self.assertNotIn(metric.id, guide, "a trend has nothing to fix")
+                self.assertIn(f"| {metric.name} | {metric.measure} |", requirements, metric.name)
+                continue
             entry = guide[metric.id]
             for text in (f"| {metric.name} | {metric.measure} |", f"| {entry['feature']} | {entry['how']} | {entry['related']} |", f"]({entry['docs']})"):
                 self.assertIn(text, requirements, metric.name)

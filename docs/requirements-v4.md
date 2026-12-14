@@ -176,16 +176,20 @@ A first prompt is clear when it has all three parts for its kind of work. Short 
 | --- | --- | --- | --- |
 | 1 | Clear prompts | How often Claude had what it needed the first time | Level |
 | 2 | Corrections | How quickly problems were put right | Level |
+| 3 | Long loops | Chats where one request took 3 or more corrections | Chats |
+| 4 | Early stops | Chats with a wrong turn where you stopped Claude early | Chats, target half or more |
 | 7 | Long pasted text | Chats where a long text was pasted instead of opening the file | Chats |
 | 13 | Big work without a plan | Chats where bigger work had to change because it started without a plan | Chats |
 | 14 | Mistakes you had to find | Chats where you found a mistake Claude could have found itself | Chats |
 | 15 | Repeated instructions | Chats where you typed a rule you also gave in another chat | Chats |
 | 17 | Repeated steps | Chats where you asked for the same steps as in another chat | Chats |
+| 22 | Model fit | Chats with only quick, simple work on a top model | Chats |
 
 **Counted metrics in the first version**
 
 | Metric (§4.2) | Name in the report | What it shows | Shown as |
 | --- | --- | --- | --- |
+| 6 | Messages per chat | Average messages you sent in a chat | Average, trend only |
 | 8 | Overlong sessions | Sessions that hit automatic compaction | Percent |
 | 9 | Cold restarts | Sessions resumed after the cache expired | Percent |
 | 10 | Cache breaks | Sessions where a model switch reset the cache | Percent |
@@ -198,6 +202,16 @@ A first prompt is clear when it has all three parts for its kind of work. Short 
 | 23 | Risky allow rules | Allow rules that are too wide | Percent |
 | 24 | Secret files touched | Sessions that opened a secret file | Percent |
 | 25 | Skip-permissions mode | Sessions with permission checks off | Percent |
+
+**How four metrics changed, because chats are no longer split into tasks**
+
+- **Long loops:** every message that says the result is still wrong counts, also when something else is wrong each time. New wishes don't count.
+- **Early stops:** the chats where the person stopped Claude, out of all chats where they stopped it or the review found a wrong turn. Stops are counted exactly. It needs 5 such chats, and it shows chats, never a percentage.
+- **Turns per task** is now **Messages per chat**. It has no target, because a long chat can be good work. The report says if it went up, down or stayed about the same (within 10%).
+- **Model fit:** a chat counts when it has 3 messages or fewer and 2 changed files or fewer, a top model gave every answer, and the review calls the work simple. Changes made by a shell command are not seen. Two such chats are a habit. Top models are the Opus, Fable and Mythos families, checked against the price list on Dec 14, 2026.
+- Long loops and Early stops are not ranked. They support Corrections, which holds the advice.
+
+**Not built yet:** Cost of corrections, Repeated mistakes and Potential savings. Cost of corrections needs to know exactly which messages are corrections, and that was the part that changed between runs.
 
 **How it is tested:** the same chats are reviewed several times, from made-up people with different jobs and from volunteers. The level and the top 3 must stay the same.
 

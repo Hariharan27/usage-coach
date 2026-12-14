@@ -12,6 +12,7 @@ from unittest import mock
 
 from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, request, tool, untagged, write_log
 
+from usage_coach.activity import is_top_model
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import METRICS, goal_for, level_for, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
@@ -219,6 +220,18 @@ class Cache(SandboxCase):
         self.assertEqual((first.requests, first.tokens_sent, first.tokens_cached), (2, 100, 80))
         self.assertEqual((copy.requests, copy.tokens_sent, copy.tokens_cached), (1, 10, 5))
 
+    def test_models_and_changed_files_are_seen(self):
+        records = [human(START - 2 * DAY, "Old"), request(START - 2 * DAY, model="too-old"), human(START, "Start"), request(START, model="claude-opus-5-5"), request(START + 1, model="helper", isSidechain=True),
+                   record("assistant", START + 2, message={"model": "<synthetic>", "content": []}),
+                   *tool(START, "Edit", file_path="a.py"), *tool(START, "Write", file_path="a.py"), *tool(START, "NotebookEdit", notebook_path="b.ipynb"), *tool(START, "Read", file_path="c.py"), *tool(START, "Write", file_path=None)]
+        [session] = self.read(*records)
+        self.assertEqual((session.models, session.files_changed), (["claude-opus-5-5"], 2))
+
+    def test_top_models_are_known_in_every_spelling(self):
+        for name, expected in (("claude-opus-5-5", True), ("us.anthropic.claude-opus-5-5", True), ("claude-opus-4-5@20251101", True), ("claude-3-opus-20240229", True), ("claude-opus-5-5[1m]", True),
+                               ("Claude-Fable-5-2", True), ("claude-mythos-5-2", True), ("claude-sonnet-5-5", False), ("claude-haiku-5-5", False), ("my-octopus-model", False), ("", False)):
+            self.assertEqual(is_top_model(name), expected, name)
+
 
 class SetUp(SandboxCase):
     def setUp(self):
@@ -308,6 +321,24 @@ class Goals(unittest.TestCase):
         self.assertEqual(goal_for(METRIC["cacheEfficiency"], 89.9, 50)["now"], "89%", "just below a target never looks like the target")
         self.assertEqual(goal_for(METRIC["riskyRules"], 0.2, 500)["now"], "1%", "a problem is never shown as 0%")
 
+    def test_a_trend_has_no_target_and_is_never_a_problem(self):
+        for value, expected in ((1, "1 message"), (8.04, "8 messages"), (12.35, "12.3 messages")):
+            goal = goal_for(METRIC["messagesPerChat"], value, 9)
+            self.assertEqual((goal["now"], goal["next"], goal["nextValue"], goal["target"], goal["met"]), (expected, "No target", None, "Trend only", False))
+        for value, expected in ((8, "Down"), (9.5, "About the same"), (11, "About the same"), (11.5, "Up")):
+            self.assertEqual(progress_for(METRIC["messagesPerChat"], value, {"value": 10, "nextValue": None})["status"], expected, value)
+        self.assertEqual(progress_for(METRIC["messagesPerChat"], 8, {"value": 10, "nextValue": None}), {"name": "Messages per chat", "change": "10 messages to 8 messages", "target": "", "status": "Down"})
+
+    def test_early_stops_show_chats_and_never_a_percentage(self):
+        for stopped, total, now, next_month in ((0, 5, "In 0 of 5 chats", "Half or more"), (2, 5, "In 2 of 5 chats", "Half or more"), (3, 6, "In 3 of 6 chats", "Keep it")):
+            with self.subTest(stopped=stopped, total=total):
+                goal = goal_for(METRIC["earlyStops"], stopped * 100 / total, total)
+                self.assertEqual((goal["now"], goal["next"], goal["target"]), (now, next_month, "Half or more"))
+        self.assertFalse(goal_for(METRIC["earlyStops"], 100, 4)["enough"])
+        for value, expected in ((50, "Target met"), (45, "Improved"), (25, "No change yet"), (5, "Slipped")):
+            self.assertEqual(progress_for(METRIC["earlyStops"], value, {"value": 20, "nextValue": 50})["status"], expected, value)
+        self.assertEqual(progress_for(METRIC["earlyStops"], 60, {"value": 0, "nextValue": 50})["change"], "None to Half or more")
+
     def test_thin_evidence_gives_no_number_target_or_level(self):
         for metric in ("overlong", "clearPrompts", "checking"):
             goal = goal_for(METRIC[metric], 1, 4)
@@ -344,10 +375,10 @@ def make_session(name, ids, minutes=2, compactions=0, project="/work/app"):
     return Session(name, project, project.rsplit("/", 1)[1], [Turn(i, START, f"text {i}", active_ms=minutes * MINUTE) for i in ids], compactions, START)
 
 
-def make_review(prompting=2, steering=2, about="Fix a bug", **found):
+def make_review(prompting=2, steering=2, about="Fix a bug", work="demanding", **found):
     """`prompt=["t1"]` is a note about prompting on turn t1, and `rule=[("t1", "Keep it short")]` a rule."""
     notes = [{"turn": turn, "topic": topic, "happened": f"{topic} at {turn}"} for topic, turns in found.items() if topic not in ("rule", "routine") for turn in turns]
-    return {"about": about, "prompting": prompting, "steering": steering, "notes": notes,
+    return {"about": about, "prompting": prompting, "steering": steering, "work": work, "notes": notes,
             **{kind: [{"turn": turn, "label": label} for turn, label in found.get(kind, [])] for kind in ("rule", "routine")}}
 
 
@@ -461,14 +492,67 @@ class Numbers(unittest.TestCase):
         self.sessions[0].features = []
         self.assertEqual((self.analyse()[1]["subagentUse"].goal["now"], self.analyse()[1]["subagentUse"].goal["next"]), ("0%", "Over 0%"))
 
+    def test_messages_per_chat_is_only_a_trend(self):
+        self.sessions[0].turns.append(Turn("more", START, "one more"))
+        self.chats = chats_from(self.sessions)
+        analysis, results = self.analyse(previous={"messagesPerChat": {"value": 5, "nextValue": None}})
+        result = results["messagesPerChat"]
+        self.assertEqual((result.goal["now"], result.progress["status"], result.needs_work, result.why), ("3.2 messages", "Down", False, ""))
+        self.assertNotIn("messagesPerChat", [x.metric.id for x in analysis.ranked])
+
+    def test_long_loops_belong_to_corrections(self):
+        analysis, results = self.analyse(*[make_review(steering=0, loop=[f"s{s}t2"]) for s in range(5)])
+        self.assertEqual((results["longLoops"].goal["now"], results["longLoops"].why), ("In 5 of 6 chats", "In 5 chats, one request took 3 or more corrections."))
+        self.assertEqual(results["corrections"].evidence[0].happened, "loop at s0t2", "a loop explains the level too")
+        ranked = [result.metric.id for result in analysis.ranked]
+        self.assertIn("corrections", ranked)
+        self.assertFalse({"longLoops", "earlyStops"} & set(ranked), "the advice is given once, for corrections")
+
+    def test_early_stops_look_only_at_chats_with_a_wrong_turn(self):
+        self.sessions[0].turns[1].interrupted = self.sessions[5].turns[1].interrupted = True
+        wrong = [make_review(1, 1, prompt=["s0t0"], loop=["s0t1"]), make_review(plan=["s1t1"]), make_review(1, 1, prompt=["s2t0"], loop=["s2t1", "s2t2"]),
+                 make_review(loop=["s3t1"]), make_review(plan=["s4t1"]), make_review(check=["s5t1"], paste=["s5t0"])]
+        _, results = self.analyse(*wrong)
+        result = results["earlyStops"]
+        self.assertEqual((result.goal["now"], result.why), ("In 2 of 6 chats", "In 4 of the 6 chats with a wrong turn, you let Claude finish before you corrected it."))
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s1t1", "s2t1", "s3t1", "s4t1", "s2t2"])
+        self.sessions[5].turns[1].interrupted = False
+        self.assertFalse(self.analyse(*wrong[:4])[1]["earlyStops"].goal["enough"])
+        for session in self.sessions:
+            session.turns[1].interrupted = True
+        self.assertEqual(self.analyse()[1]["earlyStops"].goal["now"], "In 6 of 6 chats", "a stop that put it right at once leaves no note")
+        for session in self.sessions:
+            session.turns[1].interrupted = False
+        self.assertFalse(self.analyse()[1]["earlyStops"].goal["enough"], "nothing went wrong")
+
+    def test_model_fit_needs_quick_and_simple_work_on_a_top_model_only(self):
+        for session in self.sessions:
+            session.models = ["claude-opus-5-5"]
+        simple = [make_review(work="simple")] * 6
+        self.assertEqual(self.analyse(*simple)[1]["modelFit"].goal["now"], "In 6 of 6 chats")
+        self.sessions[1].models = ["claude-sonnet-5-5"]
+        self.sessions[2].models = ["claude-opus-5-5", "claude-sonnet-5-5"]
+        self.sessions[3].models = []
+        self.sessions[4].files_changed = 3
+        self.sessions[5].turns.append(Turn("fourth", START, "one more"))
+        self.chats = chats_from(self.sessions)
+        result = self.analyse(*simple)[1]["modelFit"]
+        self.assertEqual((result.goal["now"], result.needs_work), ("In 1 of 6 chats", False))
+        self.sessions[1].models = ["claude-fable-5-2"]
+        analysis, results = self.analyse(*simple)
+        self.assertEqual((results["modelFit"].goal["next"], results["modelFit"].why), ("Not a habit", "In 2 chats, the work was quick and simple, but a top model did it."))
+        self.assertEqual({found.happened for found in results["modelFit"].evidence}, {"Quick, simple work, done by claude-opus-5-5.", "Quick, simple work, done by claude-fable-5-2."})
+        self.assertIn("modelFit", [x.metric.id for x in analysis.ranked])
+        self.assertEqual(self.analyse()[1]["modelFit"].goal["now"], "Not seen", "demanding work may use a top model")
+
     def test_last_month_is_used(self):
         _, results = self.analyse(previous={"overlong": {"value": 40, "nextValue": 15}})
         self.assertEqual((results["overlong"].goal["next"], results["overlong"].progress["status"]), ("15% or less", "Improved"))
 
 
 class Reviews(unittest.TestCase):
-    GOOD = ["# 1", "about: Fix the total. password: hunter2", "prompting: Practicing", "steering: advanced", "note 2 prompt: The page: not named", "rule #1: Keep it short",
-            "routine 2: Build and install", "# Chat 2 · app", "about: Ask", "prompting: advanced", "steering: advanced"]
+    GOOD = ["# 1", "about: Fix the total. password: hunter2", "prompting: Practicing", "steering: advanced", "work: Simple", "note 2 prompt: The page: not named", "rule #1: Keep it short",
+            "routine 2: Build and install", "# Chat 2 · app", "about: Ask", "prompting: advanced", "steering: advanced", "work: demanding"]
 
     def setUp(self):
         self.chats = chats_from([make_session("a", ["t1", "t2"]), make_session("b", ["t3"])])
@@ -476,17 +560,17 @@ class Reviews(unittest.TestCase):
     def test_a_page_of_reviews_is_read(self):
         [page] = pages(self.chats, {})
         saved = parse_reviews("\r\n".join(self.GOOD), page)
-        self.assertEqual(saved["t1:t2"], {"about": "Fix the total. password: [hidden]", "prompting": 1, "steering": 2, "notes": [{"turn": "t2", "topic": "prompt", "happened": "The page: not named"}],
+        self.assertEqual(saved["t1:t2"], {"about": "Fix the total. password: [hidden]", "prompting": 1, "steering": 2, "work": "simple", "notes": [{"turn": "t2", "topic": "prompt", "happened": "The page: not named"}],
                                           "rule": [{"turn": "t1", "label": "Keep it short"}], "routine": [{"turn": "t2", "label": "Build and install"}]})
         self.assertEqual(pages(self.chats, saved), [])
 
     def test_nothing_is_saved_until_the_whole_page_is_right(self):
         [page] = pages(self.chats, {})
         for index, line, expected in (
-            (0, "", "not a line from the review guide"), (7, "# 9", "chat 9 is not on this page"), (7, "# 1", "chat 1 is there twice"), (1, "", "chat 1 needs an about"),
-            (2, "", "chat 1 needs a prompting line"), (2, "prompting: good", "must be basic, practicing, advanced"), (4, "", "add a prompt note that shows why"),
-            (10, "steering: basic", "chat 2: steering is below advanced, so add a note"), (4, "note 3 prompt: x", "message 3 is not in chat 1"), (4, "note 2 mood: x", "topic must be one of prompt, steering"),
-            (4, "note 2: x", "topic must be one of"), (5, "rule: x", 'such as "rule 12: ..."'), (4, "note prompt: x", 'such as "note 12 prompt: ..."'), (6, "\n".join(["note 1 check: x"] * 8), "more than 8 notes"),
+            (0, "", "not a line from the review guide"), (8, "# 9", "chat 9 is not on this page"), (8, "# 1", "chat 1 is there twice"), (1, "", "chat 1 needs an about"),
+            (2, "", "chat 1 needs a prompting line"), (2, "prompting: good", "must be basic, practicing, advanced"), (5, "", "add a prompt note that shows why"), (4, "", "chat 1 needs a work line"), (4, "work: easy", "work must be simple or demanding"),
+            (11, "steering: basic", "chat 2: steering is below advanced, so add a note"), (5, "note 3 prompt: x", "message 3 is not in chat 1"), (5, "note 2 mood: x", "topic must be one of prompt, steering"),
+            (5, "note 2: x", "topic must be one of"), (6, "rule: x", 'such as "rule 12: ..."'), (5, "note prompt: x", 'such as "note 12 prompt: ..."'), (7, "\n".join(["note 1 check: x"] * 8), "more than 8 notes"),
         ):
             with self.subTest(line or index), self.assertRaises(CoachError) as caught:
                 parse_reviews("\n".join([*self.GOOD[:index], line, *self.GOOD[index + 1:]]), page)

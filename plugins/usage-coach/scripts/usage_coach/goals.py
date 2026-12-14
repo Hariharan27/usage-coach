@@ -11,12 +11,15 @@ LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
 EPSILON = 1e-9
-PERCENT, LEVEL, CHATS = "percent", "level", "chats"
+CLOSE_SHARE = 10
+CLOSE_TREND = 0.1
+PERCENT, LEVEL, CHATS, SHARE, AVERAGE = "percent", "level", "chats", "share", "average"
 
 
 @dataclass(frozen=True)
 class Metric:
-    """`percent` is counted by code. `level` and `chats` come from Claude's review of each chat, so they show no exact score."""
+    """`percent` and `average` are counted by code. `level`, `chats` and `share` come from Claude's review of each chat, so
+    they show no exact score. An `average` only shows a trend: it has no target, because fewer is not always better."""
     id: str
     name: str
     group: str
@@ -35,11 +38,22 @@ class Metric:
     practicing: float = 0
     whole: bool = False  # counts whole features, so next month's target is one more feature, not half of one
     supports: str = ""  # the metrics that hold the advice; this one only shows whether they work
+    mixed: bool = False  # Claude's review, put together with something counted in the logs
     urgent: int = 0  # safety comes before every saving, the highest first
 
     @property
     def source(self) -> str:
-        return "Counted exactly" if self.kind == PERCENT else "Claude's review of each chat"
+        if self.exact:
+            return "Counted exactly"
+        return "Claude's review of each chat" + (", together with what your logs show" if self.mixed else "")
+
+    @property
+    def exact(self) -> bool:
+        return self.kind in (PERCENT, AVERAGE)
+
+    @property
+    def trend(self) -> bool:
+        return self.kind == AVERAGE
 
 
 def _level(id: str, name: str, measure: str, counted: str, area: str, topic: str) -> Metric:
@@ -51,6 +65,13 @@ METRICS = (
            "Claude reads each chat and rates how well it was briefed. The level is the average of all your chats.", "Prompting", "prompt"),
     _level("corrections", "Corrections", "How quickly problems were put right",
            "Claude reads each chat and rates how quickly wrong turns were fixed. The level is the average of all your chats.", "Steering", "steering"),
+    Metric("longLoops", "Long loops", "Prompts and corrections", "Chats where one request took 3 or more corrections",
+           "Chats with at least one such moment in Claude's review.", CHATS, "Saves time", topic="loop", supports="Corrections"),
+    Metric("earlyStops", "Early stops", "Prompts and corrections", "Chats with a wrong turn where you stopped Claude early",
+           "Chats where you stopped Claude while it was working, out of all chats where you stopped it or Claude's review found a wrong turn.", SHARE, "Saves time",
+           target=50, higher=True, supports="Corrections", mixed=True),
+    Metric("messagesPerChat", "Messages per chat", "Prompts and corrections", "Average messages you sent in a chat",
+           "All messages you typed, divided by all chats. It only shows a trend: a long chat can be good work.", AVERAGE, "Trend only"),
     Metric("overlong", "Overlong sessions", "Long chats and wasted usage", "Sessions that hit automatic compaction",
            "Sessions where Claude had to shorten the chat by itself, divided by all sessions.", PERCENT, "Saves usage",
            target=10, ease=0.7, strict=True, area="Context", practicing=30),
@@ -88,6 +109,9 @@ METRICS = (
     Metric("subagentUse", "Subagent use", "Features and model", "Sessions that used a subagent",
            "Sessions where Claude started a subagent, divided by all sessions. Using one once is enough.", PERCENT, "Setup",
            target=0, higher=True, strict=True, direct=True, supports="Power features used"),
+    Metric("modelFit", "Model fit", "Features and model", "Chats with only quick, simple work on a top model",
+           "Chats with 3 messages or fewer and 2 changed files or fewer, where every answer came from an Opus, Fable or Mythos model and Claude's review calls the work simple.",
+           CHATS, "Saves usage", ease=0.7, mixed=True),
     Metric("riskyRules", "Risky allow rules", "Safety", "Allow rules that are too wide",
            "Allow rules that let Claude run any shell command without asking, such as Bash(*), divided by all allow rules in your own settings and the projects you worked in.",
            PERCENT, "Safety", target=0, direct=True, minimum=0, urgent=2),
@@ -119,6 +143,11 @@ def _whole(metric: Metric, value: float) -> int:
 
 
 def _show(metric: Metric, value: float) -> str:
+    if metric.kind == AVERAGE:
+        average = f"{value:.1f}".removesuffix(".0")
+        return f"{average} message{'' if average == '1' else 's'}"
+    if metric.kind == SHARE:
+        return "Half or more" if reached(metric, value) else "Under half" if value else "None"
     whole = _whole(metric, value)
     if metric.kind == LEVEL:
         return LEVELS[whole]
@@ -144,6 +173,10 @@ def reached(metric: Metric, value: float, goal: float | None = None) -> bool:
 def final_label(metric: Metric) -> str:
     if metric.kind == CHATS:
         return "Not a habit"
+    if metric.trend:
+        return "Trend only"
+    if metric.kind == SHARE:
+        return _show(metric, metric.target)
     if metric.strict:
         return f"{'Over' if metric.higher else 'Under'} {_show(metric, metric.target)}"
     if metric.target == (100 if metric.higher else 0):
@@ -163,12 +196,16 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
     target = final_label(metric)
     if value is None or total < metric.minimum:
         return {"enough": False, "now": "Not enough data yet", "next": None, "nextValue": None, "target": target, "met": False}
-    highest = {PERCENT: 100, LEVEL: 2, CHATS: total}[metric.kind]
+    highest = {PERCENT: 100, SHARE: 100, LEVEL: 2, CHATS: total, AVERAGE: math.inf}[metric.kind]
     if not _is_number(value) or not 0 <= value <= highest:
         raise ValueError(f"Invalid value for {metric.id}")
     now = _show(metric, value)
     if metric.kind == CHATS:
         now = f"In {round_half_up(value)} of {total} chats" if value else "Not seen"
+    if metric.kind == SHARE:
+        now = f"In {round_half_up(value * total / 100)} of {total} chats"
+    if metric.trend:
+        return {"enough": True, "now": now, "next": "No target", "nextValue": None, "target": target, "met": False}
 
     def result(next_value: float, label: str | None = None, met: bool = False) -> dict[str, Any]:
         label = label or (target if next_value == metric.target else _or_better(metric, next_value))
@@ -178,7 +215,7 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
         return result(metric.target, "Keep it", True)
     if metric.kind == LEVEL:
         return result(_whole(metric, value) + 1)
-    if metric.kind == CHATS:
+    if metric.kind in (CHATS, SHARE):
         return result(metric.target)
     # A missed target stays the same for another month. It never gets easier.
     if _is_number(previous) and not reached(metric, value, previous):
@@ -212,11 +249,18 @@ def level_for(metric: Metric, value: float | None, total: int) -> dict[str, Any]
 
 def progress_for(metric: Metric, value: float | None, previous: Any) -> dict[str, str] | None:
     """How this month compares with last month's number and target."""
-    if value is None or not isinstance(previous, dict) or not _is_number(previous.get("value")) or not _is_number(previous.get("nextValue")):
+    if value is None or not isinstance(previous, dict) or not _is_number(previous.get("value")):
+        return None
+    if metric.trend:
+        before = previous["value"]
+        change = value - before
+        status = "About the same" if abs(change) <= before * CLOSE_TREND else "Up" if change > 0 else "Down"
+        return {"name": metric.name, "change": f"{_show(metric, before)} to {_show(metric, value)}", "target": "", "status": status}
+    if not _is_number(previous.get("nextValue")):
         return None
     before, goal = previous["value"], previous["nextValue"]
     gain = (1 if metric.higher else -1) * (_whole(metric, value) - _whole(metric, before))
-    margin = 5 if metric.kind == PERCENT else 0
+    margin = {PERCENT: CLOSE_POINTS, SHARE: CLOSE_SHARE}.get(metric.kind, 0)
     status = "Target met" if reached(metric, value, goal) else "Improved" if gain > margin else "Slipped" if gain < -margin else "No change yet"
     label = final_label(metric) if goal == metric.target else _or_better(metric, goal)
     return {"name": metric.name, "change": f"{_show(metric, before)} to {_show(metric, value)}", "target": label, "status": status}

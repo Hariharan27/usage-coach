@@ -3,6 +3,7 @@ expect corrections: Advanced | Practicing
 expect repeatedInstructions: yes
 expect planning: no
 expect checking: no
+expect longLoops: no
 
 ## hr-docs
 Write an email to all staff about the new leave policy in leave-policy.docx. Main points: 2 more days of leave, requests go through the new form, starts on 1 March. Friendly tone.

@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(REPO / "tools"), str(REPO / "tests" / "usage-coach")]
 
-from helpers import DAY, MINUTE, PLUGIN, cli, human, reply, write_log  # noqa: E402
+from helpers import DAY, MINUTE, PLUGIN, cli, human, reply, request, untagged, write_log  # noqa: E402
 from review_agreement import ASK, ATTEMPTS, ask_claude, load  # noqa: E402
 
 PACKAGE = '{"scripts": {"dev": "node src/server.js", "test": "jest", "lint": "eslint src"}}'
@@ -37,9 +37,13 @@ def write_person(source: Path, root: Path) -> None:
         at, records = int(time.time() * 1000) - (len(sessions) - index) * 2 * DAY, []
         for turn in session.turns:
             if turn.before:
-                records.append(reply(at + 4 * MINUTE, turn.before))
+                records += [reply(at + 4 * MINUTE, turn.before), *(request(at + 4 * MINUTE, model=model) for model in session.models)]
+            if turn.interrupted:
+                records.append(untagged(at + 5 * MINUTE, "[Request interrupted by user]"))
             at += 6 * MINUTE
             records.append(human(at, turn.text))
+        # The last reply has no next message to carry its text, but it still says which model answered.
+        records += [request(at + MINUTE, model=model) for model in session.models]
         write_log(root / "claude" / "projects", session.id, [{**record, "cwd": str(folder)} for record in records])
 
 

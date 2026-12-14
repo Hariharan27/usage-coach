@@ -5,8 +5,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .activity import SUBAGENTS
-from .goals import CHATS, LEVEL, LEVELS, METRICS, Metric, goal_for, level_for, progress_for, round_half_up
+from .activity import SUBAGENTS, is_top_model
+from .goals import CHATS, LEVEL, LEVELS, METRICS, SHARE, Metric, goal_for, level_for, progress_for, round_half_up
 from .logs import Session
 from .review import RATED, REPEATS, Chat, Item
 from .setup import MAX_LINES, MCP, Setup, is_connector
@@ -15,6 +15,9 @@ MINUTE_MS = 60 * 1000
 HABIT_CHATS = 2
 SETUP_SHARE = 0.1  # no chat shows what a setup problem costs, so it gets a small fixed weight
 MAX_NAMES = 5
+QUICK_MESSAGES = 3
+QUICK_FILES = 2
+WRONG_TURNS = ("steering", "loop", "plan")  # notes about work that went the wrong way while the person could still stop it
 
 
 @dataclass(frozen=True)
@@ -37,7 +40,7 @@ class Result:
 
     @property
     def needs_work(self) -> bool:
-        return self.goal["enough"] and not self.goal["met"]
+        return self.goal["enough"] and not self.goal["met"] and not self.metric.trend
 
 
 @dataclass
@@ -114,6 +117,7 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
     sent, cached = sum(session.tokens_sent for session in sessions), sum(session.tokens_cached for session in sessions)
     return {
+        "messagesPerChat": (total, sum(len(session.turns) for session in sessions) / total if total else None, 0, ""),
         "overlong": in_sessions([x for x in sessions if x.auto_compactions], "the chat got so long that Claude had to shorten it by itself."),
         "coldRestarts": in_sessions([x for x in sessions if x.cold_restarts], "you went on after a break of more than an hour, and Claude had to read the whole chat again."),
         "cacheBreaks": in_sessions([x for x in sessions if x.cache_breaks], "the model was changed partway, and Claude had to read the whole chat again."),
@@ -145,6 +149,16 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
     counted = _count(sessions, projects, setup or Setup())
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
 
+    wrong: dict[Session, list[Evidence]] = defaultdict(list)
+    for chat in chats:
+        for note in reviews[chat.key]["notes"]:
+            if note["topic"] in WRONG_TURNS:
+                wrong[chat.session].append(Evidence(by_turn[note["turn"]], note["happened"]))
+    # Stopping Claude is a wrong turn too. Reviews often have no note about it, because the stop put it right at once.
+    stopped = {session for session in sessions if any(turn.interrupted for turn in session.turns)}
+    unstopped = [session for session in wrong if session not in stopped]
+    demanding = {chat.session for chat in chats if reviews[chat.key]["work"] != "simple"}
+
     def ratings(topic: str) -> list[float]:
         """One rating for each chat. A chat that was read in parts gets the average of its parts."""
         name = next(rating for rating, of in RATED.items() if of == topic)
@@ -160,9 +174,17 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
             def notes(fits: Callable[[dict[str, Any], dict[str, Any]], bool]) -> list[Evidence]:
                 return [Evidence(by_turn[note["turn"]], note["happened"]) for chat in chats for note in reviews[chat.key]["notes"] if fits(reviews[chat.key], note)]
 
-            own = notes(lambda review, note: note["topic"] == metric.topic)
+            # A long loop is also a correction that took too long.
+            topics = ("steering", "loop") if metric.topic == "steering" else (metric.topic,)
+            own = notes(lambda review, note: note["topic"] in topics)
             # Trouble along the way may be explained by notes on other topics only.
             return own or (notes(lambda review, note: review["steering"] < LEVELS.index("Advanced")) if metric.topic == "steering" else [])
+        if metric.id == "earlyStops":
+            return [found for session in unstopped for found in wrong[session]]
+        if metric.id == "modelFit":
+            return [Evidence(chat.items[0], f'Quick, simple work, done by {" and ".join(chat.session.models)}.') for chat in chats
+                    if chat.session not in demanding and chat.session.models and all(map(is_top_model, chat.session.models))
+                    and len(chat.session.turns) <= QUICK_MESSAGES and chat.session.files_changed <= QUICK_FILES]
         if metric.id == "overlong":
             return [Evidence(next(chat.items[0] for chat in chats if chat.session is session),
                              f"This chat grew to {len(session.turns)} messages, and Claude had to shorten it {session.auto_compactions} time{'' if session.auto_compactions == 1 else 's'}.") for session in sessions if session.auto_compactions]
@@ -191,13 +213,19 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
             value = touched
             why = {"paste": f"You pasted long text in {touched} chats where Claude could open the file itself.",
                    "plan": f"In {touched} chats, bigger work started without a plan and had to change later.",
+                   "loop": f"In {touched} chats, one request took 3 or more corrections.",
+                   None: f"In {touched} chats, the work was quick and simple, but a top model did it.",
                    "check": f"In {touched} chats, you found a mistake that Claude could have found by checking its own work.",
                    }.get(metric.topic) or "; ".join(f'"{label}" in {len({item.session for item in items})} chats' for label, items in repeated[metric.topic].items()) + "."
+        elif metric.kind == SHARE:
+            count = len(stopped) + len(unstopped)
+            value = len(stopped) * 100 / count if count else None
+            why = f"In {len(unstopped)} of the {count} chats with a wrong turn, you let Claude finish before you corrected it."
         else:
             count, value, share, why = counted[metric.id]
         goal = goal_for(metric, value, count, (previous.get(metric.id) or {}).get("nextValue"))
-        needs_work = goal["enough"] and not goal["met"]
-        return Result(metric, value, goal, level_for(metric, value, count), progress_for(metric, value, previous.get(metric.id)),
+        needs_work = goal["enough"] and not goal["met"] and not metric.trend
+        return Result(metric, value, goal, level_for(metric, value, count), progress_for(metric, value if goal["enough"] else None, previous.get(metric.id)),
                       why if needs_work else "", _one_for_each_chat_first(evidence) if needs_work else [], share * metric.ease if needs_work else 0)
 
     return Analysis([result(metric) for metric in METRICS], {

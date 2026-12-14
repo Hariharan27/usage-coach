@@ -54,6 +54,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/cli.py" review --data "${CLAUDE_PLUGIN_DA
 about: Fix the wrong total on the checkout page
 prompting: practicing
 steering: advanced
+work: demanding
 note 3 prompt: The page wasn't named, so Claude changed the wrong one first.
 rule 12: Keep it short
 routine 15: Build, install and open the app
@@ -61,6 +62,7 @@ routine 15: Build, install and open the app
 about: Plan a team lunch
 prompting: advanced
 steering: advanced
+work: simple
 END
 ```
 

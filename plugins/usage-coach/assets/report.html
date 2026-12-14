@@ -94,8 +94,8 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
 
   function progress() {
     const rows = data.metrics.filter(m => m.progress).map(({progress: x}) => el("div", {className: "card row"}, el("strong", {}, x.name), el("span", {}, x.change),
-      el("span", {className: "soft"}, `Target: ${lower(x.target)}`), badge(x.status, ["Target met", "Improved"].includes(x.status) ? "advanced" : "")));
-    return rows.length ? [el("h2", {}, "Progress on last month's targets"), ...rows] : [];
+      x.target ? el("span", {className: "soft"}, `Target: ${lower(x.target)}`) : null, badge(x.status, ["Target met", "Improved"].includes(x.status) ? "advanced" : "")));
+    return rows.length ? [el("h2", {}, "Progress since last month"), ...rows] : [];
   }
 
   const feature = m => [part(m.met ? "Feature coach: what keeps it there" : "Feature coach: the best Claude feature for this",
@@ -130,13 +130,14 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
 
   function drillDown(m) {
     const parts = [];
-    if (m.why) parts.push(part("What happened", p(m.why), ...(m.supports ? [p(`This number follows from ${m.supports}. See the advice there.`, "soft")] : [])));
+    if (m.why) parts.push(part("What happened", p(m.why), ...(m.supports && data.metrics.some(x => x.tip && m.supports.includes(x.name)) ? [p(`This number follows from ${m.supports}. See the advice there.`, "soft")] : [])));
     if (m.examples.length) parts.push(part("Examples from your logs", el("ul", {className: "logs"}, ...m.examples.map(x => el("li", {}, el("div", {className: "soft small"}, `${x.when} · ${x.where}`), el("q", {}, x.said), el("div", {}, x.happened))))));
     if (!m.enough) parts.push(p("There is too little evidence in this period to give a number or a monthly target."));
+    else if (m.trend) parts.push(p("This shows how your way of working changes from month to month. There is no target, and nothing to fix here."));
     else if (m.met) parts.push(p("Target met, so there is nothing to fix here."));
     parts.push(...coaching(m));
     for (const x of m.better) parts.push(part("Prompt and loop coach: ask it this way", facts([["You asked", el("q", {}, x.asked)], ["Better", el("q", {}, x.text)]])));
-    parts.push(...feature(m));
+    if (m.guide) parts.push(...feature(m));
     parts.push(part("How this is counted", p(`${m.counted} Source: ${m.source[0].toLowerCase()}${m.source.slice(1)}.${m.exact ? "" : " This is a view on your chats, not an exact score, so check it against your own examples."}`, "small soft")));
     return parts;
   }

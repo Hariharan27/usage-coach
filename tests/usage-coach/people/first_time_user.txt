@@ -1,6 +1,7 @@
 expect clearPrompts: Basic | Practicing
 expect pastedBulk: no
 expect planning: no
+expect longLoops: no
 
 ## home
 hi

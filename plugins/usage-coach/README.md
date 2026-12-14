@@ -7,13 +7,13 @@ Private coaching on how you use Claude Code. Usage Coach reads your own Claude C
 - **detailed coaching**: why it matters for you, what to do step by step, and a ready CLAUDE.md to copy for projects that don't have one
 - the **best Claude feature** for each one, how to use it, and a link to the Claude docs
 
-It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 19 things:
+It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 23 things:
 
-- **Prompts and corrections:** clear prompts, corrections
+- **Prompts and corrections:** clear prompts, corrections, long loops, early stops, messages per chat
 - **Long chats and wasted usage:** overlong sessions, cold restarts, cache breaks, cache efficiency, unused MCP servers, long pasted text
 - **Planning and checking:** big work without a plan, mistakes you had to find
 - **Repeated work:** repeated instructions, repeated steps, CLAUDE.md coverage, CLAUDE.md health
-- **Features:** power features used, subagent use
+- **Features and model:** power features used, subagent use, model fit
 - **Safety:** risky allow rules, secret files touched, skip-permissions mode
 
 ## Use it
@@ -46,9 +46,11 @@ If a run of `/insights` fails, your last `/insights` report is put back.
 
 ## How the numbers are made
 
-Code counts what can be counted, such as overlong sessions, projects with a CLAUDE.md, cache use, features and safety. A secret file opened inside a script can be missed, and settings managed by a company are not checked. MCP connectors from your Claude account are not counted as unused. These show an exact number.
+Code counts what can be counted, such as overlong sessions, projects with a CLAUDE.md, cache use, features and safety. A secret file opened inside a script can be missed, and settings managed by a company are not checked. MCP connectors from your Claude account are not counted as unused. These show an exact number. Messages per chat only shows a trend, with no target.
 
 The rest needs understanding. Claude reads each chat from start to end and notes what slowed you down. There are no word lists, and nothing is tuned to one person, language or kind of work. These show a level (Basic, Practicing or Advanced) or the number of chats it was seen in, always with your own examples, because a percentage would look more exact than it is.
+
+Two of these also use the logs: early stops counts when you stopped Claude, and model fit looks at which model answered, and how many messages and changed files a chat had.
 
 The notes are saved, so running again on the same chats gives the same result.
 

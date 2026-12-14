@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .goals import PERCENT
 from .metrics import Analysis, Evidence
 from .review import Item, lines_in
 from .redact import redact, snippet
@@ -162,8 +161,8 @@ def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: di
         metrics.append({
             "id": metric.id, "name": metric.name, "group": metric.group, "measure": metric.measure, "counted": metric.counted, "source": metric.source,
             **{key: result.goal[key] for key in ("enough", "now", "next", "target", "met")},
-            "level": result.level, "progress": result.progress, "saving": metric.saving, "why": result.why, "exact": metric.kind == PERCENT, "supports": metric.supports,
-            "guide": guide["entries"][metric.id], "tip": tips.get("tip"), "detail": tips.get("detail"), "steps": tips.get("steps", []), "drafts": tips.get("drafts", []),
+            "level": result.level, "progress": result.progress, "saving": metric.saving, "why": result.why, "exact": metric.exact, "trend": metric.trend, "supports": metric.supports,
+            "guide": None if metric.trend else guide["entries"][metric.id], "tip": tips.get("tip"), "detail": tips.get("detail"), "steps": tips.get("steps", []), "drafts": tips.get("drafts", []),
             "examples": [{**quote(found.item), "happened": redact(found.happened)} for found in result.evidence[:MAX_EXAMPLES]],
             "better": [{"asked": quote(by_number[better["n"]])["said"], "text": better["text"]} for better in tips.get("better", [])],
         })

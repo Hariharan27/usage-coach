@@ -13,6 +13,24 @@
       "related": "/rewind, plan mode",
       "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"
     },
+    "longLoops": {
+      "feature": "/clear or /rewind",
+      "how": "Go back to before it went wrong, or start fresh, instead of a third correction",
+      "related": "Plan mode",
+      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"
+    },
+    "earlyStops": {
+      "feature": "Esc",
+      "how": "Stop Claude as soon as it drifts, then redirect",
+      "related": "/rewind",
+      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"
+    },
+    "modelFit": {
+      "feature": "/model",
+      "how": "Use the everyday model for routine work",
+      "related": "/effort",
+      "docs": "https://code.claude.com/docs/en/costs#choose-the-right-model"
+    },
     "overlong": {
       "feature": "/clear",
       "how": "Start fresh for each new task; /resume brings the old one back",

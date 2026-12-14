@@ -52,6 +52,8 @@ class Session:
     tokens_cached: int = 0
     features: list[str] = field(default_factory=list)
     servers: list[str] = field(default_factory=list)
+    models: list[str] = field(default_factory=list)  # that answered in the main chat
+    files_changed: int = 0
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -171,6 +173,7 @@ class _Watches:
         session.cold_restarts = turns(self.cache.cold)
         session.cache_breaks = [{"turn": _turn_at(session, at), "before": before, "after": after} for at, before, after in self.cache.breaks]
         session.requests, session.tokens_sent, session.tokens_cached = self.cache.requests, self.cache.sent, self.cache.read
+        session.models, session.files_changed = sorted(self.cache.models), len(self.tools.changed)
         session.features, session.servers = sorted(self.tools.features), sorted(self.tools.servers)
 
 
