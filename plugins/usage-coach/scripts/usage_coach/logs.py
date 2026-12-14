@@ -95,7 +95,7 @@ def classify(record: dict[str, Any]) -> tuple[str, str]:
     return ("command" if _COMMAND.match(text) else "turn"), text
 
 
-def _git_root(folder: str) -> str | None:
+def git_root(folder: str) -> str | None:
     path = Path(os.path.abspath(folder))
     return next((str(parent) for parent in (path, *path.parents) if (parent / ".git").exists()), None)
 
@@ -109,7 +109,7 @@ def project_for(folders: list[str]) -> str:
     if not folders:
         return ""
     main = Counter(folders).most_common(1)[0][0]
-    return _git_root(main) or min((folder for folder in folders if folder == main or _inside(main, folder)), key=len)
+    return git_root(main) or min((folder for folder in folders if folder == main or _inside(main, folder)), key=len)
 
 
 def is_real_project(folder: str, home: str | None = None, temporary: Iterable[str] | None = None) -> bool:

@@ -18,7 +18,7 @@ Employees use Claude Code every day but not efficiently, and they do not read th
 
 **The answer**
 
-One command reads the person's own Claude Code logs and opens a report in the browser, like Vibe Wrapped. The report shows, in plain words:
+One command reads the person's own Claude Code logs and opens a report in the browser, like a year-in-review recap. The report shows, in plain words:
 
 1. How they use Claude
 2. Where they lose time and tokens
@@ -268,7 +268,7 @@ Phase 1 is done when all of these pass on a real person's logs.
 **Assumptions**
 
 - People run Claude Code on their own machines, so the logs are local.
-- The log reader from Vibe Wrapped can be reused.
+- An existing log reader can be reused.
 
 **Risks**
 

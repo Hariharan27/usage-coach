@@ -4,6 +4,7 @@ Private coaching on how you use Claude Code. Usage Coach reads your own Claude C
 
 - your **top improvements**, with your own examples and a better way to ask
 - **where you are now → next month's target → the final target** for each metric
+- **detailed coaching**: why it matters for you, what to do step by step, and a ready CLAUDE.md to copy for projects that don't have one
 - the **best Claude feature** for each one, how to use it, and a link to the Claude docs
 
 It works for coding, emails, research and any other work you do in Claude Code. This is an early version with 5 metrics: clear first prompts, corrections per task, overlong sessions, repeated instructions and CLAUDE.md coverage.
@@ -23,11 +24,11 @@ The first run explains what it reads and waits for your yes. You need Python 3.9
 
 | | What |
 | --- | --- |
-| **Reads** | Your session logs in `~/.claude/projects`, the results `/insights` saves in `~/.claude/usage-data`, and whether each project you worked in has a CLAUDE.md file |
+| **Reads** | Your session logs in `~/.claude/projects`, the results `/insights` saves in `~/.claude/usage-data`, and whether each project you worked in has a CLAUDE.md file. For up to 3 projects without one: the names of the files in the top folder, the start of the README, and the commands in `package.json` |
 | **Runs** | `claude auth status`, to check that you are signed in, and `claude -p "/insights"`, at most once a day. It runs your browser to open the report |
-| **Sends** | Your messages, and the start of the Claude reply before each one, go to the Claude model you already use, under your own account. `/insights` does the same. Nothing goes anywhere else, and there is no tracking |
+| **Sends** | Your messages, the start of the Claude reply before each one, and the project details above go to the Claude model you already use, under your own account. `/insights` does the same. Nothing goes anywhere else, and there is no tracking |
 | **Saves** | Reports, monthly numbers and its own labels, in the plugin's data folder, readable only by you. Temporary copies of messages are deleted when the report is made |
-| **Changes** | None of your files or settings |
+| **Changes** | Nothing by itself. It can suggest a CLAUDE.md, and creates it only if you say yes |
 
 Passwords, keys, tokens and email addresses are hidden before any message is shown to Claude or saved. Hiding works by pattern, so an unusual secret can be missed. The report contains parts of your own prompts, so check it before you share it.
 
@@ -37,7 +38,7 @@ If a run of `/insights` fails, your last `/insights` report is put back.
 
 ## How the numbers are made
 
-Code counts every number. Claude decides only what needs understanding: where a task starts, whether a first prompt was clear, whether a message was a correction, and which instructions repeat. Those decisions are saved, so running again on the same chats gives the same numbers. The report lets you check how your chats were split.
+Code counts every number. Claude decides only what needs understanding: where a task starts, whether a first prompt was clear, whether a message was a correction, and which instructions repeat. Those decisions are saved, so running again on the same chats gives the same numbers.
 
 It is for your own use. It has no overall score and no ranking.
 

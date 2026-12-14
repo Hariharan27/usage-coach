@@ -55,7 +55,7 @@ Severity: **Critical** = could make the product fail or mislead users. **High** 
 | G2 | Root cause given as "people don't read the docs" | Leads to a "docs delivery" product instead of a feedback product | High | Reframe around 5 causes: invisible patterns, generic guidance, wrong moment, fixes that don't stick, no measurement | §1.2 |
 | G3 | Individual and organisation pains are mixed | The person running it is not the one who pays for tokens; the report leads with tokens | High | Split value: individuals get time and less frustration; the org gets spend and evidence that training works. The report leads with time and turns | §1.3, §2.1 |
 | G4 | No problem hypotheses with pass/fail tests | No way to stop or pivot | High | Add H1–H4 with validation method and threshold | §1.5 |
-| G5 | Alternatives not analysed (docs, training, admin analytics, Vibe Wrapped) | Unclear why this product is needed | Medium | Add "why current options fail" | §1.6 |
+| G5 | Alternatives not analysed (docs, training, admin analytics, recap tools) | Unclear why this product is needed | Medium | Add "why current options fail" | §1.6 |
 
 ### 4.2 Solution and scope
 

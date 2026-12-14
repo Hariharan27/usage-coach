@@ -11,6 +11,7 @@ from unittest import mock
 
 from helpers import DAY, MINUTE, SandboxCase, compaction, human, record, reply, untagged, write_log
 
+from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import METRICS, goal_for, level_for, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
 from usage_coach.judge import batches, number_turns, parse_groups, parse_judgements, print_batch
@@ -242,21 +243,35 @@ class Judging(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
-    def test_advice_can_only_point_at_examples_it_was_given(self):
-        findings = [{"id": "clearPrompts", "candidates": [{"n": 1}]}]
-        tip = "tip: Say the file. password: hunter2"
-        parse = lambda *lines: parse_advice("\n".join(["# clearPrompts", *lines]), findings)
-        self.assertEqual(parse(tip, "example 1: Two corrections: both small", "better #1: Fix x in y"), {"clearPrompts": {
-            "tip": "Say the file. password: [hidden]", "examples": [{"n": 1, "happened": "Two corrections: both small"}], "better": {"n": 1, "text": "Fix x in y"}}})
-        for lines, expected in (
-            ((tip, "example 2: x"), "#2 is not one of the examples"), ((tip, "better: x"), "not one of the examples"), ((tip,), "at least one example"),
-            (("example 1: x",), "missing its tip"), (("tip: " + "x" * 401,), "over 400"), (("hello",), 'must be a "# finding"'),
-            (("# other",), "not a finding"), (("# clearPrompts",), "there twice"),
+    FINDINGS = [{"id": "clearPrompts", "candidates": [{"n": 1}], "drafts": []},
+                {"id": "memoryCoverage", "candidates": [], "drafts": [{"draft": "1", "label": "app", "path": "/work/app/CLAUDE.md", "exists": False, "inGit": True, "files": []}]}]
+    CLEAR = ["# clearPrompts", "tip: Say the file. password: hunter2", "detail: Why: it helps", "step: One", "step: Two", "example 1: Two corrections: both small", "better #1: Fix x in y"]
+    MEMORY = ["# memoryCoverage", "tip: Add it", "detail: Why", "step: One", "step: Two", "draft 1", "# App", "", "## Commands", "- Test: npm test", "  - tip: nested", "token: abc123", "end draft"]
+
+    def test_detailed_advice_is_read(self):
+        advice = parse_advice("\r\n".join([*self.CLEAR, "", *self.MEMORY]), self.FINDINGS)
+        self.assertEqual(advice["clearPrompts"], {
+            "tip": "Say the file. password: [hidden]", "detail": "Why: it helps", "steps": ["One", "Two"], "drafts": [],
+            "examples": [{"n": 1, "happened": "Two corrections: both small"}], "better": [{"n": 1, "text": "Fix x in y"}]})
+        self.assertEqual(advice["memoryCoverage"]["drafts"], [{"label": "app", "path": "/work/app/CLAUDE.md", "exists": False, "inGit": True,
+                         "text": "# App\n\n## Commands\n- Test: npm test\n  - tip: nested\ntoken: [hidden]"}])
+
+    def test_incomplete_or_unknown_advice_is_refused(self):
+        def without(lines, start):
+            return [line for line in lines if not line.startswith(start)]
+
+        for clear, memory, expected in (
+            ([*self.CLEAR, "example 2: x"], self.MEMORY, "#2 is not one of the examples"), ([*self.CLEAR, "better: x"], self.MEMORY, "not one of the examples"),
+            (without(self.CLEAR, "example"), self.MEMORY, "at least one example"), (without(self.CLEAR, "tip"), self.MEMORY, "missing its tip"),
+            (without(self.CLEAR, "detail"), self.MEMORY, "missing its detail"), (without(self.CLEAR, "step: Two"), self.MEMORY, "2 to 6 steps"),
+            ([*self.CLEAR, *["example 1: x"] * 3], self.MEMORY, "at most 3"), ([*self.CLEAR, "tip: " + "x" * 301], self.MEMORY, "over 300"),
+            ([*self.CLEAR, "hello"], self.MEMORY, 'must be a "# finding"'), (["# other"], self.MEMORY, "not a finding"), ([*self.CLEAR, "# clearPrompts"], self.MEMORY, "there twice"),
+            (self.CLEAR, [], "memoryCoverage"), (self.CLEAR, self.MEMORY[:-1], "closing line"), (self.CLEAR, self.MEMORY[:5], "needs draft 1, for app"),
+            (self.CLEAR, [*self.MEMORY, "draft 2", "x", "end draft"], "no file to draft called 2"), (self.CLEAR, [*self.MEMORY, "draft 1", "x", "end draft"], "draft 1 twice"),
+            (self.CLEAR, [*self.MEMORY[:6], "x" * 4001, "end draft"], "over 4000"), ([*self.CLEAR, "draft 1", "x", "end draft"], self.MEMORY, "no file to draft"),
         ):
-            with self.subTest(lines[-1][:20]), self.assertRaisesRegex(CoachError, expected):
-                parse(*lines)
-        with self.assertRaises(CoachError):
-            parse_advice("none", findings)
+            with self.subTest(expected), self.assertRaisesRegex(CoachError, expected):
+                parse_advice("\n".join([*clear, *memory]), self.FINDINGS)
 
     def test_a_prompt_cannot_break_out_of_the_page(self):
         said = "</script><script>alert(1)</script> \\1 \\g<0>"
@@ -265,6 +280,29 @@ class Report(unittest.TestCase):
         self.assertEqual(json.loads(page[8:-9])["said"], said)
         with self.assertRaises(ValueError):
             render_page("no marker", {})
+
+
+class Drafts(SandboxCase):
+    def test_facts_come_from_the_most_used_projects_without_a_file(self):
+        shop, empty = self.root / "shop", self.root / "empty"
+        (shop / "src").mkdir(parents=True)
+        (shop / ".git").mkdir()
+        (shop / ".env").write_text("KEY=1", encoding="utf-8")
+        (shop / "README.md").write_text("# Shop\npassword: hunter2", encoding="utf-8")
+        (shop / "package.json").write_text('{"scripts": {"test": "vitest"}}', encoding="utf-8")
+        empty.mkdir()
+        (empty / "package.json").write_text("[]", encoding="utf-8")
+        sessions = [Session("a", str(empty), "empty", [Turn("e1", START, "x")]), Session("b", str(shop), "shop", [Turn("s1", START, "x"), Turn("s2", START, "x")])]
+        decisions = {"e1": {"start": True, "goal": "Look"}, "s1": {"start": True, "goal": "Fix cart"}, "s2": {"start": False, "correction": True, "instruction": "Keep it short"}}
+        projects = [{"folder": str(empty), "name": "empty", "covered": False}, {"folder": str(shop), "name": "shop", "covered": False}, {"folder": "/gone", "name": "gone", "covered": False},
+                    {"folder": "/done", "name": "done", "covered": True}]
+        first, second, gone = project_targets(projects, number_turns(sessions), decisions)
+        self.assertEqual(first, {"draft": "1", "label": "shop", "path": str(shop / "CLAUDE.md"), "exists": False, "inGit": True, "files": ["package.json", "README.md", "src/"],
+                                 "readmeStart": "# Shop\npassword: [hidden]", "commands": {"test": "vitest"}, "tasksHere": ["Fix cart"], "rulesTypedHere": ["Keep it short"]})
+        self.assertEqual((second["label"], second["commands"], second["readmeStart"]), ("empty", {}, ""))
+        groups = [{"label": "Keep it short", "turns": ["e1", "s1", "old"]}, {"label": "Once", "turns": ["s1", "s2"]}]
+        self.assertEqual(personal_target(groups, number_turns(sessions))["rulesToCover"], ["Keep it short"])
+        self.assertEqual((gone["label"], gone["files"]), ("gone", []))
 
 
 class Files(SandboxCase):

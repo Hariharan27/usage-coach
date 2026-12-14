@@ -52,14 +52,22 @@ class Flow(SandboxCase):
         findings = json.loads(self.step("findings"))
         advice = []
         for finding in findings:
-            advice += [f"# {finding['id']}", "tip: Do this"]
+            advice += [f"# {finding['id']}", "tip: Do this", "detail: This is why", "step: First", "step: Then"]
             for candidate in finding["candidates"][:1]:
                 advice += [f"example {candidate['n']}: It took a second try", f"better {candidate['n']}: Better prompt"]
+            for draft in finding["drafts"]:
+                advice += [f"draft {draft['draft']}", "# Rules", "- Keep it short", "end draft"]
         return collected, findings, json.loads(self.step("report", "--no-open", answer="\n".join(advice)))
 
     def test_nothing_is_read_before_the_person_says_yes(self):
         self.fails("get a yes", "collect")
         self.assertFalse((self.root / "data").exists())
+
+    def test_people_are_asked_again_when_the_notice_changes(self):
+        (self.root / "data").mkdir()
+        (self.root / "data" / "config.json").write_text('{"accepted": "2026-12-01", "excluded": []}', encoding="utf-8")
+        self.assertFalse(json.loads(self.step("status"))["accepted"])
+        self.fails("get a yes", "collect")
 
     def test_a_full_run_makes_a_private_report_and_cleans_up(self):
         self.step("accept")
@@ -72,6 +80,9 @@ class Flow(SandboxCase):
         shown = json.loads(re.search(r'id="data">(.*?)</script>', page, re.DOTALL)[1])
         self.assertEqual(len(shown["metrics"]), len(METRICS))
         self.assertEqual(next(m["now"] for m in shown["metrics"] if m["id"] == "repeatedInstructions"), "100%")
+        [draft] = next(m["drafts"] for m in shown["metrics"] if m["id"] == "repeatedInstructions")
+        self.assertEqual(draft, {"label": "all your projects", "path": str(self.root / "claude" / "CLAUDE.md"), "exists": False, "inGit": False, "text": "# Rules\n- Keep it short"})
+        self.assertFalse((self.root / "claude" / "CLAUDE.md").exists(), "a draft is only a suggestion")
         # The page reads these by name.
         self.assertEqual(set(shown["coverage"]), {"files", "unreadableFiles", "unreadableLines", "copiedTurns"})
         self.assertFalse((data / "work").exists(), "working files are removed")

@@ -78,7 +78,7 @@ If H1 or H2 fails, the product narrows to the parts that pass (for example setup
 | `/insights` (built into Claude Code) | Analyses recent local sessions and writes a local HTML report: what the person works on, friction points and features to try | **The closest alternative, so the coach builds on it (§8.1).** [Its docs](https://code.claude.com/docs/en/costs#analyze-your-usage-patterns) describe no month-to-month tracking against a target, levels, fixes with backup and undo, recheck of last month's advice, or summary made for sharing (RC4, RC5) |
 | `/usage` and `/doctor` (built in) | Usage breakdown with recommendations; setup checkup with fixes | Cover usage and setup, not how the person asks, corrects or plans |
 | Admin usage analytics | Shows spend, seats and activity | Volume, not habits; organisation level only; no guidance (RC1, RC2) |
-| Vibe Wrapped | Engaging look back at usage, local and private | Celebrates rather than coaches; no fixes; no follow-through (RC4) |
+| Year-in-review recap tools | Engaging look back at usage, local and private | Celebrates rather than coaches; no fixes; no follow-through (RC4) |
 | Peer tips | Practical and trusted | Patchy; depends on who you sit near |
 
 ---
@@ -712,7 +712,7 @@ Release 1 is done when all of these pass on real logs from at least 3 volunteers
 **Assumptions**
 
 - People run Claude Code on their own machines, so logs are local.
-- The log reader from Vibe Wrapped can be reused and extended.
+- An existing log reader can be reused and extended.
 - Volunteers can label their own instances locally for validation.
 
 **Risks**

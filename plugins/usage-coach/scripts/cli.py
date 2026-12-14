@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import METRIC_VERSION
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights
 from usage_coach.judge import RUBRIC_VERSION, Item, batches, number_turns, parse_groups, parse_judgements, print_batch, with_instructions
@@ -25,6 +26,8 @@ from usage_coach.redact import snippet
 from usage_coach.report import findings_for, open_page, parse_advice, render_page, report_data
 from usage_coach.store import CoachError, Store, claude_dir
 
+# Raise this when the first-run notice covers more, so people are asked again.
+NOTICE_VERSION = 2
 DAY_MS = 24 * 60 * 60 * 1000
 MINIMUM_SESSIONS = 5
 KEEP_CHARACTERS = 1000
@@ -56,13 +59,14 @@ class Coach:
         data = options.data if options.data and "${" not in options.data else self.claude / "usage-coach"
         self.store = Store(data)
         self.config = {"accepted": None, "excluded": [], **self.store.read_json("config.json", {})}
+        self.accepted = bool(self.config["accepted"]) and self.config.get("notice") == NOTICE_VERSION
         self.name = " ".join(options.names).strip()
 
     def status(self) -> None:
-        show({"accepted": bool(self.config["accepted"]), "excluded": self.config["excluded"], "reportsAndSettingsFolder": str(self.store.root)})
+        show({"accepted": self.accepted, "excluded": self.config["excluded"], "reportsAndSettingsFolder": str(self.store.root)})
 
     def accept(self) -> None:
-        self.store.write_json("config.json", {**self.config, "accepted": datetime.now().astimezone().isoformat()})
+        self.store.write_json("config.json", {**self.config, "accepted": datetime.now().astimezone().isoformat(), "notice": NOTICE_VERSION})
         show("Accepted. The coach can read the logs now.")
 
     def exclude(self) -> None:
@@ -86,7 +90,7 @@ class Coach:
         show("The run was cancelled and its working files were removed.")
 
     def collect(self) -> None:
-        if not self.config["accepted"]:
+        if not self.accepted:
             raise CoachError("Show the first-run notice and get a yes before reading any log.")
         days = self.options.days
         if not 1 <= days <= 90:
@@ -107,7 +111,7 @@ class Coach:
         folders = dict.fromkeys(session.project for session in sessions if is_real_project(session.project))
         self.store.write_json("work/run.json", {
             "days": days, "until": until, "project": wanted or None, "coverage": asdict(coverage), "insights": insights,
-            "projects": [{"name": Path(folder).name.strip(), "covered": has_claude_md(folder)} for folder in folders],
+            "projects": [{"folder": folder, "name": Path(folder).name.strip(), "covered": has_claude_md(folder)} for folder in folders],
             "sessions": [session.to_json() for session in sessions],
         })
         show({
@@ -187,16 +191,23 @@ class Coach:
     def _guide() -> dict[str, Any]:
         return json.loads((ROOT / "data" / "feature-guide.json").read_text(encoding="utf-8"))
 
+    def _findings(self, context: Context, analysis: Analysis) -> list[dict[str, Any]]:
+        return findings_for(analysis, self._guide(), context.facets, {
+            "memoryCoverage": project_targets(context.run["projects"], context.items, context.turns),
+            "repeatedInstructions": [personal_target(context.decisions["groups"], context.items)],
+        })
+
     def findings(self) -> None:
-        show(findings_for(self._analysis(self._context()), self._guide()))
+        context = self._context()
+        show(self._findings(context, self._analysis(context)))
 
     def report(self) -> None:
-        context, guide = self._context(), self._guide()
+        context = self._context()
         run, analysis = context.run, self._analysis(context)
-        findings = findings_for(analysis, guide)
+        findings = self._findings(context, analysis)
         advice = parse_advice(read_input(), findings) if findings else {}
         created = int(time.time() * 1000)
-        data = report_data(analysis, advice, guide, context.items, context.turns, run, context.facets, created)
+        data = report_data(analysis, advice, self._guide(), context.items, run, created)
         page = render_page((ROOT / "assets" / "report.html").read_text(encoding="utf-8"), data)
         path = self.store.write(f"reports/usage-coach-{local_date(created)}{'-project' if run['project'] else ''}.html", page)
         if not run["project"]:

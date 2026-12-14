@@ -59,7 +59,7 @@ The persona is inferred from the logs (share of code edits and test commands) an
 | `/insights` (built into Claude Code) | Analyses recent local sessions and writes a local HTML report: what the person works on, friction points and features to try | **The closest alternative, so the coach builds on it (§2.4).** [Its docs](https://code.claude.com/docs/en/costs#analyze-your-usage-patterns) describe no month-to-month tracking against a target, levels, fixes with backup and undo, recheck of last month's advice, or summary made for sharing (RC4, RC5) |
 | `/usage` and `/doctor` (built in) | Usage breakdown with recommendations; setup checkup with fixes | Cover usage and setup, not how the person asks, corrects or plans |
 | Admin usage analytics | Shows spend, seats and activity | Volume, not habits; organisation level only; no guidance (RC1, RC2) |
-| Vibe Wrapped | Engaging look back at usage, local and private | Celebrates rather than coaches; no fixes; no follow-through (RC4) |
+| Year-in-review recap tools | Engaging look back at usage, local and private | Celebrates rather than coaches; no fixes; no follow-through (RC4) |
 | Peer tips | Practical and trusted | Patchy; depends on who you sit near |
 
 ### 1.5 Design principles
@@ -87,7 +87,7 @@ The persona is inferred from the logs (share of code edits and test commands) an
 2. **Reason (Claude).** Split sessions into tasks where a goal change is unclear, name the kind of work, run both coaches (§2.5), match each finding to the feature guide, judge prompts against a versioned rubric, group repeated corrections, pick a fix for each, and write each card's insight. Uses the everyday model by default, within the run's token budget. Save each decision locally as record IDs and labels, with no message text. Later runs on the same logs and rubric version reuse it, so the numbers repeat.
 3. **Prioritise.** Rank every finding (§3.2), mark the top 3, and set next month's target for every metric (§4.1).
 4. **Report.** Write a self-contained local HTML page and open it in the default browser.
-5. **Fix for good.** In the chat, offer each fix with its scope, exact diff and undo. Apply only on a yes.
+5. **Fix for good.** In the chat, offer each fix with its scope, exact diff and undo. Apply only on a yes. When a project has no CLAUDE.md, the coach writes a suggested version for it and asks whether to create it.
 6. **Snapshot.** Save a numbers-only monthly file with the numbers, next month's targets, and metric and rubric versions, so a full quarter survives the 30-day log cleanup.
 7. **Recheck, next month.** Compare each number with the target set last month, and recheck applied fixes first.
 
@@ -245,6 +245,8 @@ A light, professional page in the style of Google Analytics: the summary first, 
 3. **Best feature and how to use it:** one action, with one of the person's own prompts rewritten where that helps, and related features
 4. **From the docs:** a 2–3 line plain summary and the link
 5. **Fix for good:** the rule, hook, skill or permission rule, where one exists, with its scope
+
+**Explain, don't only point.** Every finding says in detail why it matters for this person, what to do step by step, and gives a ready version to copy where one helps, such as a better prompt or a suggested CLAUDE.md. The report doesn't ask the person to check how chats were split into tasks. The team tests that separately (§14).
 
 ---
 
@@ -707,7 +709,7 @@ Release 1 is done when all of these pass on real logs from at least 3 volunteers
 **Assumptions**
 
 - People run Claude Code on their own machines, so logs are local.
-- The log reader from Vibe Wrapped can be reused and extended.
+- An existing log reader can be reused and extended.
 - Volunteers can label their own instances locally for validation.
 
 **Risks**

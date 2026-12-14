@@ -12,7 +12,7 @@ Claude Usage Coach is a Claude Code skill. It reads a person's own Claude Code s
 
 **The answer.** Instead of asking people to read the docs, bring the relevant parts of the docs to them, based on what they actually did. Repeat it every quarter so the person and the org can see whether usage is improving.
 
-The skill follows the pattern of Vibe Wrapped: it runs locally, reads local logs and has no server of its own. Vibe Wrapped celebrates usage; this skill coaches it.
+The skill follows the pattern of year-in-review recap tools: it runs locally, reads local logs and has no server of its own. A recap celebrates usage; this skill coaches it.
 
 ## Business goals and success metrics
 
@@ -115,7 +115,7 @@ The skill works in four steps: collect, reason, report and coach. Each requireme
 | FR8 | For each insight show a one-line tip, one line of evidence, and an "instead of → try" example from their own prompts; the doc link is optional and tucked away, so no one has to read the docs to act. Show it all as a dashboard | Report | UC1, UC5 | Must |
 | FR9 | Cover the insight areas: prompting, verification, planning, correction loops, context, project setup, automation, permissions, cost and model, parallel work | Report | UC1 | Must |
 | FR10 | Use one professional coaching tone: findings are suggestions, never violations, jokes or scores of the person | Report | UC1 | Must |
-| FR11 | Produce the report as an interactive HTML page that opens in the browser (Chrome), in the style of Vibe Wrapped | Report | UC1, UC9 | Must |
+| FR11 | Produce the report as an interactive HTML page that opens in the browser (Chrome), in the style of a year-in-review recap | Report | UC1, UC9 | Must |
 | FR12 | Rewrite 2 or 3 of the person's own prompts into stronger versions | Coach | UC2 | Must |
 | FR13 | Draft fixes (CLAUDE.md, allowlist, skill) and save them only after the person says yes | Coach | UC6 | Should |
 | FR14 | Save a metrics-only snapshot every month | Snapshot | UC8 | Must |
@@ -162,7 +162,7 @@ To keep a full quarter, the skill offers two options: monthly snapshots (recomme
 **Assumptions**
 
 - People run Claude Code on their own machines, so logs are local.
-- The Vibe Wrapped log reader can be reused for collection.
+- An existing log reader can be reused for collection.
 - The org will accept metrics-only sharing as enough for the phase 2 view.
 
 **Risks**

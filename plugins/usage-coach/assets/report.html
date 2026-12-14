@@ -29,8 +29,9 @@ button{font:inherit;color:var(--accent);background:none;border:0;padding:4px 0;c
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .detail>td{background:var(--page);padding:14px 16px}.part{margin-bottom:14px}.part:last-child{margin-bottom:0}
 .logs{margin:0;padding:0;list-style:none}.logs li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:6px}
-details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:8px}summary{cursor:pointer}
-.turn{display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}.turn.start{font-weight:600}.turn label{font-weight:400;white-space:nowrap}
+ol{margin:0;padding-left:22px}ol li{margin-bottom:4px}
+pre{margin:6px 0 8px;padding:12px;background:var(--plain);border-radius:8px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;max-height:420px;overflow:auto}
+.copy{border:1px solid var(--line);border-radius:8px;padding:4px 12px;background:var(--card)}
 @media (max-width:640px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:6px}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bottom:8px}tbody th,tbody td{display:block;border:0;padding:2px 0}td[data-label]::before{content:attr(data-label) ": ";color:var(--soft)}.detail>td{padding:4px}}
 @media print{body{background:#fff}.card{break-inside:avoid}}
@@ -97,14 +98,31 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
     return rows.length ? [el("h2", {}, "Progress on last month's targets"), ...rows] : [];
   }
 
+  const feature = m => [part(m.met ? "Feature coach: what keeps it there" : "Feature coach: the best Claude feature for this",
+    facts([["Best feature", el("strong", {}, m.guide.feature)], ["How to use it", m.guide.how], ["Related", m.guide.related]]), docs(m.guide))];
+
+  function draft(x) {
+    const text = el("pre", {tabIndex: 0}, x.text);
+    const copy = el("button", {type: "button", className: "copy"}, "Copy");
+    copy.addEventListener("click", () => {
+      // Selecting the text works in every browser, including for pages opened from disk.
+      getSelection().selectAllChildren(text);
+      copy.textContent = document.execCommand("copy") ? "Copied" : "Selected. Press Ctrl+C or Cmd+C";
+    });
+    return part(`Suggested CLAUDE.md for ${x.label}`, p(x.exists ? "Add this to the end of your file:" : "You don't have this file yet. Create it here:"), p(x.path, "small"), text, copy,
+      x.inGit ? p("This project is in git. To keep the file to yourself, name it CLAUDE.local.md and leave it out of your commits.", "small") : null,
+      p(`Or let Claude do it: in the chat where you ran the coach, say "set up the CLAUDE.md for ${x.label}".`, "small soft"));
+  }
+
+  const coaching = m => [m.detail ? part("Why this matters for you", p(m.detail)) : null, m.steps.length ? part("What to do, step by step", el("ol", {}, ...m.steps.map(step => el("li", {}, step)))) : null, ...m.drafts.map(draft)].filter(Boolean);
+
   function top() {
     const cards = data.top.map((id, index) => {
       const m = metric(id);
       const more = el("button", {type: "button", className: "link"}, "See the examples behind this");
       more.addEventListener("click", () => openMetric(id));
       return el("div", {className: "card"}, el("p", {className: "row"}, el("strong", {}, `${index + 1}. ${m.name}`), badge(m.saving)),
-        facts([["What happened", m.why], ["Your goal", goal(m)], ["What to do", m.tip], ["Best feature", el("strong", {}, m.guide.feature)], ["How to use it", m.guide.how], ["Related", m.guide.related]]),
-        docs(m.guide), more);
+        facts([["What happened", m.why], ["Your goal", goal(m)], ["In short", m.tip]]), ...coaching(m), ...feature(m), m.examples.length ? more : null);
     });
     return [el("h2", {}, data.top.length ? `Start here: your top ${data.top.length}` : "Nothing to fix this month"), ...(cards.length ? cards : [p("Every metric with enough data has met its target.", "card")]),
       p("Savings are estimates for this period. They assume you reach about half of what is possible.", "soft small")];
@@ -116,9 +134,9 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
     if (m.examples.length) parts.push(part("Examples from your logs", el("ul", {className: "logs"}, ...m.examples.map(x => el("li", {}, el("div", {className: "soft small"}, `${x.when} · ${x.where}`), el("q", {}, x.said), el("div", {}, x.happened))))));
     if (!m.enough) parts.push(p("There is too little evidence in this period to give a number or a monthly target."));
     else if (m.met) parts.push(p("Target met, so there is nothing to fix here."));
-    if (m.tip) parts.push(part("What to do", p(m.tip)));
-    if (m.better) parts.push(part("Prompt and loop coach: ask it this way", facts([["You asked", el("q", {}, m.better.asked)], ["Better", el("q", {}, m.better.text)]])));
-    parts.push(part(m.met ? "Feature coach: what keeps it there" : "Feature coach: the best Claude feature for this", facts([["Best feature", el("strong", {}, m.guide.feature)], ["How to use it", m.guide.how], ["Related", m.guide.related]]), docs(m.guide)));
+    parts.push(...coaching(m));
+    for (const x of m.better) parts.push(part("Prompt and loop coach: ask it this way", facts([["You asked", el("q", {}, x.asked)], ["Better", el("q", {}, x.text)]])));
+    parts.push(...feature(m));
     parts.push(part("How this is counted", p(`${m.counted} Source: ${m.source.toLowerCase()}.`, "small soft")));
     return parts;
   }
@@ -138,28 +156,6 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
     return [el("h2", {}, "Your metrics: now, next month and target"), el("table", {}, el("caption", {}, "Click a metric to see your own examples and what to do."), header(["Metric", "Now", "Next month", "Target"]), ...bodies)];
   }
 
-  // Lets the person check the task splitting. Nothing they tick is saved or sent.
-  function splitting() {
-    const result = p("", "card"); result.setAttribute("role", "status");
-    const wrong = new Set();
-    const judged = data.sessions.flatMap(s => s.turns).filter(t => !t.first);
-    const update = () => {
-      const right = judged.filter(t => t.start && !wrong.has(t.n)).length;
-      const all = right + wrong.size;
-      result.textContent = wrong.size ? `${wrong.size} marked wrong. The splitting agrees with you on ${Math.round(right * 100 / all)}% of task starts.` : "Nothing is marked wrong yet. Tick any message where the split looks wrong.";
-    };
-    const sessions = data.sessions.map(s => el("details", {}, el("summary", {}, `${s.when} · ${s.name} · ${s.turns.filter(t => t.start).length} tasks, ${s.turns.length} messages`),
-      s.friction ? p(`/insights noted: ${s.friction}`, "small soft") : null,
-      ...s.turns.map(t => {
-        const box = el("input", {type: "checkbox"});
-        box.addEventListener("change", () => { box.checked ? wrong.add(t.n) : wrong.delete(t.n); update(); });
-        return el("div", {className: `turn${t.start ? " start" : ""}`}, t.first ? el("span", {className: "soft"}, "First message") : el("label", {}, box, t.start ? " Not a new task" : " New task"),
-          el("div", {}, t.start && t.goal ? el("div", {}, `Task: ${t.goal}`) : null, el("span", {className: "soft", style: "font-weight:400"}, t.said), t.correction ? el("span", {}, " ", badge("Correction")) : null));
-      })));
-    update();
-    return [el("h2", {}, "Check how your chats were split into tasks"), p("Most numbers depend on this split. Each bold line is where the coach thinks a new task started.", "soft"), result, ...sessions];
-  }
-
   function about() {
     const c = data.coverage;
     return [el("h2", {}, "About this report"), el("div", {className: "card"}, facts([["Read", `${c.files} log files on this computer`], ["Could not read", `${c.unreadableFiles} files and ${c.unreadableLines} lines`],
@@ -168,7 +164,7 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
   }
 
   document.getElementById("period").textContent = `The ${data.days} days up to ${new Date(data.created).toLocaleDateString(undefined, {dateStyle: "long"})}${data.project ? ` · ${data.project} only` : ""}`;
-  main.replaceChildren(...overview(), ...levels(), ...progress(), ...top(), ...metrics(), ...splitting(), ...about());
+  main.replaceChildren(...overview(), ...levels(), ...progress(), ...top(), ...metrics(), ...about());
 })();
 </script>
 </body>
