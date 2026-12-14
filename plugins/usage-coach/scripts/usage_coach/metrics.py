@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from .goals import CHATS, LEVEL, LEVELS, METRICS, Metric, goal_for, level_for, progress_for, round_half_up
 from .logs import Session
@@ -44,7 +44,7 @@ class Analysis:
 
     @property
     def ranked(self) -> list[Result]:
-        return sorted((x for x in self.results if x.needs_work), key=lambda x: (-x.priority, -len(x.evidence)))
+        return sorted((x for x in self.results if x.needs_work), key=lambda x: (-x.metric.urgent, -x.priority, -len(x.evidence)))
 
 
 def _one_for_each_chat_first(evidence: list[Evidence]) -> list[Evidence]:
@@ -70,14 +70,17 @@ def _repeated(chats: list[Chat], reviews: dict[str, dict[str, Any]], kind: str, 
     return dict(sorted(repeated.items(), key=lambda pair: -len({item.session for item in pair[1]})))
 
 
-def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: list[dict[str, Any]], previous: dict[str, Any] | None = None) -> Analysis:
-    """`previous` holds last month's number and target for each metric, if there was one."""
+def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: list[dict[str, Any]], previous: dict[str, Any] | None = None,
+            rules: Iterable[dict[str, Any]] = ()) -> Analysis:
+    """`previous` holds last month's number and target for each metric, if there was one. `rules` are the allow rules in the settings."""
     previous = previous or {}
     by_turn = {item.turn.id: item for chat in chats for item in chat.items}
     sessions = list(dict.fromkeys(chat.session for chat in chats))
     total = len(sessions)
     uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
     overlong = [session for session in sessions if session.auto_compactions > 0]
+    rules = list(rules)
+    too_wide = [rule for rule in rules if rule["tooWide"]]
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
 
     def ratings(topic: str) -> list[float]:
@@ -101,6 +104,10 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         if metric.id == "overlong":
             return [Evidence(next(chat.items[0] for chat in chats if chat.session is session),
                              f"This chat grew to {len(session.turns)} messages, and Claude had to shorten it {session.auto_compactions} time{'' if session.auto_compactions == 1 else 's'}.") for session in overlong]
+        if metric.id == "secretFiles":
+            return [Evidence(by_turn[found["turn"]], f'Claude {found["happened"]} {found["file"]}.') for session in sessions for found in session.secret_files]
+        if metric.id == "skipPermissions":
+            return [Evidence(by_turn[turn], "Claude worked on this with all permission checks off.") for session in sessions for turn in session.unchecked_turns]
         return []
 
     def result(metric: Metric) -> Result:
@@ -122,6 +129,17 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
                    }.get(metric.topic) or "; ".join(f'"{label}" in {len({item.session for item in items})} chats' for label, items in repeated[metric.topic].items()) + "."
         elif metric.id == "overlong":
             value, why = (touched * 100 / total if total else None), f"{touched} of {total} sessions got so long that Claude had to shorten them by itself."
+        elif metric.id == "riskyRules":
+            count, value, share = len(rules), (len(too_wide) * 100 / len(rules) if rules else 0), float(bool(too_wide))
+            places: dict[str, list[str]] = defaultdict(list)
+            for rule in too_wide:
+                places[f'{rule["file"]} for {rule["where"]}'].append(rule["rule"])
+            why = "These rules let Claude run any command without asking: " + "; ".join(f"{', '.join(found)} in {place}" for place, found in places.items()) + "."
+        elif metric.id == "secretFiles":
+            names = list(dict.fromkeys(found["file"] for session in sessions for found in session.secret_files))
+            value, why = (touched * 100 / total if total else None), f"In {touched} of {total} sessions, Claude opened or changed a file that usually holds secrets: {', '.join(names[:5])}{' and more' if len(names) > 5 else ''}."
+        elif metric.id == "skipPermissions":
+            value, why = (touched * 100 / total if total else None), f"In {touched} of {total} sessions, all permission checks were off, so Claude could run anything without asking."
         else:
             count, value = len(projects), ((len(projects) - len(uncovered)) * 100 / len(projects) if projects else None)
             # A missing file is a chance to save time, not a problem that was seen, so it counts half.

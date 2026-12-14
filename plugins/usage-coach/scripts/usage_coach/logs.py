@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from .safety import SecretWatch
+
 IDLE_CAP_MS = 5 * 60 * 1000
 _WRAPPERS = re.compile(
     r"<(system-reminder|artifact-view-context|recent-project-folders|local-command-caveat|ide_[a-z_]+)(?:\s[^>]*)?>.*?</\1>", re.DOTALL)
@@ -39,6 +41,8 @@ class Session:
     turns: list[Turn] = field(default_factory=list)
     auto_compactions: int = 0
     last_at: int = 0
+    secret_files: list[dict[str, str]] = field(default_factory=list)  # the turn, what happened, and the file's name
+    unchecked_turns: list[str] = field(default_factory=list)  # sent while permission checks were off
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -141,8 +145,36 @@ def _milliseconds(timestamp: Any) -> int | None:
         return None
 
 
-def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Coverage) -> tuple[Session, list[str]]:
+def _turn_at(session: Session, at: int) -> str:
+    """The message Claude was working on at that time."""
+    return max((turn for turn in session.turns if turn.at <= at), key=lambda turn: turn.at, default=session.turns[0]).id
+
+
+def _watch_subagents(path: Path, since: int, until: int, seen: set[str], watch: SecretWatch, coverage: Coverage) -> None:
+    """Subagents have their own logs, next to the log of the chat that started them."""
+    for log in sorted(path.with_suffix("").glob("subagents/**/*.jsonl")):
+        try:
+            with open(log, encoding="utf-8", errors="replace", newline="\n") as file:
+                for line in file:
+                    try:
+                        record = json.loads(line)
+                    except (ValueError, RecursionError):
+                        continue
+                    if not isinstance(record, dict):
+                        continue
+                    uuid, at = record.get("uuid"), _milliseconds(record.get("timestamp"))
+                    if at is None or not since <= at <= until or (isinstance(uuid, str) and uuid in seen):
+                        continue
+                    if isinstance(uuid, str) and uuid:
+                        seen.add(uuid)
+                    watch.see(record, at)
+        except OSError:
+            coverage.unreadable_files += 1
+
+
+def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Coverage) -> tuple[Session, list[str], SecretWatch, list[int]]:
     session = Session(id=path.stem)
+    watch, unchecked = SecretWatch(), []
     folders: list[str] = []
     previous_at: int | None = None
     current: Turn | None = None
@@ -173,6 +205,10 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
             previous_at = at if previous_at is None else max(previous_at, at)
             session.last_at = max(session.last_at, at)
             in_period = since <= at <= until
+            if in_period:
+                watch.see(record, at)
+                if record.get("permissionMode") == "bypassPermissions":
+                    unchecked.append(at)
             if kind == "turn":
                 # Reading and typing time before a message belongs to that message.
                 current = Turn(uuid if isinstance(uuid, str) and uuid else f"{session.id}:{at}", at, text, before, interrupted, gap)
@@ -190,7 +226,7 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
                 before = " ".join(_text_parts(_dict(record.get("message")).get("content"))).strip() or before
             if in_period and record.get("subtype") == "compact_boundary" and _dict(record.get("compactMetadata")).get("trigger") == "auto":
                 session.auto_compactions += 1
-    return session, folders
+    return session, folders, watch, unchecked
 
 
 def read_sessions(projects: Path, since: int, until: int,
@@ -202,7 +238,7 @@ def read_sessions(projects: Path, since: int, until: int,
     sessions, coverage = [], Coverage()
     for path in files:
         try:
-            session, folders = _read_file(path, since, until, seen, coverage)
+            session, folders, watch, unchecked = _read_file(path, since, until, seen, coverage)
         except OSError:
             coverage.unreadable_files += 1
             continue
@@ -211,6 +247,11 @@ def read_sessions(projects: Path, since: int, until: int,
             continue
         session.project = project_for(folders)
         session.name = os.path.basename(session.project).strip() or "unknown"
-        if include(session):
-            sessions.append(session)
+        if not include(session):
+            continue
+        _watch_subagents(path, since, until, seen, watch, coverage)
+        touched = dict.fromkeys((_turn_at(session, at), happened, name) for at, happened, name in watch.touched)
+        session.secret_files = [{"turn": turn, "happened": happened, "file": name} for turn, happened, name in touched]
+        session.unchecked_turns = list(dict.fromkeys(_turn_at(session, at) for at in unchecked))
+        sessions.append(session)
     return sessions, coverage

@@ -24,10 +24,11 @@ from usage_coach.metrics import Analysis, analyse
 from usage_coach.redact import snippet
 from usage_coach.report import findings_for, open_page, parse_advice, render_page, report_data
 from usage_coach.review import REVIEW_VERSION, Chat, chats_from, pages, parse_reviews, print_page
+from usage_coach.safety import read_rules
 from usage_coach.store import CoachError, Store, claude_dir
 
 # Raise this when the first-run notice covers more, so people are asked again.
-NOTICE_VERSION = 3
+NOTICE_VERSION = 4
 DAY_MS = 24 * 60 * 60 * 1000
 MINIMUM_SESSIONS = 5
 KEEP_CHARACTERS = 1000
@@ -109,9 +110,10 @@ class Coach:
         for turn in (turn for session in sessions for turn in session.turns):
             turn.text, turn.before = snippet(turn.text, KEEP_CHARACTERS), snippet(turn.before, KEEP_CHARACTERS)
         folders = dict.fromkeys(session.project for session in sessions if is_real_project(session.project))
+        projects = [{"folder": folder, "name": Path(folder).name.strip(), "covered": has_claude_md(folder)} for folder in folders]
         self.store.write_json("work/run.json", {
             "days": days, "until": until, "project": wanted or None, "coverage": asdict(coverage), "insights": insights,
-            "projects": [{"folder": folder, "name": Path(folder).name.strip(), "covered": has_claude_md(folder)} for folder in folders],
+            "projects": projects, "rules": read_rules(self.claude, projects),
             "sessions": [session.to_json() for session in sessions],
         })
         show({
@@ -166,7 +168,7 @@ class Coach:
         if pages(context.chats, context.reviews):
             raise CoachError('Some chats are not reviewed yet. Run "chats" first.')
         previous = {} if context.run["project"] else self._previous_month(local_date(context.run["until"])[:7])
-        return analyse(context.chats, context.reviews, context.run["projects"], previous)
+        return analyse(context.chats, context.reviews, context.run["projects"], previous, context.run.get("rules", []))
 
     def _previous_month(self, month: str) -> dict[str, Any]:
         """The newest earlier month, if it used the same definitions."""

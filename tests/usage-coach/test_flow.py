@@ -9,7 +9,7 @@ import sys
 import time
 import unittest
 
-from helpers import DAY, MINUTE, PLUGIN, REPO, SandboxCase, cli, fake_claude, human, reply, write_log
+from helpers import DAY, MINUTE, PLUGIN, REPO, SandboxCase, cli, fake_claude, human, reply, tool, write_log
 
 from usage_coach.goals import METRICS
 
@@ -92,6 +92,15 @@ class Flow(SandboxCase):
         [snapshot] = (data / "snapshots").iterdir()
         self.assertNotRegex(snapshot.read_text(encoding="utf-8"), "Fix|short|app", "snapshots hold numbers only")
         self.assertNotRegex((data / "reviews.json").read_text(encoding="utf-8"), f"{SECRET}|Fix bug|other one", "reviews hold no message text")
+
+    def test_safety_problems_reach_the_top_of_the_report(self):
+        (self.root / "claude" / "settings.json").write_text('{"permissions": {"allow": ["Bash(*)"]}}', encoding="utf-8")
+        at = int(time.time() * 1000) - DAY // 2
+        write_log(self.root / "claude" / "projects", "risky", [human(at, "Fix the login", permissionMode="bypassPermissions"), *tool(at + MINUTE, "Bash", command="cat .env"), human(at + 2 * MINUTE, "Thanks")])
+        self.step("accept")
+        _, _, report = self.run_all("--no-insights")
+        self.assertEqual(report["top"], ["Skip-permissions mode", "Risky allow rules", "Secret files touched"])
+        self.assertEqual({metric["name"]: metric["now"] for metric in report["metrics"]}["Risky allow rules"], "100%")
 
     def test_running_again_needs_no_new_review(self):
         self.step("accept")

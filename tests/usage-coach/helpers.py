@@ -46,6 +46,13 @@ def reply(at, text):
     return record("assistant", at, message={"role": "assistant", "content": [{"type": "text", "text": text}]})
 
 
+def tool(at, name, failed=False, **given):
+    """A tool call and its result."""
+    call = f"call-{next(_ids)}"
+    return [record("assistant", at, message={"role": "assistant", "content": [{"type": "tool_use", "id": call, "name": name, "input": given}]}),
+            record("user", at, message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": call, "is_error": failed, "content": "x"}]})]
+
+
 def compaction(at, trigger="auto"):
     return record("system", at, subtype="compact_boundary", compactMetadata={"trigger": trigger})
 

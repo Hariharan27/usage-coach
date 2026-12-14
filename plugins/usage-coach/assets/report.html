@@ -125,7 +125,7 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
         facts([["What happened", m.why], ["Your goal", goal(m)], ["In short", m.tip]]), ...coaching(m), ...feature(m), m.examples.length ? more : null);
     });
     return [el("h2", {}, data.top.length ? `Start here: your top ${data.top.length}` : "Nothing to fix this month"), ...(cards.length ? cards : [p("Every metric with enough data has met its target.", "card")]),
-      p("Ordered by how many of your chats each one touched, and how easy it is to fix.", "soft small")];
+      p("Safety comes first. The rest is ordered by how many of your chats each one touched, and how easy it is to fix.", "soft small")];
   }
 
   function drillDown(m) {

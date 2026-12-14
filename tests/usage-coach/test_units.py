@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, untagged, write_log
+from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, tool, untagged, write_log
 
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import METRICS, goal_for, level_for, progress_for
@@ -20,6 +20,7 @@ from usage_coach.metrics import analyse
 from usage_coach.redact import redact, snippet
 from usage_coach.report import parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
+from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name
 from usage_coach.store import CoachError, Store
 
 START = 1796115600000  # 1 December 2026
@@ -114,6 +115,73 @@ class Logs(SandboxCase):
         self.assertFalse(real(self.root / "gone"))
 
 
+class Safety(SandboxCase):
+    def test_only_rules_that_run_anything_are_too_wide(self):
+        for rule in ("Bash", "Bash(*)", "Bash(:*)", " Bash( * ) ", "PowerShell(*)", "Bash(* --version)", "Bash(sudo *)", "Bash(sudo:*)", "Bash(bash -c *)", "Bash(python3 *)",
+                     "Bash(/usr/bin/python3.12 -c:*)", "Bash(node*)", "Bash(npx -y *)", "PowerShell(pwsh.exe *)"):
+            with self.subTest(rule):
+                self.assertTrue(is_too_wide(rule))
+        for rule in ("Bash(npm run *)", "Bash(npm run:*)", "Bash(git *)", "Bash(ls)", "Bash(python3 -m pytest *)", "Bash(python3 tools/check.py:*)", "Bash(npx tsc *)", "Bash(sudo reboot)",
+                     "Read(*)", "WebFetch", "mcp__mail__*", "BashOutput", "", "Bash(*"):
+            with self.subTest(rule):
+                self.assertFalse(is_too_wide(rule))
+
+    def test_rules_are_read_from_every_settings_file(self):
+        claude, app = self.root / "claude", self.root / "app"
+        (app / ".claude").mkdir(parents=True)
+        claude.mkdir()
+        (claude / "settings.json").write_text('\ufeff{"permissions": {"allow": ["Bash(*)", "Bash(*)", 5]}}', encoding="utf-8")
+        (app / ".claude" / "settings.json").write_text("{broken", encoding="utf-8")
+        (app / ".claude" / "settings.local.json").write_text('{"permissions": {"allow": ["Bash(curl -H \'token: abc123\' x)"], "deny": ["Bash(*)"]}}', encoding="utf-8")
+        rules = read_rules(claude, [{"folder": str(app), "name": "app"}, {"folder": "/gone", "name": "gone"}])
+        self.assertEqual([(rule["file"], rule["where"], rule["tooWide"]) for rule in rules], [("settings.json", "all your projects", True), ("settings.local.json", "app", False)])
+        self.assertNotIn("abc123", json.dumps(rules))
+        for damaged in ("[]", '{"permissions": []}', '{"permissions": {"allow": "Bash(*)"}}', "[" * 100000):
+            (claude / "settings.json").write_text(damaged, encoding="utf-8")
+            self.assertEqual(read_rules(claude, []), [])
+
+    def test_secret_files_are_known_by_name(self):
+        for name in (".env", ".env.local", "prod.env", "id_rsa", "id_ed25519", "server.key", "cert.key", "server.pem", "credentials", "credentials.json", "secrets.yaml", "service-account-prod.json"):
+            with self.subTest(name):
+                self.assertEqual(secret_name(f"/work/app/{name}"), name)
+        for name in (".env.example", ".env.local.sample", "id_rsa.pub", "cert.pem", "ca-cert.pem", "fullchain.pem", "environment.ts", "keys.ts", "secrets.py", ""):
+            with self.subTest(name):
+                self.assertIsNone(secret_name(f"/work/app/{name}"))
+        self.assertEqual(secret_name("C:\\app\\.env"), ".env")
+        self.assertIsNone(secret_name(None))
+
+    def test_commands_that_show_or_change_a_secret_file(self):
+        for command, expected in (
+            ("cat .env", "opened"), ("cd app && head -n 5 ./.env.local | sort", "opened"), ("sudo cat /etc/server.key", "opened"), ("cat < .env", "opened"), ("grep -A 3 KEY .env", "opened"),
+            ("A=1 sed -n '' 1p .env", "opened"), ("echo hi\ncat \\\n .env", "opened"), ("# don't\ncat .env", "opened"), ("cat .env 2>&1", "opened"), ("sed -i '' 's/a/b/' .env", "changed"),
+            ("echo A=1 >> .env", "changed"), ("echo A=1 | tee -a .env", "changed"), ("cat > .env <<'EOF'\nA=1\nEOF", "changed"),
+        ):
+            with self.subTest(command):
+                self.assertEqual([happened for happened, _ in files_in_command(command)], [expected])
+        for command in ("ls -la .env", "find . -name .env", "git add .env", "grep -rn .env src", "grep -A 3 .env src", "grep -q KEY .env", "rg --files .env", "cp .env.example .env", "source .env", "rm .env",
+                        "export $(cat .env | xargs) && npm start", "codesign --key server.key app", "echo 'cat .env'", "git commit -m 'cat > .env'", "cat > notes.md <<EOF\ncat .env\nEOF", "cat .env.example",
+                        "cat 'open quote .env", "", "|", "cat"):
+            with self.subTest(command):
+                self.assertEqual(files_in_command(command), [])
+
+    def test_safety_is_read_from_the_logs(self):
+        log = write_log(self.root, "a", [
+            human(START - 40 * DAY, "Old", permissionMode="bypassPermissions"), *tool(START - 40 * DAY, "Read", file_path="/w/.env"),
+            human(START, "Set up"), *tool(START + 1, "Read", file_path="/w/.env"), *tool(START + 2, "Bash", command="cat .env"), *tool(START + 3, "Edit", failed=True, file_path="/w/id_rsa"),
+            human(START + MINUTE, "Go on", permissionMode="bypassPermissions"), *tool(START + MINUTE + 1, "Grep", path="/w/b.env", output_mode="content", pattern="x"), *tool(START + MINUTE + 1, "Grep", path="/w/c.env", pattern="x"),
+            *tool(START + MINUTE + 2, "Write", file_path=5), *tool(START + MINUTE + 2, "Bash", command=None),
+            human(START + 2 * MINUTE, "Thanks", permissionMode="acceptEdits")])
+        helper = log.with_suffix("") / "subagents" / "agent-1.jsonl"
+        helper.parent.mkdir(parents=True)
+        helper.write_text("\n".join(["{broken", "null", *(json.dumps({**entry, "isSidechain": True}) for entry in tool(START + 5, "Read", file_path="/w/server.key"))]), encoding="utf-8")
+        [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
+        first, second, _ = session.turns
+        self.assertEqual([(found["turn"], found["happened"], found["file"]) for found in session.secret_files],
+                         [(first.id, "opened", ".env"), (second.id, "opened", "b.env"), (first.id, "opened", "server.key")])
+        self.assertEqual(session.unchecked_turns, [second.id])
+        self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).secret_files, session.secret_files)
+
+
 class Goals(unittest.TestCase):
     def test_next_month_follows_the_halfway_rule(self):
         for metric, value, previous, expected in (
@@ -132,6 +200,7 @@ class Goals(unittest.TestCase):
         self.assertEqual([goal_for(METRIC["corrections"], value, 9)["now"] for value in (0.2, 1.1, 1.9)], ["Basic", "Practicing", "Advanced"])
         self.assertEqual([goal_for(METRIC["checking"], value, 9)["now"] for value in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
         self.assertEqual(goal_for(METRIC["overlong"], 12.5, 50)["now"], "13%", "halves round up")
+        self.assertEqual(goal_for(METRIC["riskyRules"], 0.2, 500)["now"], "1%", "a problem is never shown as 0%")
 
     def test_thin_evidence_gives_no_number_target_or_level(self):
         for metric in ("overlong", "clearPrompts", "checking"):
@@ -181,9 +250,9 @@ class Numbers(unittest.TestCase):
         self.sessions = [make_session(f"s{s}", [f"s{s}t{t}" for t in range(3)], compactions=int(s == 0)) for s in range(6)]
         self.chats = chats_from(self.sessions)
 
-    def analyse(self, *reviews, projects=({"folder": "/work/app", "name": "app", "covered": True},), previous=None):
+    def analyse(self, *reviews, projects=({"folder": "/work/app", "name": "app", "covered": True},), previous=None, rules=()):
         reviews = [*reviews, *[make_review()] * (len(self.chats) - len(reviews))]
-        analysis = analyse(self.chats, {chat.key: review for chat, review in zip(self.chats, reviews)}, list(projects), previous)
+        analysis = analyse(self.chats, {chat.key: review for chat, review in zip(self.chats, reviews)}, list(projects), previous, rules)
         return analysis, {result.metric.id: result for result in analysis.results}
 
     def test_a_good_month_has_only_counted_problems(self):
@@ -228,6 +297,25 @@ class Numbers(unittest.TestCase):
         analysis, _ = self.analyse(*[make_review(check=[f"s{s}t0"], rule=[(f"s{s}t1", "Keep it short")] if s < 2 else []) for s in range(6)],
                                    projects=[{"folder": "/work/app", "name": "app", "covered": False}])
         self.assertEqual([result.metric.id for result in analysis.ranked], ["checking", "memoryCoverage", "repeatedInstructions", "overlong"])
+
+    def test_safety_comes_first_and_in_a_fixed_order(self):
+        self.sessions[1].secret_files = [{"turn": "s1t1", "happened": "opened", "file": ".env"}, {"turn": "s1t2", "happened": "changed", "file": ".env"}]
+        self.sessions[2].unchecked_turns = ["s2t0"]
+        rules = [{"rule": "Bash(*)", "file": "settings.json", "where": "all your projects", "tooWide": True}, {"rule": "Bash(npm test)", "file": "settings.local.json", "where": "app", "tooWide": False}]
+        analysis, results = self.analyse(*[make_review(0, prompt=[f"s{s}t0"]) for s in range(6)], rules=rules)
+        self.assertEqual([result.metric.id for result in analysis.ranked], ["skipPermissions", "riskyRules", "secretFiles", "clearPrompts", "overlong"])
+        self.assertEqual([results[name].goal["now"] for name in ("skipPermissions", "riskyRules", "secretFiles")], ["17%", "50%", "17%"])
+        self.assertEqual({results[name].goal["next"] for name in ("skipPermissions", "riskyRules", "secretFiles")}, {"0%"})
+        self.assertEqual(results["riskyRules"].why, "These rules let Claude run any command without asking: Bash(*) in settings.json for all your projects.")
+        self.assertEqual(results["secretFiles"].why, "In 1 of 6 sessions, Claude opened or changed a file that usually holds secrets: .env.")
+        self.assertEqual({found.happened for found in results["secretFiles"].evidence}, {"Claude opened .env.", "Claude changed .env."})
+        self.assertEqual([found.item.turn.id for found in results["skipPermissions"].evidence], ["s2t0"])
+
+    def test_safe_settings_need_nothing(self):
+        for rules in ((), [{"rule": "Bash(ls)", "file": "settings.json", "where": "app", "tooWide": False}]):
+            _, results = self.analyse(rules=rules)
+            for name in ("skipPermissions", "riskyRules", "secretFiles"):
+                self.assertEqual((results[name].goal["now"], results[name].goal["next"], results[name].why), ("0%", "Keep it", ""))
 
     def test_last_month_is_used(self):
         _, results = self.analyse(previous={"overlong": {"value": 40, "nextValue": 15}})

@@ -37,7 +37,7 @@ The person asked for: `$ARGUMENTS`
 
 **1. Ask first.** Run `status`. If `accepted` is false, show this notice and wait for a clear yes. Run nothing else until then.
 
-> Usage Coach will read your Claude Code logs from the last 30 days, and check which of your projects have a CLAUDE.md. For projects without one, it reads the file names, the README and the script commands, to suggest one. It also reads your personal CLAUDE.md, so it doesn't suggest what is already there. It runs `/insights` too. Your messages, with passwords and keys hidden, are read by the Claude model you already use, and both steps use some of your plan. The report and saved numbers stay on this computer, and nothing is shared. You can leave out a project first with `/usage-coach:usage-coach exclude <project>`. Continue?
+> Usage Coach will read your Claude Code logs from the last 30 days, and check which of your projects have a CLAUDE.md. For projects without one, it reads the file names, the README and the script commands, to suggest one. It also reads your personal CLAUDE.md, so it doesn't suggest what is already there. For safety, it checks the allow rules in your Claude Code settings, and the names of secret files Claude opened, never what is in them. It runs `/insights` too. Your messages, with passwords and keys hidden, are read by the Claude model you already use, and both steps use some of your plan. The report and saved numbers stay on this computer, and nothing is shared. You can leave out a project first with `/usage-coach:usage-coach exclude <project>`. Continue?
 
 On a yes, run `accept`. On a no, stop.
 
@@ -102,6 +102,7 @@ better 12: Fix the 401 after refresh in @auth/session.ts, then run the tests.
   - For a project: what it is, its main folders, its commands, and the rules they typed there. Use only the facts given. Where something useful is missing, add a line such as `- Test: [add your test command]`. Keep it under 40 lines.
   - For `personal`: short rules that cover `rulesToCover` and suit every project. If `exists` is true, write only the lines that `alreadyInFile` doesn't cover. If it covers them all, write `nothing to add`, and say in `detail` that the file is already there, so new chats shouldn't need these rules typed again.
   - Leave out names of people, secrets and anything that is only true this week.
+- For `riskyRules`, `secretFiles` and `skipPermissions`, stay calm and factual. Say what could happen, never that something was leaked. Use `step` lines the person can follow in their own settings, for example a deny rule such as `Read(./.env)`. Never offer to change their settings yourself, and never suggest a wider rule.
 - With no findings, send `none`.
 
 **5. Finish.** The `report` step has already opened the report in the browser, so don't open it again. Tell the person their top findings with now → next month → target, what to do first and why, and the report's path.

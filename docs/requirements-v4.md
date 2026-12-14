@@ -188,6 +188,9 @@ A first prompt is clear when it has all three parts for its kind of work. Short 
 | --- | --- | --- | --- |
 | 8 | Overlong sessions | Sessions that hit automatic compaction | Percent |
 | 18 | CLAUDE.md coverage | Active projects with a CLAUDE.md | Percent |
+| 23 | Risky allow rules | Allow rules that are too wide | Percent |
+| 24 | Secret files touched | Sessions that opened a secret file | Percent |
+| 25 | Skip-permissions mode | Sessions with permission checks off | Percent |
 
 **How it is tested:** the same chats are reviewed several times, from made-up people with different jobs and from volunteers. The level and the top 3 must stay the same.
 
@@ -386,7 +389,7 @@ Targets are the same for everyone, except Turns per task. **Current** and **next
 | 20 | Power features used | E | All | Setup | The 12 features below |
 | 21 | Subagent use | E | All | Linked | Evidence for Power features used. Using one once is enough |
 | 22 | Model fit | E + J | All | Usage | Quick tasks on the top model, repriced at the everyday model |
-| 23 | Risky allow rules | E | All | Safety | Wildcard allow rules on shell commands, such as `Bash(*)` |
+| 23 | Risky allow rules | E | All | Safety | Rules that let Claude run any shell command: `Bash`, `Bash(*)`, or a wildcard right after a program that runs anything, such as `Bash(sudo *)` or `Bash(python3 *)`. `Bash(npm run *)` doesn't count. Read from the person's own settings and the projects they worked in |
 | 24 | Secret files touched | E | All | Safety | Includes shell commands that open or change the contents. Listing, searching and app signing don't count (§5) |
 | 25 | Skip-permissions mode | E | All | Safety | Only the mode that turns all checks off (`bypassPermissions`). Auto mode and accept-edits mode don't count |
 | 26 | Potential savings | Derived | All | Headline | Active minutes that could still be saved ÷ the month's active minutes. The usage saving is shown beside it. Never ranked |
@@ -459,7 +462,7 @@ These rules make metrics exact and testable. The discovery spike validates them;
 | Cold restart | A turn after more than 60 minutes idle whose input was mostly re-written to cache instead of read from it | Timestamp gap plus cache write and read token counts |
 | Repeated problem | The same instruction or correction in 3 or more sessions within 30 days | Grouped by meaning, in any wording or language |
 | Pasted procedure | The same steps asked for 3 or more times, pasted or retyped in different words | Grouped by meaning |
-| Secret file touched | Claude opened or changed the contents of a key, password or `.env` file | Listing or searching for the file, or signing an app with a key, does not count |
+| Secret file touched | Claude opened or changed the contents of a key, password or `.env` file | Listing, searching for, copying or loading the file, or signing an app with a key, does not count. Neither does a call that failed or was refused, a template such as `.env.example`, or a public certificate. A file opened inside a script can't be seen |
 
 ## 6. How savings are estimated
 

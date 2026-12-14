@@ -54,6 +54,24 @@
       "how": "Save the steps once and run them with one command",
       "related": "Hooks, scheduled tasks",
       "docs": "https://code.claude.com/docs/en/skills#create-your-first-skill"
+    },
+    "riskyRules": {
+      "feature": "Permission rules",
+      "how": "Replace wildcards with the exact commands used",
+      "related": "Auto mode, sandboxing",
+      "docs": "https://code.claude.com/docs/en/permissions"
+    },
+    "secretFiles": {
+      "feature": "A deny rule",
+      "how": "Add a Read deny rule for the file",
+      "related": "Sandboxing",
+      "docs": "https://code.claude.com/docs/en/permissions"
+    },
+    "skipPermissions": {
+      "feature": "Auto mode or allow rules",
+      "how": "Keep checks on and pre-approve safe commands",
+      "related": "Sandboxing",
+      "docs": "https://code.claude.com/docs/en/permission-modes"
     }
   }
 }

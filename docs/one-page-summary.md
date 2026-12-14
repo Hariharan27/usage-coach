@@ -43,7 +43,7 @@ The final target is in brackets.
 | **Safety** | Is anything risky? These go to the top | Risky allow rules (0%), Secret files touched (0%), Skip-permissions mode (0%) |
 | **Result** | How much could be saved? | Potential savings (under 5%) |
 
-**First version (Dec 14, 2026):** 9 of these work. Two are counted and show a percentage. The other seven come from Claude's review, so they show a level or a number of chats, not an exact score ([why](requirements-v4.md#26-how-judged-metrics-work-decided-dec-14-2026)).
+**First version (Dec 14, 2026):** 12 of these work. Five are counted and show a percentage, including the three safety metrics. The other seven come from Claude's review, so they show a level or a number of chats, not an exact score ([why](requirements-v4.md#26-how-judged-metrics-work-decided-dec-14-2026)).
 
 **For counted metrics, next month's target goes halfway to the final target.** Example: clear first prompts are at 52% now and the target is 70% or more, so next month's target is **61% or more**. Small gaps and one-time fixes go straight to the final target. A missed target stays the same for another month.
 
@@ -69,8 +69,8 @@ The final target is in brackets.
 
 | Done | Not done |
 | --- | --- |
-| Full requirements, with a target for each of the 26 metrics | The other 17 metrics |
-| First version of the tool, with 9 metrics and detailed coaching | Proof with real people other than the first tester |
+| Full requirements, with a target for each of the 26 metrics | The other 14 metrics |
+| First version of the tool, with 12 metrics and detailed coaching | Proof with real people other than the first tester |
 | Sample [user journey page](user-journey.html) (its example numbers are older than the first version) | Two metrics not proven yet: Repeated mistakes, Risky allow rules |
 | `/insights` runs from a script on one Mac | Test with many sessions, and with desktop-app-only users |
 | | Check that the targets and the halfway steps are realistic |

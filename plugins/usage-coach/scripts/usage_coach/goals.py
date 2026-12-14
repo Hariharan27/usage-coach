@@ -33,6 +33,7 @@ class Metric:
     minimum: int = 5  # instances needed before there is a number
     area: str | None = None
     practicing: float = 0
+    urgent: int = 0  # safety comes before every saving, the highest first
 
     @property
     def source(self) -> str:
@@ -64,6 +65,15 @@ METRICS = (
     Metric("memoryCoverage", "CLAUDE.md coverage", "Repeated work", "Active projects with a CLAUDE.md",
            "Projects you worked in this period that have a CLAUDE.md, divided by all projects you worked in.", PERCENT, "Setup",
            target=100, higher=True, direct=True, minimum=1, area="Project memory", practicing=50),
+    Metric("riskyRules", "Risky allow rules", "Safety", "Allow rules that are too wide",
+           "Allow rules that let Claude run any shell command without asking, such as Bash(*), divided by all allow rules in your own settings and the projects you worked in.",
+           PERCENT, "Safety", target=0, direct=True, minimum=0, urgent=2),
+    Metric("secretFiles", "Secret files touched", "Safety", "Sessions that opened a secret file",
+           "Sessions where Claude showed or changed a key, password or .env file, divided by all sessions. Listing or copying one doesn't count, and a file opened inside a script can be missed.",
+           PERCENT, "Safety", target=0, direct=True, minimum=1, urgent=1),
+    Metric("skipPermissions", "Skip-permissions mode", "Safety", "Sessions with permission checks off",
+           "Sessions with a message sent in the mode that turns all permission checks off, divided by all sessions. Auto mode and accept-edits mode don't count.",
+           PERCENT, "Safety", target=0, direct=True, minimum=1, urgent=3),
 )
 TOPICS = tuple(metric.topic for metric in METRICS if metric.topic and metric.topic not in ("rule", "routine"))
 
@@ -75,7 +85,10 @@ def round_half_up(value: float) -> int:
 
 def _whole(metric: Metric, value: float) -> int:
     """An average exactly between two levels counts as the lower one: Advanced means more than half of the way there."""
-    return math.ceil(value - 0.5 - EPSILON) if metric.kind == LEVEL else round_half_up(value)
+    if metric.kind == LEVEL:
+        return math.ceil(value - 0.5 - EPSILON)
+    # Something that was seen never rounds down to "0%".
+    return 1 if 0 < value < 1 else round_half_up(value)
 
 
 def _show(metric: Metric, value: float) -> str:
