@@ -1,13 +1,13 @@
 """Finds risky allow rules and secret files. Only rules and file names are kept, never what a file holds."""
 from __future__ import annotations
 
-import json
 import re
 import shlex
 from pathlib import Path
 from typing import Any, Iterable
 
 from .redact import snippet
+from .store import read_settings
 
 NAME_LIMIT = 80
 RULE_LIMIT = 120
@@ -52,11 +52,8 @@ def is_too_wide(rule: str) -> bool:
 
 
 def _allow_rules(path: Path) -> list[str]:
-    """The allow rules in one settings file. A missing or damaged file has none."""
-    try:
-        rules = json.loads(path.read_text(encoding="utf-8-sig"))["permissions"]["allow"]
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        return []
+    permissions = read_settings(path).get("permissions")
+    rules = permissions.get("allow") if isinstance(permissions, dict) else None
     return list(dict.fromkeys(rule for rule in rules if isinstance(rule, str))) if isinstance(rules, list) else []
 
 

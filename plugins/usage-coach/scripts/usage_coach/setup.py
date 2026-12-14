@@ -1,0 +1,130 @@
+"""Reads how Claude Code is set up: allow rules, MCP servers, CLAUDE.md files and features. Changes nothing."""
+from __future__ import annotations
+
+import os
+import re
+from collections import Counter
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .activity import COMPACT, HEADLESS, PLAN, SKILLS, SUBAGENTS, WORKTREES
+from .logs import MEMORY_FILES, git_root
+from .redact import snippet
+from .safety import EVERYWHERE, NAME_LIMIT, read_rules
+from .store import read_settings
+
+MEMORY, HOOKS, MCP, ALLOW = "CLAUDE.md", "hooks", "MCP servers", "allow rules"
+# /rewind and resume are power features too, but the logs don't show them reliably, so they are not counted.
+FEATURES = (PLAN, MEMORY, SKILLS, HOOKS, SUBAGENTS, WORKTREES, MCP, ALLOW, COMPACT, HEADLESS)
+MAX_LINES = 200
+SHORT_LINE = 15
+# Servers from the person's Claude account or a plugin. Others, such as the desktop app's own, come with Claude Code.
+_CONNECTOR = re.compile(r"claude_ai_.+|plugin_.+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+@dataclass
+class Setup:
+    rules: list[dict[str, Any]] = field(default_factory=list)
+    servers: list[dict[str, Any]] = field(default_factory=list)
+    memory_files: list[dict[str, Any]] = field(default_factory=list)
+    features: list[str] = field(default_factory=list)  # the ones that are set up, not used in a chat
+    applies: list[str] = field(default_factory=lambda: list(FEATURES))
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _names(value: Any) -> set[str]:
+    return {name for name in value if isinstance(name, str)} if isinstance(value, list) else set()
+
+
+def server_key(name: str) -> str:
+    """How a server is called inside a tool name."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", name).split("__")[0]
+
+
+def is_connector(key: str) -> bool:
+    return bool(_CONNECTOR.fullmatch(key))
+
+
+def _settings(claude: Path, projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [read_settings(claude / "settings.json"), *(read_settings(Path(project["folder"], ".claude", name)) for project in projects for name in ("settings.json", "settings.local.json"))]
+
+
+def read_servers(claude: Path, projects: list[dict[str, Any]], everything: bool) -> list[dict[str, Any]]:
+    """The MCP servers the person set up and left on. Only their names are read, because the rest can hold keys.
+
+    `everything` is false when some projects are not part of this run. A server for all projects may be used there.
+    """
+    config = read_settings((claude if os.environ.get("CLAUDE_CONFIG_DIR") else Path.home()) / ".claude.json")
+    entries = {project["folder"]: _dict(_dict(config.get("projects")).get(project["folder"])) for project in projects}
+    own_settings = read_settings(claude / "settings.json")
+    found = []
+    if everything:
+        off = [_names(entry.get("disabledMcpServers")) for entry in entries.values()]
+        found += [(name, EVERYWHERE, None) for name in _dict(config.get("mcpServers")) if not off or not all(name in names for names in off)]
+    for project in projects:
+        folder, entry = project["folder"], entries[project["folder"]]
+        off = _names(entry.get("disabledMcpServers"))
+        found += [(name, project["name"], folder) for name in _dict(entry.get("mcpServers")) if name not in off]
+        # A server that came with the project is only connected after the person approved it.
+        places = [own_settings, entry, *(read_settings(Path(folder, ".claude", name)) for name in ("settings.json", "settings.local.json"))]
+        approved = set().union(*(_names(place.get("enabledMcpjsonServers")) for place in places))
+        rejected = set().union(off, *(_names(place.get("disabledMcpjsonServers")) for place in places))
+        all_approved = any(place.get("enableAllProjectMcpServers") is True for place in places)
+        found += [(name, project["name"], folder) for name in _dict(read_settings(Path(folder, ".mcp.json")).get("mcpServers"))
+                  if (all_approved or name in approved) and name not in rejected]
+    return [{"name": snippet(name, NAME_LIMIT), "key": server_key(name), "where": where, "folder": folder} for name, where, folder in dict.fromkeys(found)]
+
+
+def repeated_lines(text: str) -> list[str]:
+    """Rules that are there twice. Headings, tables, code and very short lines may repeat."""
+    lines: Counter[str] = Counter()
+    first: dict[str, str] = {}
+    in_code = False
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith(("```", "~~~")):
+            in_code = not in_code
+            continue
+        rule = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", line)
+        if in_code or line.startswith(("#", "|")) or len(rule) < SHORT_LINE or not any(letter.isalpha() for letter in rule):
+            continue
+        key = rule.rstrip(".").casefold()
+        lines[key] += 1
+        first.setdefault(key, rule)
+    return [first[key] for key, count in lines.items() if count > 1]
+
+
+def read_memory_files(claude: Path, projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The length of each CLAUDE.md, and the lines it repeats."""
+    places = [(claude / "CLAUDE.md", EVERYWHERE), *((Path(project["folder"], name), project["name"]) for project in projects for name in MEMORY_FILES)]
+    files: dict[Path, dict[str, Any]] = {}
+    for path, where in places:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            files.setdefault(path.resolve(), {"file": path.name, "where": where, "lines": len(text.splitlines()), "repeated": [snippet(line, 120) for line in repeated_lines(text)]})
+        except OSError:
+            continue
+    return list(files.values())
+
+
+def _is_worktree(folder: str) -> bool:
+    """In a worktree, .git is a file that points to the main copy."""
+    try:
+        return "/worktrees/" in Path(folder, ".git").read_text(encoding="utf-8", errors="replace").replace("\\", "/")
+    except OSError:
+        return False
+
+
+def read_setup(claude: Path, projects: list[dict[str, Any]], everything: bool) -> Setup:
+    rules, files = read_rules(claude, projects), read_memory_files(claude, projects)
+    has = {MEMORY: bool(files), HOOKS: any(any(_dict(settings.get("hooks")).values()) for settings in _settings(claude, projects)), ALLOW: bool(rules),
+           WORKTREES: any(_is_worktree(project["folder"]) for project in projects)}
+    in_git = any(git_root(project["folder"]) for project in projects)
+    return Setup(rules, read_servers(claude, projects, everything), files, [name for name in FEATURES if has.get(name)], [name for name in FEATURES if in_git or name != WORKTREES])

@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, tool, untagged, write_log
+from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, request, tool, untagged, write_log
 
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import METRICS, goal_for, level_for, progress_for
@@ -21,6 +21,7 @@ from usage_coach.redact import redact, snippet
 from usage_coach.report import parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
 from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name
+from usage_coach.setup import FEATURES, Setup, read_setup, repeated_lines, server_key
 from usage_coach.store import CoachError, Store
 
 START = 1796115600000  # 1 December 2026
@@ -182,6 +183,105 @@ class Safety(SandboxCase):
         self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).secret_files, session.secret_files)
 
 
+class Cache(SandboxCase):
+    def read(self, *records, name="a"):
+        write_log(self.root, name, records)
+        return read_sessions(self.root, START - DAY, START + DAY)[0]
+
+    def test_a_long_break_is_a_cold_restart_only_when_the_chat_was_sent_again(self):
+        for minutes, read, written, expected in ((61, 10, 90, 1), (59, 10, 90, 0), (61, 90, 10, 0), (61, 0, 0, 0)):
+            with self.subTest(minutes=minutes, read=read):
+                later = START + minutes * MINUTE
+                [session] = self.read(human(START, "Start"), request(START, written=90), human(later, "Go on"), request(later, read, written))
+                self.assertEqual(session.cold_restarts, [session.turns[1].id] if expected else [])
+
+    def test_waiting_for_a_slow_tool_or_shortening_the_chat_is_not_a_break(self):
+        later = START + 90 * MINUTE
+        [session] = self.read(human(START, "Start"), request(START, written=90), request(later, 0, 90), compaction(later, "manual"), human(later + 90 * MINUTE, "Go on"), request(later + 90 * MINUTE, 0, 50, model="other"))
+        self.assertEqual((session.cold_restarts, session.cache_breaks, session.features), ([], [], ["/compact"]))
+
+    def test_a_model_change_is_a_break_unless_claude_code_did_it(self):
+        later = START + 90 * MINUTE
+        for asked, expected in (({}, 1), ({"requestedModel": "small"}, 1), ({"requestedModel": "big"}, 0)):
+            with self.subTest(asked):
+                first = {"requestedModel": "big"} if asked else {}
+                [session] = self.read(human(START, "Start"), request(START, written=90, model="big", **first), human(later, "Go on"), request(later, 0, 90, model="small", **asked))
+                self.assertEqual([(found["before"], found["after"]) for found in session.cache_breaks], [("big", "small")] * expected)
+                self.assertEqual(session.cold_restarts, [], "one cause for each problem")
+
+    def test_each_request_counts_once(self):
+        old = [human(START - 2 * DAY, "Old"), request(START - 2 * DAY, 500, 500)]
+        shared = [human(START, "Start"), request(START, 80, 10, 10, name="r1"), request(START + 1, 80, 10, 10, name="r1"), request(START + 2, 900, isSidechain=True),
+                  record("assistant", START, requestId="r2", message={"model": "m", "usage": None}), record("assistant", START, requestId="r3", message={"model": "m", "usage": {"input_tokens": "5"}})]
+        self.read(*old, *shared)
+        time.sleep(0.02)
+        first, copy = self.read(human(START + MINUTE, "Copy"), request(START, 80, 10, 10, name="r1"), request(START + MINUTE, 5, 5), name="b")
+        self.assertEqual((first.requests, first.tokens_sent, first.tokens_cached), (2, 100, 80))
+        self.assertEqual((copy.requests, copy.tokens_sent, copy.tokens_cached), (1, 10, 5))
+
+
+class SetUp(SandboxCase):
+    def setUp(self):
+        super().setUp()
+        self.claude, self.app = self.root / "claude", self.root / "app"
+        (self.app / ".claude").mkdir(parents=True)
+        self.claude.mkdir()
+        self.projects = [{"folder": str(self.app), "name": "app"}]
+        environment = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.claude)})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def write(self, name, value):
+        (self.root / name).write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
+
+    def test_servers_are_read_by_name_only_and_only_when_on(self):
+        key = {"command": "x", "env": {"KEY": "hunter2"}}
+        self.write("claude/.claude.json", {"mcpServers": {"mail": key, "off": key}, "projects": {str(self.app): {"mcpServers": {"my files": key}, "disabledMcpServers": ["off"], "enabledMcpjsonServers": ["team", "no"]}}})
+        self.write("app/.mcp.json", {"mcpServers": {"team": key, "not-approved": key, "no": key}})
+        self.write("app/.claude/settings.local.json", {"disabledMcpjsonServers": ["no"]})
+        servers = read_setup(self.claude, self.projects, True).servers
+        self.assertEqual([(server["name"], server["key"], server["where"]) for server in servers], [("mail", "mail", "all your projects"), ("my files", "my_files", "app"), ("team", "team", "app")])
+        self.assertNotIn("hunter2", json.dumps(servers))
+        self.assertEqual([server["name"] for server in read_setup(self.claude, self.projects, False).servers], ["my files", "team"], "a left out project may use the others")
+        self.write("app/.claude/settings.json", {"enableAllProjectMcpServers": True})
+        self.assertIn("not-approved", [server["name"] for server in read_setup(self.claude, self.projects, False).servers])
+        for damaged in ("{", "[]", {"mcpServers": [], "projects": {str(self.app): None}}, {"projects": 5}):
+            self.write("claude/.claude.json", damaged)
+            self.assertNotIn("mail", [server["name"] for server in read_setup(self.claude, self.projects, True).servers])
+        self.assertEqual(server_key("a.b__c"), "a_b")
+
+    def test_memory_files_and_features_that_are_set_up(self):
+        empty = read_setup(self.claude, self.projects, True)
+        self.assertEqual((empty.features, empty.memory_files, "worktrees" in empty.applies), ([], [], False))
+        self.write("claude/CLAUDE.md", "- Keep replies short\n* keep replies short.\n")
+        self.write("app/CLAUDE.md", "x\n" * 201)
+        self.write("app/.claude/settings.json", {"hooks": {"Stop": [{"hooks": []}]}, "permissions": {"allow": ["Bash(ls)"]}})
+        self.write("app/.git", "gitdir: /work/main/.git/worktrees/app")
+        (self.app / "CLAUDE.local.md").symlink_to(self.app / "CLAUDE.md")
+        found = read_setup(self.claude, self.projects, True)
+        self.assertEqual([(file["where"], file["lines"], file["repeated"]) for file in found.memory_files], [("all your projects", 2, ["Keep replies short"]), ("app", 201, [])], "a link is the same file")
+        self.assertEqual((found.features, found.applies), (["CLAUDE.md", "hooks", "worktrees", "allow rules"], list(FEATURES)))
+        self.assertEqual(Setup(**json.loads(json.dumps(found.to_json()))), found)
+
+    def test_only_real_rules_count_as_repeated(self):
+        text = "# Test the checkout page\n# Test the checkout page\n| a long table row |\n| a long table row |\n- Short\n- Short\n```\nnpm run test:unit\nnpm run test:unit\n```\n-----------------\n-----------------\n"
+        self.assertEqual(repeated_lines(text), [])
+        self.assertEqual(repeated_lines(text + "1. Always run the tests.\n- always run the tests\n"), ["Always run the tests."])
+
+    def test_features_are_seen_in_the_logs(self):
+        log = write_log(self.root / "logs", "a", [
+            human(START, "Start", permissionMode="plan", entrypoint="sdk-cli"), *tool(START, "Agent", prompt="x", isolation="worktree"), *tool(START, "mcp__mail__send_it"),
+            *tool(START, "Skill", skill="usage-coach:usage-coach"), human(START, "<command-name>/usage-coach</command-name><skill-format>true</skill-format>"), human(START - 40 * DAY, "Old"), compaction(START - 40 * DAY, "manual")])
+        helper = log.with_suffix("") / "subagents" / "agent-1.jsonl"
+        helper.parent.mkdir(parents=True)
+        helper.write_text("\n".join(json.dumps(entry) for entry in tool(START, "mcp__files__read")), encoding="utf-8")
+        [session] = read_sessions(self.root / "logs", START - DAY, START + DAY)[0]
+        self.assertEqual((session.features, session.servers), (["headless runs", "plan mode", "subagents", "worktrees"], ["files", "mail"]), "running the coach is not using a skill")
+        for used in (tool(START, "Skill", skill="pdf"), [human(START, "<command-name>/pdf</command-name><skill-format>true</skill-format>")]):
+            write_log(self.root / "logs2", "a", [human(START, "Start"), *used])
+            self.assertEqual(read_sessions(self.root / "logs2", START - DAY, START + DAY)[0][0].features, ["skills"])
+
+
 class Goals(unittest.TestCase):
     def test_next_month_follows_the_halfway_rule(self):
         for metric, value, previous, expected in (
@@ -196,10 +296,16 @@ class Goals(unittest.TestCase):
             with self.subTest(metric=metric, value=value, previous=previous):
                 self.assertEqual(goal_for(METRIC[metric], value, 50, previous)["next"], expected)
 
+    def test_power_features_move_one_whole_feature_at_a_time(self):
+        for used, total, expected in ((6, 12, "58% or more"), (7, 12, "67% or more"), (8, 12, "Keep it"), (6, 9, "Keep it"), (2, 10, "50% or more"), (0, 10, "40% or more")):
+            with self.subTest(used=used, total=total):
+                self.assertEqual(goal_for(METRIC["powerFeatures"], used * 100 / total, total)["next"], expected)
+
     def test_what_is_judged_never_shows_an_exact_score(self):
         self.assertEqual([goal_for(METRIC["corrections"], value, 9)["now"] for value in (0.2, 1.1, 1.9)], ["Basic", "Practicing", "Advanced"])
         self.assertEqual([goal_for(METRIC["checking"], value, 9)["now"] for value in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
         self.assertEqual(goal_for(METRIC["overlong"], 12.5, 50)["now"], "13%", "halves round up")
+        self.assertEqual(goal_for(METRIC["cacheEfficiency"], 89.9, 50)["now"], "89%", "just below a target never looks like the target")
         self.assertEqual(goal_for(METRIC["riskyRules"], 0.2, 500)["now"], "1%", "a problem is never shown as 0%")
 
     def test_thin_evidence_gives_no_number_target_or_level(self):
@@ -250,9 +356,10 @@ class Numbers(unittest.TestCase):
         self.sessions = [make_session(f"s{s}", [f"s{s}t{t}" for t in range(3)], compactions=int(s == 0)) for s in range(6)]
         self.chats = chats_from(self.sessions)
 
-    def analyse(self, *reviews, projects=({"folder": "/work/app", "name": "app", "covered": True},), previous=None, rules=()):
+    def analyse(self, *reviews, projects=({"folder": "/work/app", "name": "app", "covered": True},), previous=None, **setup):
+        setup = Setup(**{"features": list(FEATURES), **setup})
         reviews = [*reviews, *[make_review()] * (len(self.chats) - len(reviews))]
-        analysis = analyse(self.chats, {chat.key: review for chat, review in zip(self.chats, reviews)}, list(projects), previous, rules)
+        analysis = analyse(self.chats, {chat.key: review for chat, review in zip(self.chats, reviews)}, list(projects), previous, setup)
         return analysis, {result.metric.id: result for result in analysis.results}
 
     def test_a_good_month_has_only_counted_problems(self):
@@ -312,10 +419,47 @@ class Numbers(unittest.TestCase):
         self.assertEqual([found.item.turn.id for found in results["skipPermissions"].evidence], ["s2t0"])
 
     def test_safe_settings_need_nothing(self):
-        for rules in ((), [{"rule": "Bash(ls)", "file": "settings.json", "where": "app", "tooWide": False}]):
+        for rules in ([], [{"rule": "Bash(ls)", "file": "settings.json", "where": "app", "tooWide": False}]):
             _, results = self.analyse(rules=rules)
             for name in ("skipPermissions", "riskyRules", "secretFiles"):
                 self.assertEqual((results[name].goal["now"], results[name].goal["next"], results[name].why), ("0%", "Keep it", ""))
+
+    def test_cache_problems_show_their_own_examples(self):
+        self.sessions[1].cold_restarts = ["s1t1"]
+        self.sessions[2].cache_breaks = [{"turn": "s2t2", "before": "big", "after": "small"}]
+        for session in self.sessions:
+            session.requests, session.tokens_sent, session.tokens_cached = 3, 1000, 899
+        analysis, results = self.analyse()
+        self.assertEqual([(results[name].goal["now"], results[name].goal["next"]) for name in ("coldRestarts", "cacheBreaks", "cacheEfficiency")], [("17%", "8% or less"), ("17%", "8% or less"), ("89%", "90% or more")])
+        self.assertEqual(results["cacheBreaks"].evidence[0].happened, "The model changed from big to small, so Claude had to read the whole chat again.")
+        self.assertEqual(results["coldRestarts"].evidence[0].item.turn.id, "s1t1")
+        self.assertTrue(results["cacheEfficiency"].needs_work)
+        self.assertNotIn("cacheEfficiency", [result.metric.id for result in analysis.ranked], "it only supports the other two")
+
+    def test_only_servers_that_no_chat_used_are_unused(self):
+        self.sessions[0].servers = ["mail", "files"]
+        server = lambda name, folder=None: {"name": name, "key": name, "where": "app" if folder else "all your projects", "folder": folder}
+        _, results = self.analyse(servers=[server("mail"), server("files", "/work/app"), server("files", "/work/other"), server("old")])
+        self.assertEqual((results["unusedServers"].goal["now"], results["unusedServers"].why), ("50%", "No chat in this period used: files (app), old (all your projects)."))
+        self.assertEqual(self.analyse()[1]["unusedServers"].goal["next"], "Keep it", "no servers, so none is unused")
+
+    def test_memory_files_are_checked_for_length_and_repeats(self):
+        file = lambda name, lines, *repeated: {"file": "CLAUDE.md", "where": name, "lines": lines, "repeated": list(repeated)}
+        _, results = self.analyse(memory_files=[file("a", 200), file("b", 201, "Keep replies short"), file("c", 9, "Run the tests")])
+        self.assertEqual((results["memoryHealth"].goal["now"], results["memoryHealth"].why),
+                         ("67%", 'CLAUDE.md for b has 201 lines and repeats "Keep replies short"; CLAUDE.md for c repeats "Run the tests".'))
+        self.assertFalse(self.analyse()[1]["memoryHealth"].goal["enough"], "there is no file to check")
+
+    def test_features_come_from_the_chats_and_the_setup(self):
+        self.sessions[0].features, self.sessions[0].servers = ["plan mode", "subagents"], ["app_tool"]
+        _, results = self.analyse(features=["hooks"])
+        self.assertEqual((results["powerFeatures"].goal["now"], results["powerFeatures"].level["name"]), ("30%", "Basic"))
+        self.assertIn("You used 3 of 10: plan mode, hooks, subagents. Not used yet: CLAUDE.md, skills,", results["powerFeatures"].why)
+        self.assertEqual((results["subagentUse"].goal["now"], results["subagentUse"].goal["next"]), ("17%", "Keep it"))
+        self.sessions[0].servers = ["claude_ai_Mail"]
+        self.assertEqual(self.analyse(features=["hooks"])[1]["powerFeatures"].goal["now"], "40%")
+        self.sessions[0].features = []
+        self.assertEqual((self.analyse()[1]["subagentUse"].goal["now"], self.analyse()[1]["subagentUse"].goal["next"]), ("0%", "Over 0%"))
 
     def test_last_month_is_used(self):
         _, results = self.analyse(previous={"overlong": {"value": 40, "nextValue": 15}})

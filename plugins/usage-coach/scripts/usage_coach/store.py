@@ -17,6 +17,15 @@ def claude_dir() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
+def read_settings(path: Path) -> dict[str, Any]:
+    """A settings file that belongs to Claude Code or a project. A missing or damaged one counts as empty."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _private_folder(path: Path) -> None:
     missing = []
     while not path.exists():

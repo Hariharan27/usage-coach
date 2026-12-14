@@ -53,6 +53,12 @@ def tool(at, name, failed=False, **given):
             record("user", at, message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": call, "is_error": failed, "content": "x"}]})]
 
 
+def request(at, read=0, written=0, fresh=0, model="big-model", name=None, **fields):
+    """One call to the model, as the logs record it."""
+    return record("assistant", at, requestId=name or f"req-{next(_ids)}", **fields, message={"role": "assistant", "model": model, "content": [], "usage": {
+        "input_tokens": fresh, "cache_read_input_tokens": read, "cache_creation_input_tokens": written}})
+
+
 def compaction(at, trigger="auto"):
     return record("system", at, subtype="compact_boundary", compactMetadata={"trigger": trigger})
 

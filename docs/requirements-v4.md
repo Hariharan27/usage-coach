@@ -187,7 +187,14 @@ A first prompt is clear when it has all three parts for its kind of work. Short 
 | Metric (§4.2) | Name in the report | What it shows | Shown as |
 | --- | --- | --- | --- |
 | 8 | Overlong sessions | Sessions that hit automatic compaction | Percent |
+| 9 | Cold restarts | Sessions resumed after the cache expired | Percent |
+| 10 | Cache breaks | Sessions where a model switch reset the cache | Percent |
+| 11 | Cache efficiency | Input read from the cache | Percent |
+| 12 | Unused MCP servers | Connected servers never used | Percent |
 | 18 | CLAUDE.md coverage | Active projects with a CLAUDE.md | Percent |
+| 19 | CLAUDE.md health | CLAUDE.md files that are too long or repeat lines | Percent |
+| 20 | Power features used | Power features used, out of those that apply | Percent |
+| 21 | Subagent use | Sessions that used a subagent | Percent |
 | 23 | Risky allow rules | Allow rules that are too wide | Percent |
 | 24 | Secret files touched | Sessions that opened a secret file | Percent |
 | 25 | Skip-permissions mode | Sessions with permission checks off | Percent |
@@ -376,16 +383,16 @@ Targets are the same for everyone, except Turns per task. **Current** and **next
 | 7 | Pasted bulk | E | All | Usage | The pasted tokens, on the request that carried them |
 | 8 | Overlong sessions | E | All | Usage | Automatic compactions only. Input above the person's median request, from the first compaction on |
 | 9 | Cold restarts | E | All | Usage | Tokens written to cache again after the break (§5) |
-| 10 | Cache breaks | E | All | Usage | Tokens written to cache again after the model switch |
+| 10 | Cache breaks | E | All | Usage | Tokens written to cache again after the model switch. A switch Claude Code makes by itself doesn't count |
 | 11 | Cache efficiency | E | All | Linked | Evidence for Cold restarts and Cache breaks. The first logs checked were at 99% |
-| 12 | Unused MCP servers | E | All | Setup | Servers in local config or seen in the logs. Account connectors that leave no trace in the logs are not covered |
+| 12 | Unused MCP servers | E | All | Setup | Servers the person set up in `~/.claude.json` or a project's `.mcp.json` and left on. Account connectors, plugins and the desktop app's own servers are not covered |
 | 13 | Plan before big changes | H | All | Time | Correction turns in big changes made without a plan |
 | 14 | Checked changes | H | P1, P2 | Time | Correction turns that follow an unchecked edit |
 | 15 | Repeated instructions | H + J | All | Time | Turns spent repeating an instruction given in 3 or more sessions |
 | 16 | Repeated mistakes | J | All | Time | Correction turns for the same mistake in 3 or more sessions |
 | 17 | Pasted procedures | H | All | Time | Turns that ask for the same steps, from the third time on |
 | 18 | CLAUDE.md coverage | E | All | Setup | Active projects: at least one session in the period |
-| 19 | CLAUDE.md health | E | All | Setup | Over 200 lines, or with duplicated lines |
+| 19 | CLAUDE.md health | E | All | Setup | Over 200 lines, or with the same rule twice. Headings, tables, code and very short lines may repeat |
 | 20 | Power features used | E | All | Setup | The 12 features below |
 | 21 | Subagent use | E | All | Linked | Evidence for Power features used. Using one once is enough |
 | 22 | Model fit | E + J | All | Usage | Quick tasks on the top model, repriced at the everyday model |
@@ -394,7 +401,7 @@ Targets are the same for everyone, except Turns per task. **Current** and **next
 | 25 | Skip-permissions mode | E | All | Safety | Only the mode that turns all checks off (`bypassPermissions`). Auto mode and accept-edits mode don't count |
 | 26 | Potential savings | Derived | All | Headline | Active minutes that could still be saved ÷ the month's active minutes. The usage saving is shown beside it. Never ranked |
 
-**The 12 power features:** plan mode, CLAUDE.md, skills, hooks, subagents, `/rewind`, worktrees, resume, MCP, allow rules, `/compact` and headless runs. Discovery confirms that each one leaves a trace in the logs or config. One that doesn't is left out of both the count and the total. The target stays at two thirds of the features that apply to the person.
+**The 12 power features:** plan mode, CLAUDE.md, skills, hooks, subagents, `/rewind`, worktrees, resume, MCP, allow rules, `/compact` and headless runs. Discovery confirms that each one leaves a trace in the logs or config. One that doesn't is left out of both the count and the total. The target stays at two thirds of the features that apply to the person. **First version:** `/rewind` and resume leave no reliable trace, so 10 features count, or 9 for a person who doesn't use git.
 
 **Task-based cards are never Exact.** Task starts depend partly on Claude, so any card counted per task is H or J, even when the count itself is simple.
 

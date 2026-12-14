@@ -1,0 +1,100 @@
+"""Follows the requests and tool calls in a log, for the cache and feature metrics. Keeps names and counts only."""
+from __future__ import annotations
+
+from typing import Any
+
+BREAK_MS = 60 * 60 * 1000
+COACH = "usage-coach"
+PLAN, SKILLS, SUBAGENTS, WORKTREES, COMPACT, HEADLESS = "plan mode", "skills", "subagents", "worktrees", "/compact", "headless runs"
+_TOOLS = {"EnterPlanMode": PLAN, "ExitPlanMode": PLAN, "Agent": SUBAGENTS, "Task": SUBAGENTS, "EnterWorktree": WORKTREES}
+
+
+def _number(usage: dict[str, Any], key: str) -> int:
+    value = usage.get(key)
+    return value if isinstance(value, int) and value > 0 else 0
+
+
+class CacheWatch:
+    """Finds where Claude had to read a whole chat again instead of using its cache. Covers the main chat, not subagents."""
+
+    def __init__(self, seen: set[str]) -> None:
+        self.read = self.sent = self.requests = 0
+        self.cold: list[int] = []  # when a chat went on after a long break
+        self.breaks: list[tuple[int, str, str]] = []  # when the model changed, from which, to which
+        self._seen = seen
+        self._own = ""
+        self._last: tuple[int, str, Any] | None = None  # when, the model that answered, the model that was asked for
+        self._typed = False
+
+    def typed(self) -> None:
+        self._typed = True
+
+    def compacted(self) -> None:
+        """A shortened chat is always written to the cache again, so it is not compared with the one before."""
+        self._last = None
+
+    def see(self, record: dict[str, Any], at: int, count: bool) -> None:
+        message = record.get("message")
+        request = record.get("requestId")
+        if record.get("type") != "assistant" or record.get("isSidechain") or not isinstance(message, dict) or not isinstance(request, str):
+            return
+        usage, model = message.get("usage"), message.get("model")
+        if not isinstance(usage, dict) or not isinstance(model, str):
+            return
+        if request == self._own:  # one request is logged on several lines, with the same numbers on each
+            self._last = (at, *self._last[1:]) if self._last else None
+            return
+        if f"request:{request}" in self._seen:
+            return
+        self._seen.add(f"request:{request}")
+        self._own = request
+        read, written = _number(usage, "cache_read_input_tokens"), _number(usage, "cache_creation_input_tokens")
+        last, typed, asked = self._last, self._typed, record.get("requestedModel")
+        self._last, self._typed = (at, model, asked), False
+        if not count:
+            return
+        self.requests += 1
+        self.read += read
+        self.sent += read + written + _number(usage, "input_tokens")
+        if last is None or written <= read:
+            return
+        if model != last[1]:
+            # When Claude Code itself falls back to another model, the person still asked for the same one.
+            if asked is None or asked != last[2]:
+                self.breaks.append((at, last[1], model))
+        elif typed and at - last[0] > BREAK_MS:
+            self.cold.append(at)
+
+
+class ToolWatch:
+    """Which Claude Code features and MCP servers a chat used."""
+
+    def __init__(self) -> None:
+        self.features: set[str] = set()
+        self.servers: set[str] = set()
+
+    def see(self, record: dict[str, Any], at: int) -> None:
+        if record.get("permissionMode") == "plan":
+            self.features.add(PLAN)
+        if record.get("entrypoint") == "sdk-cli":
+            self.features.add(HEADLESS)
+        compacted = record.get("compactMetadata")
+        if record.get("subtype") == "compact_boundary" and isinstance(compacted, dict) and compacted.get("trigger") == "manual":
+            self.features.add(COMPACT)
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if record.get("type") == "user" and isinstance(content, str) and "<skill-format>true" in content and COACH not in content:
+            self.features.add(SKILLS)
+        for part in content if isinstance(content, list) else []:
+            if isinstance(part, dict) and part.get("type") == "tool_use" and isinstance(part.get("name"), str):
+                self._tool(part["name"], part["input"] if isinstance(part.get("input"), dict) else {})
+
+    def _tool(self, name: str, given: dict[str, Any]) -> None:
+        if name in _TOOLS:
+            self.features.add(_TOOLS[name])
+        if given.get("isolation") == "worktree":
+            self.features.add(WORKTREES)
+        if name == "Skill" and COACH not in str(given.get("skill")):  # running the coach is not a habit yet
+            self.features.add(SKILLS)
+        if name.startswith("mcp__"):
+            self.servers.add(name.split("__")[1])

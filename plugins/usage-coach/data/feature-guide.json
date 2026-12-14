@@ -72,6 +72,48 @@
       "how": "Keep checks on and pre-approve safe commands",
       "related": "Sandboxing",
       "docs": "https://code.claude.com/docs/en/permission-modes"
+    },
+    "coldRestarts": {
+      "feature": "/compact before a break",
+      "how": "Compact at a natural stop, while the cache is still warm",
+      "related": "/clear, /resume",
+      "docs": "https://code.claude.com/docs/en/prompt-caching#cache-lifetime"
+    },
+    "cacheBreaks": {
+      "feature": "Choose the model at the start",
+      "how": "Set model and effort before the first prompt, not mid-task",
+      "related": "/effort",
+      "docs": "https://code.claude.com/docs/en/prompt-caching#switching-models"
+    },
+    "cacheEfficiency": {
+      "feature": "Fewer mid-task changes",
+      "how": "Keep one model and effort level; compact between tasks",
+      "related": "/usage",
+      "docs": "https://code.claude.com/docs/en/prompt-caching"
+    },
+    "unusedServers": {
+      "feature": "/mcp",
+      "how": "Turn off servers you don't use",
+      "related": "/context",
+      "docs": "https://code.claude.com/docs/en/mcp#disable-a-server-without-removing-it"
+    },
+    "memoryHealth": {
+      "feature": "A shorter CLAUDE.md",
+      "how": "Keep it under 200 lines; move procedures into skills",
+      "related": "Path-scoped rules, /doctor",
+      "docs": "https://code.claude.com/docs/en/best-practices#keep-claude-md-short"
+    },
+    "powerFeatures": {
+      "feature": "The feature that fits work already done",
+      "how": "Try one, chosen from the person's own tasks",
+      "related": "/powerup",
+      "docs": "https://code.claude.com/docs/en/features-overview#match-features-to-your-goal"
+    },
+    "subagentUse": {
+      "feature": "Subagents",
+      "how": "Ask Claude to use a subagent for wide searches and side tasks",
+      "related": "Worktrees",
+      "docs": "https://code.claude.com/docs/en/sub-agents"
     }
   }
 }

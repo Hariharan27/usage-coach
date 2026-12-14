@@ -75,7 +75,7 @@ class Flow(SandboxCase):
         self.step("accept")
         collected, findings, report = self.run_all("--no-insights")
         self.assertEqual(collected["sessions"], 6)
-        self.assertEqual({finding["id"] for finding in findings}, {"clearPrompts", "repeatedInstructions"})
+        self.assertEqual({finding["id"] for finding in findings}, {"clearPrompts", "repeatedInstructions", "powerFeatures"})
         data = self.root / "data"
         page = (data / "reports" / report["report"].rsplit("/", 1)[1]).read_text(encoding="utf-8")
         self.assertNotIn(SECRET, page)

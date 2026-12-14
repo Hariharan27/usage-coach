@@ -28,11 +28,13 @@ class Metric:
     topic: str | None = None  # the notes or repeats in a review that belong here
     ease: float = 1.0  # 1 when one fix lasts, less when a habit has to change
     higher: bool = False  # a higher number is better
-    strict: bool = False  # the target is "under", not "or less"
+    strict: bool = False  # the target is "under" or "over", so reaching it exactly is not enough
     direct: bool = False  # go straight to the final target
     minimum: int = 5  # instances needed before there is a number
     area: str | None = None
     practicing: float = 0
+    whole: bool = False  # counts whole features, so next month's target is one more feature, not half of one
+    supports: str = ""  # the metrics that hold the advice; this one only shows whether they work
     urgent: int = 0  # safety comes before every saving, the highest first
 
     @property
@@ -52,6 +54,18 @@ METRICS = (
     Metric("overlong", "Overlong sessions", "Long chats and wasted usage", "Sessions that hit automatic compaction",
            "Sessions where Claude had to shorten the chat by itself, divided by all sessions.", PERCENT, "Saves usage",
            target=10, ease=0.7, strict=True, area="Context", practicing=30),
+    Metric("coldRestarts", "Cold restarts", "Long chats and wasted usage", "Sessions resumed after the cache expired",
+           "Sessions where you went on after a break of more than an hour and Claude had to read most of the chat again, divided by all sessions.", PERCENT, "Saves usage",
+           target=0, ease=0.7),
+    Metric("cacheBreaks", "Cache breaks", "Long chats and wasted usage", "Sessions where a model switch reset the cache",
+           "Sessions where the model was changed partway and Claude had to read most of the chat again, divided by all sessions.", PERCENT, "Saves usage",
+           target=0, ease=0.7),
+    Metric("cacheEfficiency", "Cache efficiency", "Long chats and wasted usage", "Input read from the cache",
+           "Tokens read from the cache, divided by all tokens sent to Claude in your chats. Subagents are not included.", PERCENT, "Saves usage",
+           target=90, higher=True, supports="Cold restarts and Cache breaks"),
+    Metric("unusedServers", "Unused MCP servers", "Long chats and wasted usage", "Connected servers never used",
+           "MCP servers you set up on this computer that no chat used, divided by all you set up. Connectors from your Claude account and plugins are not counted.", PERCENT, "Setup",
+           target=0, direct=True, minimum=0),
     Metric("pastedBulk", "Long pasted text", "Long chats and wasted usage", "Chats where a long text was pasted instead of opening the file",
            "Chats with at least one such moment in Claude's review.", CHATS, "Saves usage", topic="paste"),
     Metric("planning", "Big work without a plan", "Planning and checking", "Chats where bigger work had to change because it started without a plan",
@@ -65,6 +79,15 @@ METRICS = (
     Metric("memoryCoverage", "CLAUDE.md coverage", "Repeated work", "Active projects with a CLAUDE.md",
            "Projects you worked in this period that have a CLAUDE.md, divided by all projects you worked in.", PERCENT, "Setup",
            target=100, higher=True, direct=True, minimum=1, area="Project memory", practicing=50),
+    Metric("memoryHealth", "CLAUDE.md health", "Repeated work", "CLAUDE.md files that are too long or repeat lines",
+           "CLAUDE.md files with more than 200 lines, or with the same rule twice, divided by all your CLAUDE.md files.", PERCENT, "Setup",
+           target=0, direct=True, minimum=1),
+    Metric("powerFeatures", "Power features used", "Features and model", "Power features used, out of those that apply",
+           "How many of these you used: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP servers, allow rules, /compact and headless runs. Worktrees count only if you use git.",
+           PERCENT, "Setup", target=200 / 3, higher=True, whole=True, area="Features", practicing=100 / 3),
+    Metric("subagentUse", "Subagent use", "Features and model", "Sessions that used a subagent",
+           "Sessions where Claude started a subagent, divided by all sessions. Using one once is enough.", PERCENT, "Setup",
+           target=0, higher=True, strict=True, direct=True, supports="Power features used"),
     Metric("riskyRules", "Risky allow rules", "Safety", "Allow rules that are too wide",
            "Allow rules that let Claude run any shell command without asking, such as Bash(*), divided by all allow rules in your own settings and the projects you worked in.",
            PERCENT, "Safety", target=0, direct=True, minimum=0, urgent=2),
@@ -88,7 +111,11 @@ def _whole(metric: Metric, value: float) -> int:
     if metric.kind == LEVEL:
         return math.ceil(value - 0.5 - EPSILON)
     # Something that was seen never rounds down to "0%".
-    return 1 if 0 < value < 1 else round_half_up(value)
+    if 0 < value < 1:
+        return 1
+    whole = round_half_up(value)
+    # Just below a target never looks like the target.
+    return whole - 1 if metric.higher and value < metric.target - EPSILON and whole >= metric.target else whole
 
 
 def _show(metric: Metric, value: float) -> str:
@@ -109,16 +136,16 @@ def reached(metric: Metric, value: float, goal: float | None = None) -> bool:
     goal = metric.target if goal is None else goal
     if metric.kind == LEVEL:
         return _whole(metric, value) >= goal
-    if metric.higher:
-        return value >= goal - EPSILON
-    return value < goal if metric.strict and goal == metric.target else value <= goal + EPSILON
+    if metric.strict and goal == metric.target:
+        return value > goal if metric.higher else value < goal
+    return value >= goal - EPSILON if metric.higher else value <= goal + EPSILON
 
 
 def final_label(metric: Metric) -> str:
     if metric.kind == CHATS:
         return "Not a habit"
     if metric.strict:
-        return f"Under {_show(metric, metric.target)}"
+        return f"{'Over' if metric.higher else 'Under'} {_show(metric, metric.target)}"
     if metric.target == (100 if metric.higher else 0):
         return _show(metric, metric.target)
     return _or_better(metric, metric.target)
@@ -156,6 +183,10 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
     # A missed target stays the same for another month. It never gets easier.
     if _is_number(previous) and not reached(metric, value, previous):
         return result(previous)
+    if metric.whole:
+        needed = math.ceil(metric.target * total / 100 - EPSILON)
+        step = math.ceil((round_half_up(value * total / 100) + needed) / 2)
+        return result(metric.target if step >= needed else step * 100 / total)
     start = round_half_up(value)
     if metric.direct or abs(start - metric.target) <= 10:
         return result(metric.target)

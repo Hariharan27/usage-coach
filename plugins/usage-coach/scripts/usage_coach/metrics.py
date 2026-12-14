@@ -3,14 +3,18 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 
+from .activity import SUBAGENTS
 from .goals import CHATS, LEVEL, LEVELS, METRICS, Metric, goal_for, level_for, progress_for, round_half_up
 from .logs import Session
 from .review import RATED, REPEATS, Chat, Item
+from .setup import MAX_LINES, MCP, Setup, is_connector
 
 MINUTE_MS = 60 * 1000
 HABIT_CHATS = 2
+SETUP_SHARE = 0.1  # no chat shows what a setup problem costs, so it gets a small fixed weight
+MAX_NAMES = 5
 
 
 @dataclass(frozen=True)
@@ -44,7 +48,7 @@ class Analysis:
 
     @property
     def ranked(self) -> list[Result]:
-        return sorted((x for x in self.results if x.needs_work), key=lambda x: (-x.metric.urgent, -x.priority, -len(x.evidence)))
+        return sorted((x for x in self.results if x.needs_work and not x.metric.supports), key=lambda x: (-x.metric.urgent, -x.priority, -len(x.evidence)))
 
 
 def _one_for_each_chat_first(evidence: list[Evidence]) -> list[Evidence]:
@@ -70,17 +74,75 @@ def _repeated(chats: list[Chat], reviews: dict[str, dict[str, Any]], kind: str, 
     return dict(sorted(repeated.items(), key=lambda pair: -len({item.session for item in pair[1]})))
 
 
+def _listed(names: list[str]) -> str:
+    return ", ".join(names[:MAX_NAMES]) + (" and more" if len(names) > MAX_NAMES else "")
+
+
+def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup) -> dict[str, tuple[int, float | None, float, str]]:
+    """Every metric that needs no judgement: how many things were looked at, the percentage, the share of chats it touches, and why."""
+    total = len(sessions)
+
+    def percent(part: float, whole: float) -> float | None:
+        return part * 100 / whole if whole else None
+
+    def in_sessions(found: list[Session], why: str) -> tuple[int, float | None, float, str]:
+        return total, percent(len(found), total), len(found) / total if total else 0, f"In {len(found)} of {total} sessions, {why}"
+
+    secret = [session for session in sessions if session.secret_files]
+    names = list(dict.fromkeys(found["file"] for session in secret for found in session.secret_files))
+
+    too_wide: dict[str, list[str]] = defaultdict(list)
+    for rule in setup.rules:
+        if rule["tooWide"]:
+            too_wide[f'{rule["file"]} for {rule["where"]}'].append(rule["rule"])
+
+    used = {(key, folder) for session in sessions for key in session.servers for folder in (session.project, None)}
+    unused = [server for server in setup.servers if (server["key"], server["folder"]) not in used]
+
+    unhealthy = []
+    for file in setup.memory_files:
+        problems = ([f"has {file['lines']} lines"] if file["lines"] > MAX_LINES else []) + ([f'repeats "{file["repeated"][0]}"'] if file["repeated"] else [])
+        if problems:
+            unhealthy.append(f"{file['file']} for {file['where']} {' and '.join(problems)}")
+
+    own_servers = {server["key"] for server in setup.servers}
+    features = {*setup.features, *(feature for session in sessions for feature in session.features)}
+    if any(key in own_servers or is_connector(key) for session in sessions for key in session.servers):
+        features.add(MCP)
+    tried, untried = [x for x in setup.applies if x in features], [x for x in setup.applies if x not in features]
+
+    uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
+    sent, cached = sum(session.tokens_sent for session in sessions), sum(session.tokens_cached for session in sessions)
+    return {
+        "overlong": in_sessions([x for x in sessions if x.auto_compactions], "the chat got so long that Claude had to shorten it by itself."),
+        "coldRestarts": in_sessions([x for x in sessions if x.cold_restarts], "you went on after a break of more than an hour, and Claude had to read the whole chat again."),
+        "cacheBreaks": in_sessions([x for x in sessions if x.cache_breaks], "the model was changed partway, and Claude had to read the whole chat again."),
+        "cacheEfficiency": (sum(session.requests for session in sessions), percent(cached, sent), 0, "Claude had to read more of your chats again than it should."),
+        "unusedServers": (len(setup.servers), percent(len(unused), len(setup.servers)) or 0, SETUP_SHARE,
+                          f"No chat in this period used: {_listed([server['name'] + ' (' + server['where'] + ')' for server in unused])}."),
+        "memoryCoverage": (len(projects), percent(len(projects) - len(uncovered), len(projects)),
+                           # A missing file is a chance to save time, not a problem that was seen, so it counts half.
+                           sum(session.project in uncovered for session in sessions) / total / 2 if total else 0, f"No CLAUDE.md in: {', '.join(uncovered.values())}."),
+        "memoryHealth": (len(setup.memory_files), percent(len(unhealthy), len(setup.memory_files)), SETUP_SHARE, f"{'; '.join(unhealthy)}."),
+        "powerFeatures": (len(setup.applies), percent(len(tried), len(setup.applies)), SETUP_SHARE,
+                          f"You used {len(tried)} of {len(setup.applies)}: {', '.join(tried) or 'none'}. Not used yet: {', '.join(untried)}."),
+        "subagentUse": in_sessions([x for x in sessions if SUBAGENTS in x.features], "Claude started a subagent."),
+        "riskyRules": (len(setup.rules), percent(sum(map(len, too_wide.values())), len(setup.rules)) or 0, 1,
+                       "These rules let Claude run any command without asking: " + "; ".join(f"{', '.join(found)} in {place}" for place, found in too_wide.items()) + "."),
+        "secretFiles": in_sessions(secret, f"Claude opened or changed a file that usually holds secrets: {_listed(names)}."),
+        "skipPermissions": in_sessions([x for x in sessions if x.unchecked_turns], "all permission checks were off, so Claude could run anything without asking."),
+    }
+
+
 def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: list[dict[str, Any]], previous: dict[str, Any] | None = None,
-            rules: Iterable[dict[str, Any]] = ()) -> Analysis:
-    """`previous` holds last month's number and target for each metric, if there was one. `rules` are the allow rules in the settings."""
+            setup: Setup | None = None) -> Analysis:
+    """`previous` holds last month's number and target for each metric, if there was one. `setup` is how Claude Code is set up."""
     previous = previous or {}
     by_turn = {item.turn.id: item for chat in chats for item in chat.items}
     sessions = list(dict.fromkeys(chat.session for chat in chats))
     total = len(sessions)
     uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
-    overlong = [session for session in sessions if session.auto_compactions > 0]
-    rules = list(rules)
-    too_wide = [rule for rule in rules if rule["tooWide"]]
+    counted = _count(sessions, projects, setup or Setup())
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
 
     def ratings(topic: str) -> list[float]:
@@ -103,11 +165,15 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
             return own or (notes(lambda review, note: review["steering"] < LEVELS.index("Advanced")) if metric.topic == "steering" else [])
         if metric.id == "overlong":
             return [Evidence(next(chat.items[0] for chat in chats if chat.session is session),
-                             f"This chat grew to {len(session.turns)} messages, and Claude had to shorten it {session.auto_compactions} time{'' if session.auto_compactions == 1 else 's'}.") for session in overlong]
+                             f"This chat grew to {len(session.turns)} messages, and Claude had to shorten it {session.auto_compactions} time{'' if session.auto_compactions == 1 else 's'}.") for session in sessions if session.auto_compactions]
         if metric.id == "secretFiles":
             return [Evidence(by_turn[found["turn"]], f'Claude {found["happened"]} {found["file"]}.') for session in sessions for found in session.secret_files]
         if metric.id == "skipPermissions":
             return [Evidence(by_turn[turn], "Claude worked on this with all permission checks off.") for session in sessions for turn in session.unchecked_turns]
+        if metric.id == "coldRestarts":
+            return [Evidence(by_turn[turn], "You went on after a break of more than an hour, so Claude had to read the whole chat again.") for session in sessions for turn in session.cold_restarts]
+        if metric.id == "cacheBreaks":
+            return [Evidence(by_turn[found["turn"]], f'The model changed from {found["before"]} to {found["after"]}, so Claude had to read the whole chat again.') for session in sessions for found in session.cache_breaks]
         return []
 
     def result(metric: Metric) -> Result:
@@ -127,24 +193,8 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
                    "plan": f"In {touched} chats, bigger work started without a plan and had to change later.",
                    "check": f"In {touched} chats, you found a mistake that Claude could have found by checking its own work.",
                    }.get(metric.topic) or "; ".join(f'"{label}" in {len({item.session for item in items})} chats' for label, items in repeated[metric.topic].items()) + "."
-        elif metric.id == "overlong":
-            value, why = (touched * 100 / total if total else None), f"{touched} of {total} sessions got so long that Claude had to shorten them by itself."
-        elif metric.id == "riskyRules":
-            count, value, share = len(rules), (len(too_wide) * 100 / len(rules) if rules else 0), float(bool(too_wide))
-            places: dict[str, list[str]] = defaultdict(list)
-            for rule in too_wide:
-                places[f'{rule["file"]} for {rule["where"]}'].append(rule["rule"])
-            why = "These rules let Claude run any command without asking: " + "; ".join(f"{', '.join(found)} in {place}" for place, found in places.items()) + "."
-        elif metric.id == "secretFiles":
-            names = list(dict.fromkeys(found["file"] for session in sessions for found in session.secret_files))
-            value, why = (touched * 100 / total if total else None), f"In {touched} of {total} sessions, Claude opened or changed a file that usually holds secrets: {', '.join(names[:5])}{' and more' if len(names) > 5 else ''}."
-        elif metric.id == "skipPermissions":
-            value, why = (touched * 100 / total if total else None), f"In {touched} of {total} sessions, all permission checks were off, so Claude could run anything without asking."
         else:
-            count, value = len(projects), ((len(projects) - len(uncovered)) * 100 / len(projects) if projects else None)
-            # A missing file is a chance to save time, not a problem that was seen, so it counts half.
-            share = sum(session.project in uncovered for session in sessions) / total / 2 if total else 0
-            why = f"No CLAUDE.md in: {', '.join(uncovered.values())}."
+            count, value, share, why = counted[metric.id]
         goal = goal_for(metric, value, count, (previous.get(metric.id) or {}).get("nextValue"))
         needs_work = goal["enough"] and not goal["met"]
         return Result(metric, value, goal, level_for(metric, value, count), progress_for(metric, value, previous.get(metric.id)),

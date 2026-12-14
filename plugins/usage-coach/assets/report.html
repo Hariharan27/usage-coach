@@ -130,7 +130,7 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
 
   function drillDown(m) {
     const parts = [];
-    if (m.why) parts.push(part("What happened", p(m.why)));
+    if (m.why) parts.push(part("What happened", p(m.why), ...(m.supports ? [p(`This number follows from ${m.supports}. See the advice there.`, "soft")] : [])));
     if (m.examples.length) parts.push(part("Examples from your logs", el("ul", {className: "logs"}, ...m.examples.map(x => el("li", {}, el("div", {className: "soft small"}, `${x.when} · ${x.where}`), el("q", {}, x.said), el("div", {}, x.happened))))));
     if (!m.enough) parts.push(p("There is too little evidence in this period to give a number or a monthly target."));
     else if (m.met) parts.push(p("Target met, so there is nothing to fix here."));
