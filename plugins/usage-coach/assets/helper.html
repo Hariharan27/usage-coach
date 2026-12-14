@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Claude Usage Coach: metric and feature guide</title>
+<style>
+:root{color-scheme:light dark;--page:#f6f7f9;--card:#fff;--ink:#1b1f24;--soft:#545c66;--line:#d9dde3;--plain:#e9ecf0;--accent:#0b57b7;
+--good-bg:#d9f2e0;--good:#14532d;--before-bg:#fdebc8;--before:#6a4000}
+@media (prefers-color-scheme:dark){:root{--page:#15181c;--card:#1e2227;--ink:#eceff3;--soft:#adb5bf;--line:#383e46;--plain:#30363d;--accent:#8ab8ff;
+--good-bg:#143d25;--good:#a9e6bd;--before-bg:#4a3208;--before:#ffd98a}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
+main,header{max-width:900px;margin:0 auto;padding:0 20px}header{padding-top:32px}main{padding-bottom:48px}
+h1{font-size:26px;line-height:1.25;margin:0 0 8px}h2{font-size:19px;margin:32px 0 10px}h3{font-size:18px;margin:0 0 4px}h4{font-size:14px;margin:0 0 4px;color:var(--soft);text-transform:uppercase;letter-spacing:.04em}
+p{margin:0 0 8px}.soft{color:var(--soft)}.small{font-size:14px}a{color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:12px;scroll-margin-top:16px}
+.card:target{outline:3px solid var(--accent);outline-offset:2px}
+.part{margin-top:12px}ul{margin:0;padding-left:20px}li{margin-bottom:2px}
+.badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;background:var(--plain)}
+.feature{background:var(--good-bg);color:var(--good)}
+.example{display:grid;grid-template-columns:1fr 1fr;gap:8px}.example div{border-radius:8px;padding:8px 12px}
+.before{background:var(--before-bg);color:var(--before)}.after{background:var(--good-bg);color:var(--good)}
+.example strong{display:block;font-size:13px}
+.tools{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:16px 0 0}
+input[type=search]{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;flex:1 1 260px}
+nav ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:6px 14px;margin:12px 0 0}
+button{font:inherit;color:var(--accent);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (max-width:640px){.example{grid-template-columns:1fr}}
+@media print{body{background:#fff}.card{break-inside:avoid}.tools,nav{display:none}}
+</style>
+</head>
+<body>
+<header><h1>Metric and feature guide</h1>
+<p class="soft">What each Usage Coach metric measures, why it matters, and the Claude feature that helps, with its pros and an example.</p>
+<p class="small">This page holds no personal data, so it can be shared with your team.</p>
+<div class="tools"><button type="button" id="back" hidden>&larr; Back to your report</button>
+<input type="search" id="search" placeholder="Search metrics and features" aria-label="Search metrics and features"></div>
+<nav aria-label="Groups"><ul id="groups"></ul></nav></header>
+<main id="main"><noscript><p class="card">This page needs JavaScript. It loads nothing from the internet.</p></noscript></main>
+<script type="application/json" id="data">__REPORT_DATA__</script>
+<script>
+"use strict";
+(() => {
+  const data = JSON.parse(document.getElementById("data").textContent);
+  const main = document.getElementById("main");
+
+  function el(tag, props, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter(child => child !== null && child !== undefined));
+    return node;
+  }
+  const part = (title, ...content) => el("section", {className: "part"}, el("h4", {}, title), ...content);
+  const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+  function card(m) {
+    const g = m.guide;
+    const parts = [el("h3", {}, m.name), el("p", {className: "soft small"}, m.measure),
+      part("What it measures", el("p", {}, g ? `${m.measure}. ${g.why}` : `${m.measure}. This shows how your way of working changes from month to month. It has no target, because fewer is not always better.`)),
+      part("How it is counted", el("p", {className: "small"}, `${m.counted} Source: ${m.source.startsWith("Claude") ? m.source : m.source[0].toLowerCase() + m.source.slice(1)}.`))];
+    if (g) parts.push(
+      part("Best feature", el("p", {}, el("span", {className: "badge feature"}, g.feature))),
+      part("What the feature is", el("p", {}, g.about)),
+      part("How to use it", el("p", {}, g.how)),
+      part("Pros", el("ul", {}, ...g.pros.map(x => el("li", {}, x)))),
+      part("Example", el("div", {className: "example"},
+        el("div", {className: "before"}, el("strong", {}, "Before"), g.example.before),
+        el("div", {className: "after"}, el("strong", {}, "After"), g.example.after))),
+      part("Related features", el("p", {}, g.related)),
+      el("p", {className: "small part"}, el("a", {href: g.docs, target: "_blank", rel: "noopener noreferrer"}, `Claude docs: ${g.feature}`)));
+    const node = el("article", {className: "card", id: `m-${m.id}`}, ...parts);
+    node.dataset.text = [m.name, m.measure, m.group, ...(g ? [g.feature, g.about, g.how, g.related, ...g.pros] : [])].join(" ").toLowerCase();
+    return node;
+  }
+
+  const groups = data.groups;
+  const sections = groups.map(group => el("section", {id: `g-${slug(group)}`},
+    el("h2", {}, group), ...data.metrics.filter(m => m.group === group).map(card)));
+  const empty = el("p", {className: "card", hidden: true}, "No metric or feature matches your search.");
+  main.replaceChildren(...sections, empty,
+    el("p", {className: "soft small"}, `Feature guide checked against the Claude docs on ${data.guideChecked}.`));
+  document.getElementById("groups").append(...groups.map(group => el("li", {}, el("a", {href: `#g-${slug(group)}`}, group))));
+
+  document.getElementById("search").addEventListener("input", event => {
+    const words = event.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const section of sections) {
+      let inSection = 0;
+      for (const node of section.querySelectorAll("article")) {
+        node.hidden = !words.every(word => node.dataset.text.includes(word));
+        if (!node.hidden) inSection += 1;
+      }
+      section.hidden = inSection === 0;
+      shown += inSection;
+    }
+    empty.hidden = shown > 0;
+  });
+
+  // The report opens this page in the same tab, so the browser's history leads back to it.
+  const back = document.getElementById("back");
+  if (history.length > 1) {
+    back.hidden = false;
+    back.addEventListener("click", () => history.back());
+  }
+
+  // The cards are built after the page loads, so move to the one in the link ourselves.
+  let id = "";
+  try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* a broken link just opens the top of the page */ }
+  const target = id && document.getElementById(id);
+  if (target) target.scrollIntoView({block: "start"});
+})();
+</script>
+</body>
+</html>

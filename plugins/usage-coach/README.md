@@ -6,14 +6,13 @@ Private coaching on how you use Claude Code. Usage Coach reads your own Claude C
 - **where you are now → next month's target → the final target** for each metric
 - **detailed coaching**: why it matters for you, what to do step by step, and a ready CLAUDE.md to copy for projects that don't have one
 - the **best Claude feature** for each one, how to use it, and a link to the Claude docs
+- a separate **metric and feature guide** (`usage-coach-guide.html`, next to the report): what each metric measures and why it matters, and what its best feature is, with its pros and a before-and-after example. Click ⓘ next to any metric to open it. It holds nothing about you, so you can share it with your team
 
 It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 23 things:
 
-- **Prompts and corrections:** clear prompts, corrections, long loops, early stops, messages per chat
-- **Long chats and wasted usage:** overlong sessions, cold restarts, cache breaks, cache efficiency, unused MCP servers, long pasted text
-- **Planning and checking:** big work without a plan, mistakes you had to find
-- **Repeated work:** repeated instructions, repeated steps, CLAUDE.md coverage, CLAUDE.md health
-- **Features and model:** power features used, subagent use, model fit
+- **Prompt, how you ask and steer:** clear prompts, corrections, long loops, early stops, messages per chat, big work without a plan, mistakes you had to find
+- **Context, what Claude carries in the chat:** overlong sessions, cold restarts, cache breaks, cache efficiency, unused MCP servers, long pasted text, subagent use, CLAUDE.md coverage, CLAUDE.md health, repeated instructions
+- **Setup, features and model:** repeated steps, power features used, model fit
 - **Safety:** risky allow rules, secret files touched, skip-permissions mode
 
 ## Use it

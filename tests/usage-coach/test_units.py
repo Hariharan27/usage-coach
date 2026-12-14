@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import stat
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -14,12 +18,12 @@ from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, r
 
 from usage_coach.activity import is_top_model
 from usage_coach.drafts import personal_target, project_targets
-from usage_coach.goals import METRICS, goal_for, level_for, progress_for
+from usage_coach.goals import GROUPS, METRICS, goal_for, level_for, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
 from usage_coach.logs import Coverage, Session, Turn, classify, is_real_project, project_for, read_sessions
 from usage_coach.metrics import analyse
 from usage_coach.redact import redact, snippet
-from usage_coach.report import parse_advice, render_page
+from usage_coach.report import HELPER, REACH, helper_data, next_shown, parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
 from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name
 from usage_coach.setup import FEATURES, Setup, read_setup, repeated_lines, server_key
@@ -304,7 +308,7 @@ class Goals(unittest.TestCase):
             ("overlong", 14, 15, "Under 10%"),  # met: a new target is set
             ("overlong", 10, 10, "Under 10%"),  # exactly 10% does not meet "under 10%"
             ("clearPrompts", 0.4, None, "Practicing"), ("clearPrompts", 0.5, None, "Practicing"), ("clearPrompts", 1.5, None, "Advanced"), ("clearPrompts", 1.6, None, "Keep it"),
-            ("checking", 0, None, "Keep it"), ("checking", 1, None, "Keep it"), ("checking", 2, None, "Not a habit"),
+            ("checking", 0, None, "Keep it"), ("checking", 1, None, "Keep it"), ("checking", 2, None, "1 chat or fewer"),
         ):
             with self.subTest(metric=metric, value=value, previous=previous):
                 self.assertEqual(goal_for(METRIC[metric], value, 50, previous)["next"], expected)
@@ -366,7 +370,7 @@ class Goals(unittest.TestCase):
             for value, expected in cases:
                 self.assertEqual(progress_for(METRIC[metric], value, previous)["status"], expected, (metric, value))
         shown = progress_for(METRIC["checking"], 3, {"value": 4, "nextValue": 1})
-        self.assertEqual((shown["change"], shown["target"]), ("4 chats to 3 chats", "Not a habit"))
+        self.assertEqual((shown["change"], shown["target"]), ("4 chats to 3 chats", "1 chat or fewer"))
         for damaged in (None, {}, {"value": "52", "nextValue": 61}):
             self.assertIsNone(progress_for(METRIC["overlong"], 50, damaged))
 
@@ -540,7 +544,7 @@ class Numbers(unittest.TestCase):
         self.assertEqual((result.goal["now"], result.needs_work), ("In 1 of 6 chats", False))
         self.sessions[1].models = ["claude-fable-5-2"]
         analysis, results = self.analyse(*simple)
-        self.assertEqual((results["modelFit"].goal["next"], results["modelFit"].why), ("Not a habit", "In 2 chats, the work was quick and simple, but a top model did it."))
+        self.assertEqual((results["modelFit"].goal["next"], results["modelFit"].why), ("1 chat or fewer", "In 2 chats, the work was quick and simple, but a top model did it."))
         self.assertEqual({found.happened for found in results["modelFit"].evidence}, {"Quick, simple work, done by claude-opus-5-5.", "Quick, simple work, done by claude-fable-5-2."})
         self.assertIn("modelFit", [x.metric.id for x in analysis.ranked])
         self.assertEqual(self.analyse()[1]["modelFit"].goal["now"], "Not seen", "demanding work may use a top model")
@@ -659,6 +663,21 @@ class Report(unittest.TestCase):
         finding["drafts"][0]["exists"] = False
         self.assertEqual(len(parse_advice(text, [finding])["repeatedInstructions"]["drafts"]), 1)
 
+    def test_next_month_never_repeats_the_target(self):
+        def goal(next_, target="0%", enough=True, met=False):
+            return {"enough": enough, "met": met, "next": next_, "target": target}
+        cases = [
+            (goal("0%"), False, REACH),
+            (goal("1 chat or fewer", "1 chat or fewer"), False, REACH),
+            (goal("19% or less"), False, "19% or less"),
+            (goal("0%", met=True), False, "0%"),  # the page shows "Keep it" for a met target
+            (goal(None, enough=False), False, None),
+            (goal("No target", "Trend only"), True, "No target"),
+        ]
+        for given, trend, expected in cases:
+            with self.subTest(given=given, trend=trend):
+                self.assertEqual(next_shown(given, trend), expected)
+
     def test_a_prompt_cannot_break_out_of_the_page(self):
         said = "</script><script>alert(1)</script> \\1 \\g<0>"
         page = render_page("<script>__REPORT_DATA__</script>", {"said": said})
@@ -667,6 +686,74 @@ class Report(unittest.TestCase):
         with self.assertRaises(ValueError):
             render_page("no marker", {})
 
+
+
+class GuidePage(unittest.TestCase):
+    """The fixed page that explains each metric and its feature."""
+
+    def setUp(self) -> None:
+        self.guide = json.loads((REPO / "plugins" / "usage-coach" / "data" / "feature-guide.json").read_text(encoding="utf-8"))
+
+    def test_every_metric_is_explained_in_report_order(self):
+        data = helper_data(self.guide)
+        self.assertEqual([m["id"] for m in data["metrics"]], [metric.id for metric in METRICS])
+        self.assertEqual(data["guideChecked"], self.guide["checked"])
+        for shown in data["metrics"]:
+            if shown["trend"]:
+                self.assertIsNone(shown["guide"], shown["id"])
+                continue
+            entry = shown["guide"]
+            self.assertTrue(entry["docs"].startswith("https://code.claude.com/docs/"), shown["id"])
+            self.assertTrue(2 <= len(entry["pros"]) <= 5, shown["id"])
+            for key in ("why", "about"):
+                self.assertLessEqual(len(entry[key]), 400, f"{shown['id']} {key} is short enough to read at a glance")
+
+    def test_every_metric_sits_in_one_of_the_four_groups(self):
+        self.assertEqual([group.split(":")[0] for group in GROUPS], ["Prompt", "Context", "Setup", "Safety"])
+        by_group = {group: [metric.id for metric in METRICS if metric.group == group] for group in GROUPS}
+        self.assertEqual(sum(map(len, by_group.values())), len(METRICS), "no metric is outside the four groups")
+        self.assertTrue(all(by_group.values()), "no group is empty")
+        self.assertEqual(by_group[GROUPS[-1]], ["riskyRules", "secretFiles", "skipPermissions"])
+        self.assertIn("overlong", by_group[GROUPS[1]])
+        self.assertEqual(helper_data(self.guide)["groups"], list(GROUPS), "the guide page shows the same groups in the same order")
+
+    def test_a_gap_in_the_guide_is_an_error(self):
+        breaks = [
+            ("no entry", lambda e: e.pop("clearPrompts")),
+            ("pros", lambda e: e["clearPrompts"].update(pros=[])),
+            ("pros", lambda e: e["clearPrompts"].update(pros=["one", " "])),
+            ("example", lambda e: e["clearPrompts"].update(example={"before": "x"})),
+            ("about", lambda e: e["clearPrompts"].update(about="  ")),
+            ("https", lambda e: e["clearPrompts"].update(docs="http://example.com")),
+            ("only shows a trend", lambda e: e.update(messagesPerChat=dict(e["clearPrompts"]))),
+        ]
+        for message, change in breaks:
+            guide = json.loads(json.dumps(self.guide))
+            change(guide["entries"])
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                helper_data(guide)
+
+    def test_the_page_holds_its_data_safely_and_the_report_links_to_every_card(self):
+        template = (REPO / "plugins" / "usage-coach" / "assets" / "helper.html").read_text(encoding="utf-8")
+        guide = json.loads(json.dumps(self.guide))
+        guide["entries"]["clearPrompts"]["about"] = "</script><script>alert(1)</script>"
+        page = render_page(template, helper_data(guide))
+        self.assertEqual(page.count("</script>"), template.count("</script>"))
+        self.assertIn('`m-${m.id}`', page, "each card has the id the report links to")
+        report = (REPO / "plugins" / "usage-coach" / "assets" / "report.html").read_text(encoding="utf-8")
+        self.assertIn("`${data.helper}#m-${encodeURIComponent(m.id)}`", report)
+        self.assertEqual(HELPER, "usage-coach-guide.html")
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js to check the page scripts")
+    def test_the_page_scripts_have_no_syntax_errors(self):
+        for name in ("report.html", "helper.html"):
+            page = (REPO / "plugins" / "usage-coach" / "assets" / name).read_text(encoding="utf-8")
+            [script] = re.findall(r'<script>\n(.*?)</script>', page, re.DOTALL)
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / f"{name}.js"
+                path.write_text(script, encoding="utf-8")
+                checked = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(checked.returncode, 0, f"{name}: {checked.stderr}")
 
 class Drafts(SandboxCase):
     def test_facts_come_from_the_most_used_projects_without_a_file(self):

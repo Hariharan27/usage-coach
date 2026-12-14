@@ -56,8 +56,16 @@ class Metric:
         return self.kind == AVERAGE
 
 
+# The report's groups, in the order it shows them. They only arrange the page: no number depends on them.
+PROMPT = "Prompt: how you ask and steer"
+CONTEXT = "Context: what Claude carries in the chat"
+SETUP = "Setup: features and model"
+SAFETY = "Safety"
+GROUPS = (PROMPT, CONTEXT, SETUP, SAFETY)
+
+
 def _level(id: str, name: str, measure: str, counted: str, area: str, topic: str) -> Metric:
-    return Metric(id, name, "Prompts and corrections", measure, counted, LEVEL, "Saves time", target=2, topic=topic, ease=0.7, higher=True, area=area, practicing=1)
+    return Metric(id, name, PROMPT, measure, counted, LEVEL, "Saves time", target=2, topic=topic, ease=0.7, higher=True, area=area, practicing=1)
 
 
 METRICS = (
@@ -65,60 +73,60 @@ METRICS = (
            "Claude reads each chat and rates how well it was briefed. The level is the average of all your chats.", "Prompting", "prompt"),
     _level("corrections", "Corrections", "How quickly problems were put right",
            "Claude reads each chat and rates how quickly wrong turns were fixed. The level is the average of all your chats.", "Steering", "steering"),
-    Metric("longLoops", "Long loops", "Prompts and corrections", "Chats where one request took 3 or more corrections",
+    Metric("longLoops", "Long loops", PROMPT, "Chats where one request took 3 or more corrections",
            "Chats with at least one such moment in Claude's review.", CHATS, "Saves time", topic="loop", supports="Corrections"),
-    Metric("earlyStops", "Early stops", "Prompts and corrections", "Chats with a wrong turn where you stopped Claude early",
+    Metric("earlyStops", "Early stops", PROMPT, "Chats with a wrong turn where you stopped Claude early",
            "Chats where you stopped Claude while it was working, out of all chats where you stopped it or Claude's review found a wrong turn.", SHARE, "Saves time",
            target=50, higher=True, supports="Corrections", mixed=True),
-    Metric("messagesPerChat", "Messages per chat", "Prompts and corrections", "Average messages you sent in a chat",
+    Metric("messagesPerChat", "Messages per chat", PROMPT, "Average messages you sent in a chat",
            "All messages you typed, divided by all chats. It only shows a trend: a long chat can be good work.", AVERAGE, "Trend only"),
-    Metric("overlong", "Overlong sessions", "Long chats and wasted usage", "Sessions that hit automatic compaction",
+    Metric("overlong", "Overlong sessions", CONTEXT, "Sessions that hit automatic compaction",
            "Sessions where Claude had to shorten the chat by itself, divided by all sessions.", PERCENT, "Saves usage",
            target=10, ease=0.7, strict=True, area="Context", practicing=30),
-    Metric("coldRestarts", "Cold restarts", "Long chats and wasted usage", "Sessions resumed after the cache expired",
+    Metric("coldRestarts", "Cold restarts", CONTEXT, "Sessions resumed after the cache expired",
            "Sessions where you went on after a break of more than an hour and Claude had to read most of the chat again, divided by all sessions.", PERCENT, "Saves usage",
            target=0, ease=0.7),
-    Metric("cacheBreaks", "Cache breaks", "Long chats and wasted usage", "Sessions where a model switch reset the cache",
+    Metric("cacheBreaks", "Cache breaks", CONTEXT, "Sessions where a model switch reset the cache",
            "Sessions where the model was changed partway and Claude had to read most of the chat again, divided by all sessions.", PERCENT, "Saves usage",
            target=0, ease=0.7),
-    Metric("cacheEfficiency", "Cache efficiency", "Long chats and wasted usage", "Input read from the cache",
+    Metric("cacheEfficiency", "Cache efficiency", CONTEXT, "Input read from the cache",
            "Tokens read from the cache, divided by all tokens sent to Claude in your chats. Subagents are not included.", PERCENT, "Saves usage",
            target=90, higher=True, supports="Cold restarts and Cache breaks"),
-    Metric("unusedServers", "Unused MCP servers", "Long chats and wasted usage", "Connected servers never used",
+    Metric("unusedServers", "Unused MCP servers", CONTEXT, "Connected servers never used",
            "MCP servers you set up on this computer that no chat used, divided by all you set up. Connectors from your Claude account and plugins are not counted.", PERCENT, "Setup",
            target=0, direct=True, minimum=0),
-    Metric("pastedBulk", "Long pasted text", "Long chats and wasted usage", "Chats where a long text was pasted instead of opening the file",
+    Metric("pastedBulk", "Long pasted text", CONTEXT, "Chats where a long text was pasted instead of opening the file",
            "Chats with at least one such moment in Claude's review.", CHATS, "Saves usage", topic="paste"),
-    Metric("planning", "Big work without a plan", "Planning and checking", "Chats where bigger work had to change because it started without a plan",
+    Metric("planning", "Big work without a plan", PROMPT, "Chats where bigger work had to change because it started without a plan",
            "Chats with at least one such moment in Claude's review.", CHATS, "Saves time", topic="plan", ease=0.7),
-    Metric("checking", "Mistakes you had to find", "Planning and checking", "Chats where you found a mistake Claude could have found itself",
+    Metric("checking", "Mistakes you had to find", PROMPT, "Chats where you found a mistake Claude could have found itself",
            "Chats with at least one such moment in Claude's review.", CHATS, "Saves time", topic="check", ease=0.7),
-    Metric("repeatedInstructions", "Repeated instructions", "Repeated work", "Chats where you typed a rule you also gave in another chat",
+    Metric("repeatedInstructions", "Repeated instructions", CONTEXT, "Chats where you typed a rule you also gave in another chat",
            "Chats that contain a rule you gave in 2 or more chats.", CHATS, "Saves time", topic="rule"),
-    Metric("pastedProcedures", "Repeated steps", "Repeated work", "Chats where you asked for the same steps as in another chat",
+    Metric("pastedProcedures", "Repeated steps", SETUP, "Chats where you asked for the same steps as in another chat",
            "Chats that contain a set of steps you asked for in 2 or more chats.", CHATS, "Saves time", topic="routine"),
-    Metric("memoryCoverage", "CLAUDE.md coverage", "Repeated work", "Active projects with a CLAUDE.md",
+    Metric("memoryCoverage", "CLAUDE.md coverage", CONTEXT, "Active projects with a CLAUDE.md",
            "Projects you worked in this period that have a CLAUDE.md, divided by all projects you worked in.", PERCENT, "Setup",
            target=100, higher=True, direct=True, minimum=1, area="Project memory", practicing=50),
-    Metric("memoryHealth", "CLAUDE.md health", "Repeated work", "CLAUDE.md files that are too long or repeat lines",
+    Metric("memoryHealth", "CLAUDE.md health", CONTEXT, "CLAUDE.md files that are too long or repeat lines",
            "CLAUDE.md files with more than 200 lines, or with the same rule twice, divided by all your CLAUDE.md files.", PERCENT, "Setup",
            target=0, direct=True, minimum=1),
-    Metric("powerFeatures", "Power features used", "Features and model", "Power features used, out of those that apply",
+    Metric("powerFeatures", "Power features used", SETUP, "Power features used, out of those that apply",
            "How many of these you used: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP servers, allow rules, /compact and headless runs. Worktrees count only if you use git.",
            PERCENT, "Setup", target=200 / 3, higher=True, whole=True, area="Features", practicing=100 / 3),
-    Metric("subagentUse", "Subagent use", "Features and model", "Sessions that used a subagent",
+    Metric("subagentUse", "Subagent use", CONTEXT, "Sessions that used a subagent",
            "Sessions where Claude started a subagent, divided by all sessions. Using one once is enough.", PERCENT, "Setup",
            target=0, higher=True, strict=True, direct=True, supports="Power features used"),
-    Metric("modelFit", "Model fit", "Features and model", "Chats with only quick, simple work on a top model",
+    Metric("modelFit", "Model fit", SETUP, "Chats with only quick, simple work on a top model",
            "Chats with 3 messages or fewer and 2 changed files or fewer, where every answer came from an Opus, Fable or Mythos model and Claude's review calls the work simple.",
            CHATS, "Saves usage", ease=0.7, mixed=True),
-    Metric("riskyRules", "Risky allow rules", "Safety", "Allow rules that are too wide",
+    Metric("riskyRules", "Risky allow rules", SAFETY, "Allow rules that are too wide",
            "Allow rules that let Claude run any shell command without asking, such as Bash(*), divided by all allow rules in your own settings and the projects you worked in.",
            PERCENT, "Safety", target=0, direct=True, minimum=0, urgent=2),
-    Metric("secretFiles", "Secret files touched", "Safety", "Sessions that opened a secret file",
+    Metric("secretFiles", "Secret files touched", SAFETY, "Sessions that opened a secret file",
            "Sessions where Claude showed or changed a key, password or .env file, divided by all sessions. Listing or copying one doesn't count, and a file opened inside a script can be missed.",
            PERCENT, "Safety", target=0, direct=True, minimum=1, urgent=1),
-    Metric("skipPermissions", "Skip-permissions mode", "Safety", "Sessions with permission checks off",
+    Metric("skipPermissions", "Skip-permissions mode", SAFETY, "Sessions with permission checks off",
            "Sessions with a message sent in the mode that turns all permission checks off, divided by all sessions. Auto mode and accept-edits mode don't count.",
            PERCENT, "Safety", target=0, direct=True, minimum=1, urgent=3),
 )
@@ -172,7 +180,7 @@ def reached(metric: Metric, value: float, goal: float | None = None) -> bool:
 
 def final_label(metric: Metric) -> str:
     if metric.kind == CHATS:
-        return "Not a habit"
+        return "1 chat or fewer"  # once is an accident, twice is a habit
     if metric.trend:
         return "Trend only"
     if metric.kind == SHARE:

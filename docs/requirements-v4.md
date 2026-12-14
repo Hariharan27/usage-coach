@@ -329,6 +329,8 @@ Every metric shows three numbers:
 4. **Target met: keep it.** The card shows "Keep it" and the final target stays.
 5. **Missed: same target again.** If next month's target is missed, it stays the same for another month. It never gets easier, and there is no penalty.
 6. **Thin evidence: no monthly target.** Metrics with too little data (FR9) show only the final target until there is enough.
+7. **Next month is the target: say so.** When next month's step is the final target, the table shows "Reach the target" in the Next month column instead of repeating it (decided Dec 14, 2026).
+8. **Chat-count metrics in plain words.** For metrics counted in chats, the target is "1 chat or fewer": once is an accident, twice is a habit. It replaces the earlier label "Not a habit" (decided Dec 14, 2026).
 
 Power features used moves in whole features: 6 of 12 now, target 8, so next month is 7 (58%).
 
@@ -377,7 +379,11 @@ Targets are the same for everyone, except Turns per task. **Current** and **next
 | 26 | Potential savings | Time that could still be saved | Under 5% | 14% | Under 5% |
 
 - **In percent:** all except Corrections per task and Turns per task, which are averages.
-- **By group:** 1–6 Prompts and corrections · 7–12 Long chats and wasted usage · 13–14 Planning and checking · 15–19 Repeated work · 20–22 Features and model · 23–25 Safety · 26 Result.
+- **By group (changed Dec 14, 2026):** the report shows four groups.
+  - **Prompt, how you ask and steer:** Clear prompts, Corrections, Long loops, Early stops, Messages per chat, Big work without a plan, Mistakes you had to find.
+  - **Context, what Claude carries in the chat:** Overlong sessions, Cold restarts, Cache breaks, Cache efficiency, Unused MCP servers, Long pasted text, Subagent use, CLAUDE.md coverage, CLAUDE.md health, Repeated instructions.
+  - **Setup, features and model:** Repeated steps, Power features used, Model fit.
+  - **Safety:** Risky allow rules, Secret files touched, Skip-permissions mode.
 - **New in v4, to confirm in discovery:** v3 had no target for Cost of corrections, Turns per task, Cache efficiency and Potential savings. The targets here are proposals. The other targets come from v3. Those v3 gave as counts of 0 are now 0%.
 
 ### 4.3 How each metric is counted

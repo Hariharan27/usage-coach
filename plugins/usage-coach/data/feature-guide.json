@@ -5,133 +5,375 @@
       "feature": "A specific prompt",
       "how": "Say what you want, the context and what a good result looks like. Use @ to include a file",
       "related": "Plan mode, CLAUDE.md",
-      "docs": "https://code.claude.com/docs/en/best-practices#write-a-specific-prompt"
+      "docs": "https://code.claude.com/docs/en/best-practices#write-a-specific-prompt",
+      "why": "When Claude has what it needs in the first message, it gets it right the first time and you skip the back-and-forth.",
+      "about": "A specific prompt says what you want, where it is, any limits, and how to tell it worked. Typing @ and a file name attaches that file, so Claude reads exactly the right one instead of searching for it.",
+      "pros": [
+        "Right result on the first try more often",
+        "Fewer correction messages, so less time and usage",
+        "Claude reads the right files instead of guessing"
+      ],
+      "example": {
+        "before": "fix the login bug",
+        "after": "Fix the 401 after token refresh in @src/auth/session.ts. Don't change the API. Run the auth tests to check."
+      }
     },
     "corrections": {
       "feature": "/clear and one better prompt",
       "how": "After two failed corrections, start fresh with what you learned in the first message",
       "related": "/rewind, plan mode",
-      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"
+      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session",
+      "why": "Every correction in a chat that has gone wrong adds more confusing history, so the next answer often gets worse, not better.",
+      "about": "/clear starts a fresh chat with an empty context. You then write one better first prompt that includes what you learned from the attempt that failed.",
+      "pros": [
+        "Removes the wrong attempts Claude was still reading",
+        "One clear prompt often beats several corrections",
+        "Saves usage, because the long history is not sent again"
+      ],
+      "example": {
+        "before": "No, not that. Still wrong. Try again but keep the header.",
+        "after": "/clear, then: Change only the footer in @layout.tsx. Keep the header as it is. Links must open in a new tab."
+      }
     },
     "longLoops": {
       "feature": "/clear or /rewind",
       "how": "Go back to before it went wrong, or start fresh, instead of a third correction",
       "related": "Plan mode",
-      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"
+      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session",
+      "why": "Three or more corrections on one request usually means the chat is stuck. More of the same rarely fixes it.",
+      "about": "/rewind, or pressing Esc twice, takes the chat back to an earlier message, and can put the code back too, so you try again from before it went wrong. /clear starts again with nothing.",
+      "pros": [
+        "Undo a wrong path without losing the good work before it",
+        "Code changes can be rolled back with the chat",
+        "Breaks the loop instead of adding to it"
+      ],
+      "example": {
+        "before": "A third \"that's still not right\" in the same chat",
+        "after": "/rewind to the message before the wrong turn, then ask again with the missing detail"
+      }
     },
     "earlyStops": {
       "feature": "Esc",
       "how": "Stop Claude as soon as it drifts, then redirect",
       "related": "/rewind",
-      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"
+      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session",
+      "why": "Stopping Claude the moment it heads the wrong way saves the time and usage of a long wrong answer.",
+      "about": "Pressing Esc stops Claude straight away and keeps the chat so far. You type a correction and it carries on from there.",
+      "pros": [
+        "Wrong work stops before it grows",
+        "Nothing is lost: the chat continues",
+        "A quick redirect costs far less than undoing a finished change"
+      ],
+      "example": {
+        "before": "Waiting for Claude to finish editing 12 files, then asking it to undo them",
+        "after": "Esc as soon as it opens the wrong file, then: Only change the checkout page."
+      }
     },
     "modelFit": {
       "feature": "/model",
       "how": "Use the everyday model for routine work",
       "related": "/effort",
-      "docs": "https://code.claude.com/docs/en/costs#choose-the-right-model"
+      "docs": "https://code.claude.com/docs/en/costs#choose-the-right-model",
+      "why": "Top models use more of your plan for each message. Quick, simple work gets the same result on the everyday model.",
+      "about": "/model switches the model for the chat. The everyday model, such as Sonnet, handles routine work well and faster. Keep the top model for hard design and coding.",
+      "pros": [
+        "Uses less of your plan",
+        "Faster answers on simple work",
+        "Saves the top model's limits for work that needs it"
+      ],
+      "example": {
+        "before": "Moving files into a folder on the top model",
+        "after": "/model, choose Sonnet, then move the files"
+      }
     },
     "overlong": {
       "feature": "/clear",
       "how": "Start fresh for each new task; /resume brings the old one back",
       "related": "/compact, /btw",
-      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session"
+      "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session",
+      "why": "When a chat gets too long, Claude shortens it automatically, and early details and the original goal can be lost.",
+      "about": "/clear starts a fresh chat for a new task. The old chat is kept, and /resume brings it back if you need it.",
+      "pros": [
+        "Each task starts focused",
+        "No silent loss of early details",
+        "Every message is cheaper, because less history is sent"
+      ],
+      "example": {
+        "before": "One chat for a bug fix, then a report, then a deploy",
+        "after": "/clear between each task"
+      }
     },
     "repeatedInstructions": {
       "feature": "CLAUDE.md, or an output style",
       "how": "Put project rules in CLAUDE.md. For length, tone or format, such as \"make it short\", set an output style",
       "related": "Hooks",
-      "docs": "https://code.claude.com/docs/en/features-overview#build-your-setup-over-time"
+      "docs": "https://code.claude.com/docs/en/features-overview#build-your-setup-over-time",
+      "why": "Rules you type again in each chat cost time, and when you forget one, Claude does it the other way.",
+      "about": "CLAUDE.md is a file Claude reads at the start of every chat: ~/.claude/CLAUDE.md for all your projects, or one in a project folder for that project. An output style sets how Claude replies, such as length and tone.",
+      "pros": [
+        "Say a rule once and every chat follows it",
+        "Fewer corrections when you forget to repeat it",
+        "A project's rules can be shared with the team through git"
+      ],
+      "example": {
+        "before": "Typing \"keep it short, no co-author line\" in chat after chat",
+        "after": "Those two rules written once in ~/.claude/CLAUDE.md"
+      }
     },
     "memoryCoverage": {
       "feature": "/init",
       "how": "Create a CLAUDE.md for the project, then trim it",
       "related": "Auto memory",
-      "docs": "https://code.claude.com/docs/en/memory"
+      "docs": "https://code.claude.com/docs/en/memory",
+      "why": "Without a CLAUDE.md, each chat starts by finding out the project again: its folders, commands and rules.",
+      "about": "/init reads your project and writes a starter CLAUDE.md with its structure and commands. You trim it and add your own rules. Claude reads it at the start of every chat in that folder.",
+      "pros": [
+        "Claude knows the project from the first message",
+        "Commands and rules are right every time",
+        "New teammates get the same context"
+      ],
+      "example": {
+        "before": "Explaining which folder holds the API at the start of each chat",
+        "after": "Run /init once, then add: Change only the ai/ folder."
+      }
     },
     "pastedBulk": {
       "feature": "@file",
       "how": "Point to the file and say what to look for",
       "related": "Subagents",
-      "docs": "https://code.claude.com/docs/en/best-practices#write-a-specific-prompt"
+      "docs": "https://code.claude.com/docs/en/best-practices#write-a-specific-prompt",
+      "why": "A long pasted text stays in the chat, so it adds to the usage of every later message and leaves less room for the work.",
+      "about": "Typing @ and a file name lets Claude open the file itself and read just what it needs. Say what to look for, so it doesn't read more than it has to.",
+      "pros": [
+        "Keeps the chat short and cheaper",
+        "Claude sees the real, current file",
+        "Works for logs, documents and code alike"
+      ],
+      "example": {
+        "before": "Pasting 400 lines of a log into the chat",
+        "after": "Find the first error in @logs/server.log and explain it."
+      }
     },
     "planning": {
       "feature": "Plan mode",
       "how": "Start with /plan, agree the approach, then let Claude edit",
       "related": "Subagents",
-      "docs": "https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode"
+      "docs": "https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode",
+      "why": "Bigger work started without an agreed plan often has to be redone when the scope turns out to be wrong.",
+      "about": "In plan mode Claude can read and explore but not change files. It proposes a plan, you adjust it, and it starts editing only when you approve. Turn it on with Shift+Tab or /plan.",
+      "pros": [
+        "Scope is agreed before any code is written",
+        "Mistakes are caught while they are cheap to fix",
+        "You stay in control of bigger changes"
+      ],
+      "example": {
+        "before": "Build the demo with the question list.",
+        "after": "In plan mode: Plan the demo. List the questions you will use and wait for my OK."
+      }
     },
     "checking": {
       "feature": "A check Claude can run",
       "how": "Ask for the test, build or comparison that proves the change",
       "related": "Stop hook, CLAUDE.md",
-      "docs": "https://code.claude.com/docs/en/best-practices#give-claude-a-check-to-run"
+      "docs": "https://code.claude.com/docs/en/best-practices#give-claude-a-check-to-run",
+      "why": "When Claude doesn't check its own work, you become the tester, and each mistake costs another round.",
+      "about": "Give Claude a check it can run: a test, a build, a script or a side-by-side comparison. It runs the check before saying it's done, and fixes what fails.",
+      "pros": [
+        "Claude finds its own mistakes first",
+        "You get work that is proven, not just written",
+        "Fewer rounds of \"it doesn't work\""
+      ],
+      "example": {
+        "before": "Add a share button.",
+        "after": "Add a share button, then open the page, click it, and show me that it opens the share dialog."
+      }
     },
     "pastedProcedures": {
       "feature": "Skill",
       "how": "Save the steps once and run them with one command",
       "related": "Hooks, scheduled tasks",
-      "docs": "https://code.claude.com/docs/en/skills#create-your-first-skill"
+      "docs": "https://code.claude.com/docs/en/skills#create-your-first-skill",
+      "why": "Explaining the same steps again in each chat costs time, and small differences each time give different results.",
+      "about": "A skill is a saved set of instructions: a folder with a SKILL.md file. You run it by typing its name as a command, such as /ship, and Claude follows the same steps every time.",
+      "pros": [
+        "Steps are written once and run with one command",
+        "Same result every time, with your rules built in",
+        "Can be shared with the team"
+      ],
+      "example": {
+        "before": "Typing \"commit, push and update the PR, without the co-author line\" again",
+        "after": "/ship"
+      }
     },
     "riskyRules": {
       "feature": "Permission rules",
       "how": "Replace wildcards with the exact commands used",
       "related": "Auto mode, sandboxing",
-      "docs": "https://code.claude.com/docs/en/permissions"
+      "docs": "https://code.claude.com/docs/en/permissions",
+      "why": "A wide allow rule, such as one that allows every command, lets Claude run things without asking, including ones you would want to check.",
+      "about": "Permission rules in settings.json decide which tools and commands Claude may use without asking. Exact rules, such as Bash(npm test), allow only what you meant.",
+      "pros": [
+        "Fewer prompts for safe, known commands",
+        "Risky commands still ask first",
+        "Easy to read and review"
+      ],
+      "example": {
+        "before": "An allow rule of Bash(*)",
+        "after": "Allow rules of Bash(npm test) and Bash(npm run lint)"
+      }
     },
     "secretFiles": {
       "feature": "A deny rule",
       "how": "Add a Read deny rule for the file",
       "related": "Sandboxing",
-      "docs": "https://code.claude.com/docs/en/permissions"
+      "docs": "https://code.claude.com/docs/en/permissions",
+      "why": "When Claude reads a .env or key file, the secrets in it go into the chat and its logs on your computer.",
+      "about": "A deny rule in settings.json stops Claude from reading a file, for example Read(./.env). Your app still loads the file as normal; only Claude can't open it.",
+      "pros": [
+        "Keys stay out of chats and logs",
+        "Works in every chat without remembering",
+        "Your app is not affected"
+      ],
+      "example": {
+        "before": "Claude opens .env to check a key",
+        "after": "A deny rule of Read(./.env), and you tell Claude only that the key was updated"
+      }
     },
     "skipPermissions": {
       "feature": "Auto mode or allow rules",
       "how": "Keep checks on and pre-approve safe commands",
       "related": "Sandboxing",
-      "docs": "https://code.claude.com/docs/en/permission-modes"
+      "docs": "https://code.claude.com/docs/en/permission-modes",
+      "why": "With permission checks off, Claude can run any command or change any file without asking, including ones that can't be undone.",
+      "about": "Allow rules approve in advance the safe commands you use often, so prompts stay rare while the checks stay on. Auto mode lets Claude work with fewer prompts while risky actions are still checked.",
+      "pros": [
+        "Far fewer prompts, still safe",
+        "Risky actions still ask first",
+        "A clear list of what is allowed"
+      ],
+      "example": {
+        "before": "Starting Claude with --dangerously-skip-permissions",
+        "after": "Allow rules for your test, build and git status commands"
+      }
     },
     "coldRestarts": {
       "feature": "/compact before a break",
       "how": "Compact at a natural stop, while the cache is still warm",
       "related": "/clear, /resume",
-      "docs": "https://code.claude.com/docs/en/prompt-caching#cache-lifetime"
+      "docs": "https://code.claude.com/docs/en/prompt-caching#cache-lifetime",
+      "why": "After a long break the cache has expired, so your next message makes Claude read the whole long chat again at full cost.",
+      "about": "/compact replaces the long chat with a short summary. Done before a break, your next message starts from the summary instead of the whole history. You can say what to keep.",
+      "pros": [
+        "Coming back after a break is faster and cheaper",
+        "Keeps the decisions, drops the noise",
+        "You choose what the summary keeps"
+      ],
+      "example": {
+        "before": "Leaving a long chat over lunch, then carrying on",
+        "after": "/compact keep the open decisions and file paths, then take the break"
+      }
     },
     "cacheBreaks": {
       "feature": "Choose the model at the start",
       "how": "Set model and effort before the first prompt, not mid-task",
       "related": "/effort",
-      "docs": "https://code.claude.com/docs/en/prompt-caching#switching-models"
+      "docs": "https://code.claude.com/docs/en/prompt-caching#switching-models",
+      "why": "Changing the model partway through a chat throws the cache away, so Claude reads everything again at full cost.",
+      "about": "Choose the model with /model, and the effort with /effort, before your first message. The cache then builds once and keeps being reused.",
+      "pros": [
+        "Every later message stays cheaper",
+        "Answers stay consistent",
+        "Nothing to remember mid-task"
+      ],
+      "example": {
+        "before": "Switching to the top model halfway through a long chat",
+        "after": "Starting a new chat on the top model with a short summary"
+      }
     },
     "cacheEfficiency": {
       "feature": "Fewer mid-task changes",
       "how": "Keep one model and effort level; compact between tasks",
       "related": "/usage",
-      "docs": "https://code.claude.com/docs/en/prompt-caching"
+      "docs": "https://code.claude.com/docs/en/prompt-caching",
+      "why": "Reusing the cache makes long chats much cheaper, and changes partway through a task break it.",
+      "about": "Prompt caching reuses the part of the chat Claude has already read. Keeping one model and effort level in a chat, and compacting between tasks, keeps it working.",
+      "pros": [
+        "Lower usage on long chats",
+        "Faster replies",
+        "No change to how you work"
+      ],
+      "example": {
+        "before": "Changing the effort level several times in one chat",
+        "after": "Setting it once at the start"
+      }
     },
     "unusedServers": {
       "feature": "/mcp",
       "how": "Turn off servers you don't use",
       "related": "/context",
-      "docs": "https://code.claude.com/docs/en/mcp#disable-a-server-without-removing-it"
+      "docs": "https://code.claude.com/docs/en/mcp#disable-a-server-without-removing-it",
+      "why": "Every connected MCP server can add its tools to each chat, which takes space and usage even when you never call it.",
+      "about": "/mcp lists your MCP servers and lets you turn one off without removing it, so you can turn it back on when you need it.",
+      "pros": [
+        "Smaller, cheaper chats",
+        "Fewer wrong tool choices",
+        "Easy to turn back on"
+      ],
+      "example": {
+        "before": "Five servers connected, two of them used",
+        "after": "The other three turned off in /mcp"
+      }
     },
     "memoryHealth": {
       "feature": "A shorter CLAUDE.md",
       "how": "Keep it under 200 lines; move procedures into skills",
       "related": "Path-scoped rules, /doctor",
-      "docs": "https://code.claude.com/docs/en/best-practices#keep-claude-md-short"
+      "docs": "https://code.claude.com/docs/en/best-practices#keep-claude-md-short",
+      "why": "A long or repetitive CLAUDE.md is read in every chat, uses more of your plan, and important rules get lost among the rest.",
+      "about": "A short CLAUDE.md keeps only what Claude needs every time. Step-by-step procedures move into skills, which load only when they are used.",
+      "pros": [
+        "Important rules are followed more reliably",
+        "Less usage in every chat",
+        "Easier to keep up to date"
+      ],
+      "example": {
+        "before": "A 400-line CLAUDE.md with the full deploy steps",
+        "after": "Under 200 lines, with the deploy steps in a /deploy skill"
+      }
     },
     "powerFeatures": {
       "feature": "The feature that fits work already done",
       "how": "Try one, chosen from the person's own tasks",
       "related": "/powerup",
-      "docs": "https://code.claude.com/docs/en/features-overview#match-features-to-your-goal"
+      "docs": "https://code.claude.com/docs/en/features-overview#match-features-to-your-goal",
+      "why": "Features such as plan mode, hooks, skills and worktrees remove whole kinds of repeated work, but only once you use them.",
+      "about": "Each power feature fits one kind of work: plan mode for bigger changes, skills for repeated steps, hooks for checks that must always run, and worktrees for several branches at once. Pick one that fits work you already do and use it for a week.",
+      "pros": [
+        "Each one removes a whole kind of repeated work",
+        "Small to start: one feature at a time",
+        "Builds a setup that keeps paying off"
+      ],
+      "example": {
+        "before": "Switching one checkout between three branches",
+        "after": "A worktree for each branch, each in its own folder"
+      }
     },
     "subagentUse": {
       "feature": "Subagents",
       "how": "Ask Claude to use a subagent for wide searches and side tasks",
       "related": "Worktrees",
-      "docs": "https://code.claude.com/docs/en/sub-agents"
+      "docs": "https://code.claude.com/docs/en/sub-agents",
+      "why": "Wide searches and side tasks fill the main chat with output you don't need afterwards.",
+      "about": "A subagent is a helper Claude starts with its own separate context. It does the search or side task and sends back only the result, so your main chat stays short.",
+      "pros": [
+        "The main chat stays focused and cheaper",
+        "Several searches can run at once",
+        "Only the conclusion comes back"
+      ],
+      "example": {
+        "before": "Claude reading 30 files in your main chat to find one setting",
+        "after": "Use a subagent to find where the timeout is set and tell me the file."
+      }
     }
   }
 }

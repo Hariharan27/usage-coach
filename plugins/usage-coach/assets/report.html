@@ -61,6 +61,8 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
   const facts = pairs => el("dl", {}, ...pairs.flatMap(([term, ...content]) => [el("dt", {}, term), el("dd", {}, ...content)]));
   const part = (title, ...content) => el("section", {className: "part"}, el("h3", {}, title), ...content);
   const docs = guide => p("", "small").appendChild(el("a", {href: guide.docs, target: "_blank", rel: "noopener noreferrer"}, `Claude docs: ${guide.feature}`)).parentNode;
+  // The fixed guide page sits next to this report. It opens in the same tab, so Back returns here.
+  const guideLink = (m, text) => el("a", {href: `${data.helper}#m-${encodeURIComponent(m.id)}`, className: "small", title: `What ${m.name} measures and the feature that helps`}, text);
   const lower = text => text.replace(/^(Under|In|Not) /, word => word.toLowerCase());
   const goal = m => {
     const target = lower(m.target);
@@ -99,7 +101,8 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
   }
 
   const feature = m => [part(m.met ? "Feature coach: what keeps it there" : "Feature coach: the best Claude feature for this",
-    facts([["Best feature", el("strong", {}, m.guide.feature)], ["How to use it", m.guide.how], ["Related", m.guide.related]]), docs(m.guide))];
+    facts([["Best feature", el("strong", {}, m.guide.feature)], ["How to use it", m.guide.how], ["Related", m.guide.related]]), docs(m.guide),
+    p("", "small").appendChild(guideLink(m, "ⓘ About this feature: what it is, its pros and an example")).parentNode)];
 
   function draft(x) {
     const text = el("pre", {tabIndex: 0}, x.text);
@@ -138,12 +141,12 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
     parts.push(...coaching(m));
     for (const x of m.better) parts.push(part("Prompt and loop coach: ask it this way", facts([["You asked", el("q", {}, x.asked)], ["Better", el("q", {}, x.text)]])));
     if (m.guide) parts.push(...feature(m));
-    parts.push(part("How this is counted", p(`${m.counted} Source: ${m.source[0].toLowerCase()}${m.source.slice(1)}.${m.exact ? "" : " This is a view on your chats, not an exact score, so check it against your own examples."}`, "small soft")));
+    parts.push(part("How this is counted", p(`${m.counted} Source: ${m.source.startsWith("Claude") ? m.source : m.source[0].toLowerCase() + m.source.slice(1)}.${m.exact ? "" : " This is a view on your chats, not an exact score, so check it against your own examples."}`, "small soft")));
     return parts;
   }
 
   function metrics() {
-    const bodies = [...new Set(data.metrics.map(m => m.group))].map(group => el("tbody", {}, el("tr", {}, el("th", {scope: "rowgroup", colSpan: 4, className: "soft"}, group)),
+    const bodies = data.groups.map(group => el("tbody", {}, el("tr", {}, el("th", {scope: "rowgroup", colSpan: 4, className: "soft"}, group)),
       ...data.metrics.filter(m => m.group === group).flatMap(m => {
         const id = `detail-${m.id}`;
         const button = el("button", {type: "button", className: "open"}, m.name);
@@ -151,10 +154,10 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
         button.setAttribute("aria-controls", id);
         const detail = el("tr", {id, className: "detail", hidden: true}, el("td", {colSpan: 4}, ...drillDown(m)));
         button.addEventListener("click", () => { detail.hidden = !detail.hidden; button.setAttribute("aria-expanded", String(!detail.hidden)); });
-        return [el("tr", {}, el("th", {scope: "row"}, button, el("div", {className: "soft small", style: "font-weight:400"}, m.measure)),
-          cell("Now", m.now), cell("Next month", m.met ? badge("Keep it", "advanced") : m.next ?? "Set when there is enough data"), cell("Target", m.target)), detail];
+        return [el("tr", {}, el("th", {scope: "row"}, button, " ", guideLink(m, "ⓘ"), el("div", {className: "soft small", style: "font-weight:400"}, m.measure)),
+          cell("Now", m.now), cell("Next month", m.met ? badge("Keep it", "advanced") : m.nextShown ?? "Set when there is enough data"), cell("Target", m.target)), detail];
       })));
-    return [el("h2", {}, "Your metrics: now, next month and target"), el("table", {}, el("caption", {}, "Click a metric to see your own examples and what to do."), header(["Metric", "Now", "Next month", "Target"]), ...bodies)];
+    return [el("h2", {}, "Your metrics: now, next month and target"), el("table", {}, el("caption", {}, "Click a metric to see your own examples and what to do. Click ⓘ for what it measures and the feature that helps."), header(["Metric", "Now", "Next month", "Target"]), ...bodies)];
   }
 
   function about() {

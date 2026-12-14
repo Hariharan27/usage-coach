@@ -22,7 +22,7 @@ from usage_coach.insights import Facet, find_claude, read_facets, refresh_insigh
 from usage_coach.logs import Session, has_claude_md, is_real_project, read_sessions
 from usage_coach.metrics import Analysis, analyse
 from usage_coach.redact import snippet
-from usage_coach.report import findings_for, open_page, parse_advice, render_page, report_data
+from usage_coach.report import HELPER, findings_for, helper_data, open_page, parse_advice, render_page, report_data
 from usage_coach.review import REVIEW_VERSION, Chat, chats_from, pages, parse_reviews, print_page
 from usage_coach.setup import Setup, read_setup
 from usage_coach.store import CoachError, Store, claude_dir
@@ -197,8 +197,12 @@ class Coach:
         findings = self._findings(context, analysis)
         advice = parse_advice(read_input(), findings) if findings else {}
         created = int(time.time() * 1000)
-        data = report_data(analysis, advice, self._guide(), [item for chat in context.chats for item in chat.items], run, created)
+        guide = self._guide()
+        data = report_data(analysis, advice, guide, [item for chat in context.chats for item in chat.items], run, created)
         page = render_page((ROOT / "assets" / "report.html").read_text(encoding="utf-8"), data)
+        # The guide page sits next to the report, so the report's links to it work from disk.
+        helper = render_page((ROOT / "assets" / "helper.html").read_text(encoding="utf-8"), helper_data(guide))
+        self.store.write(f"reports/{HELPER}", helper)
         path = self.store.write(f"reports/usage-coach-{local_date(created)}{'-project' if run['project'] else ''}.html", page)
         if not run["project"]:
             month = local_date(run["until"])[:7]
@@ -210,7 +214,7 @@ class Coach:
         if not self.options.no_open:
             open_page(path)
         show({
-            "report": str(path), "top": [result.metric.name for result in analysis.ranked[:3]],
+            "report": str(path), "guide": str(path.with_name(HELPER)), "top": [result.metric.name for result in analysis.ranked[:3]],
             "metrics": [{"name": result.metric.name, **{key: result.goal[key] for key in ("now", "next", "target")}} for result in analysis.results],
         })
 
