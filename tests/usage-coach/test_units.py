@@ -991,6 +991,55 @@ class AutomationCard(SandboxCase):
         self.assertEqual((result.goal["now"], result.level["name"], result.why), ("0 runs", "Basic", "claude -p did not run in this period."))
 
 
+class ResultsCard(SandboxCase):
+    """R1 Work committed and R2 Time to result."""
+
+    def test_the_log_reader_knows_which_changes_are_in_a_git_project(self):
+        repo, loose = self.root / "repo", self.root / "notes"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "src").mkdir()
+        loose.mkdir()
+        for files, expected in (([repo / "src" / "a.py"], True), ([loose / "draft.md"], False), ([loose / "draft.md", repo / "gone" / "b.py"], True)):
+            with self.subTest(files):
+                write_log(self.root / "logs", "a", [human(START, "Change it"), *(one for path in files for one in tool(START, "Write", file_path=str(path)))])
+                [session] = read_sessions(self.root / "logs", START - DAY, START + DAY)[0]
+                self.assertEqual(session.work["editedInGit"], expected, "a folder that is gone is checked by its parents")
+
+    def results(self, works):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"], work=work_summary(**work)) for i, work in enumerate(works)]
+        for session in sessions:
+            session.turns[1].at = START + 30 * MINUTE
+        chats = chats_from(sessions)
+        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        return {result.metric.id: result for result in analysis.results}
+
+    def test_work_committed_counts_only_changes_in_a_git_project(self):
+        changed = {"edited": ["/r/a.py"], "editedInGit": True, "lastEditAt": START + 40 * MINUTE}
+        works = [dict(changed, commits=[START + 50 * MINUTE])] * 3 + [dict(changed, commits=[START + 10 * MINUTE])] + [changed] \
+            + [{"edited": ["/n/draft.md"], "editedInGit": False, "lastEditAt": START + MINUTE}] * 5
+        result = self.results(works)["workCommitted"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (60, "60%", "Advanced"), "the 5 chats outside git are left out")
+        works[0] = works[3]
+        result = self.results(works)["workCommitted"]
+        self.assertEqual((result.value, result.level["name"]), (40, "Practicing"))
+        self.assertEqual(result.why, "In 3 of 5 sessions that changed files in a git project, the work was not committed after the last change.")
+        self.assertEqual({found.item.turn.id for found in result.evidence}, {"s0b", "s3b", "s4b"}, "a commit before the last change does not count; examples point at the last change")
+        none = self.results([{"edited": ["/n/draft.md"], "editedInGit": False}] * 5)["workCommitted"]
+        self.assertEqual((none.goal["now"], none.level), ("Not enough data yet", None))
+
+    def test_time_to_result_is_the_middle_chat_to_a_passing_check_or_commit(self):
+        works = [{"checks": [{"at": START + 5 * MINUTE, "passed": False}, {"at": START + 8 * MINUTE, "passed": True}]},
+                 {"commits": [START - MINUTE, START + 12 * MINUTE]}, {"checks": [{"at": START + 90 * MINUTE, "passed": True}]},
+                 {"commits": [START + 15 * MINUTE]}, {"commits": [START + 4 * MINUTE]},
+                 {"checks": [{"at": START + 3 * MINUTE, "passed": False}]}, {}]
+        result = self.results(works)["timeToResult"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (12, "12 minutes", "Advanced"))
+        self.assertEqual(len(result.evidence), 0, "the middle chat meets the target, so no examples")
+        slow = self.results(works[:2] + [works[2]] * 3)["timeToResult"]
+        self.assertEqual((slow.value, slow.level["name"]), (90, "Basic"))
+        self.assertEqual({found.happened for found in slow.evidence}, {"It took 90 minutes to reach a passing check or a commit."})
+
+
 class Reviews(unittest.TestCase):
     GOOD = ["# 1", "about: Fix the total. password: hunter2", "prompting: Practicing", "steering: advanced", "work: Simple", "note 2 prompt: The page: not named", "rule #1: Keep it short",
             "routine 2: Build and install", "goal: yes", "done: No", "example: none", "restart: none", "correction 2: Clear", "bundled #1", "mistake 2: Edited the wrong file",

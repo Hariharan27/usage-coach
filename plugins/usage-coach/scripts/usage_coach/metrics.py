@@ -215,7 +215,8 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     runs = sum(work[session].get("headlessRuns", 0) for session in sessions) + sum(HEADLESS in session.features for session in sessions)
     quick = [session for session in sessions if len(session.turns) <= QUICK_MESSAGES and session.files_changed <= QUICK_FILES]
     oversized = [session for session in quick if session not in demanding and session.models and all(map(is_top_model, session.models))]
-    uncommitted = [session for session in edited if not any(at >= (work[session].get("lastEditAt") or 0) for at in work[session].get("commits", []))]
+    in_git = [session for session in edited if work[session].get("editedInGit")]
+    uncommitted = [session for session in in_git if not any(at >= (work[session].get("lastEditAt") or 0) for at in work[session].get("commits", []))]
 
     minutes: dict[Session, float] = {}
     for session in sessions:
@@ -269,8 +270,8 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
         "modelFit": (len(quick), _percent(len(oversized), len(quick)), share(oversized),
                      f"In {len(oversized)} of {len(quick)} short sessions, the work was quick and simple, but a top model did it.",
                      [Evidence(first(session), f'Quick, simple work, done by {" and ".join(session.models)}.') for session in oversized]),
-        "workCommitted": (len(edited), _percent(len(edited) - len(uncommitted), len(edited)), share(uncommitted),
-                          f"In {len(uncommitted)} of {len(edited)} sessions with changes, the work was not committed after the last change.",
+        "workCommitted": (len(in_git), _percent(len(in_git) - len(uncommitted), len(in_git)), share(uncommitted),
+                          f"In {len(uncommitted)} of {len(in_git)} sessions that changed files in a git project, the work was not committed after the last change.",
                           [Evidence(_item_at(session, work[session].get("lastEditAt"), by_turn), "Files were changed here, but the work was not committed afterwards.")
                            for session in uncommitted]),
         "timeToResult": (len(minutes), middle, share(slow),

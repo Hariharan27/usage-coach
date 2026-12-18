@@ -206,7 +206,7 @@ METRICS = (
              "Saves usage", 10, 30, strict=True, ease=0.7, mixed=True),
     # Results
     _percent("workCommitted", "Work committed", RESULTS, "Coding sessions that ended with a git commit",
-             "Sessions that changed a file and made a git commit after the last change, out of all sessions that changed a file.", "Saves time", 60, 30,
+             "Sessions that changed a file in a git project and made a git commit after the last change, out of all sessions that changed a file in a git project.", "Saves time", 60, 30,
              higher=True, ease=0.7),
     _number("timeToResult", "Time to result", RESULTS, "Minutes from the first message to a passing check or a commit",
             "The middle time, from the first message of a session to its first passing test, lint, type check or build, or its first commit, over all sessions that reached one.",

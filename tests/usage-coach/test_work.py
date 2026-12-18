@@ -308,7 +308,7 @@ class Robustness(unittest.TestCase):
         summary = at_times((START, human(START, "go", permissionMode="plan")), (START + MINUTE, tool(START, "Read", file_path="a.py")),
                            (START + 2 * MINUTE, tool(START, "Edit", file_path="a.py")), (START + 3 * MINUTE, bash(START, "pytest && git commit -m x")))
         self.assertEqual(set(summary), {"edited", "editedExisting", "readFirst", "planBeforeEdit", "firstEditAt", "lastEditAt", "checks",
-                                        "commits", "toolCalls", "toolErrors", "searches", "widestSearch", "widestSearchAt", "delegated", "destructive",
+                                        "editedInGit", "commits", "toolCalls", "toolErrors", "searches", "widestSearch", "widestSearchAt", "delegated", "destructive",
                                         "headlessRuns", "skillsRun", "skillsUsed"})
         self.assertEqual(json.loads(json.dumps(summary)), summary)
         self.assertEqual(summary["commits"], [START + 3 * MINUTE])

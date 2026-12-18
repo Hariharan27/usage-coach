@@ -7,6 +7,7 @@ import re
 import shlex
 import tempfile
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from .activity import COACH, TypedSkills
@@ -147,6 +148,13 @@ def _destructive(words: list[str]) -> list[str]:
     if recursive and force and not all(_is_temporary(path) for path in paths):
         return ["rm -rf"]
     return []
+
+
+@lru_cache(maxsize=4096)
+def _in_git(folder: str) -> bool:
+    """Whether a folder is inside a git project. The folder need not exist any more: its parents are checked."""
+    path = Path(folder)
+    return any((parent / ".git").exists() for parent in (path, *path.parents))
 
 
 def _is_headless(words: list[str]) -> bool:
@@ -294,6 +302,8 @@ class WorkWatch:
     def summary(self) -> dict[str, Any]:
         return {
             "edited": list(self.edited),
+            # Only a change inside a git project can be committed, so Work committed counts these chats alone.
+            "editedInGit": any(_in_git(os.path.dirname(path)) for path in self.edited if os.path.isabs(path)),
             "editedExisting": list(self.edited_existing),
             "readFirst": list(self.read_first),
             "planBeforeEdit": self.plan_before_edit,

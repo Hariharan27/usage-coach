@@ -91,7 +91,7 @@
 
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
-| R1 | Work committed | Coding sessions that ended with a git commit | Insights · E | Under 30% | 30% to under 60% | 60% or more *(proposed)* | Finish each task to a small commit; ask Claude to commit when the check passes |
+| R1 | Work committed | Coding sessions that ended with a git commit (only sessions that changed files in a git project) | Insights · E | Under 30% | 30% to under 60% | 60% or more *(proposed)* | Finish each task to a small commit; ask Claude to commit when the check passes |
 | R2 | Time to result | Median minutes from the first prompt to a passing check or a commit | Logs · E | Over 45 min | 20 to 45 min | Under 20 min *(proposed)* | Clear first prompt + a check to run: both shorten the path to a result |
 
 ## 8. Safety: a gate
