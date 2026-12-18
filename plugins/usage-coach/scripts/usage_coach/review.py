@@ -17,6 +17,8 @@ from .store import CoachError
 
 # Raise this when the review guide changes, so old reviews are not mixed with new ones.
 REVIEW_VERSION = 3
+# Not raised for the clearer definition of a correction (2026-12-18): the person chose to keep the saved reviews and
+# apply it from the next run, so one month may count draft edits that later months leave out.
 RATINGS = {name.lower(): value for value, name in enumerate(LEVELS)}
 RATED = {"prompting": "prompt", "steering": "steering"}  # each rating, and the topic that belongs to it
 WORK = ("simple", "demanding")  # whether a smaller model could have done it just as well

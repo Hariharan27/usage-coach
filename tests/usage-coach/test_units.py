@@ -18,7 +18,7 @@ from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, r
 
 from usage_coach.activity import is_top_model
 from usage_coach.drafts import personal_target, project_targets
-from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, progress_for
+from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
 from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_paste, is_real_project, points_to_source, project_for, read_sessions
 from usage_coach.metrics import analyse
@@ -818,6 +818,50 @@ class PlanningCard(unittest.TestCase):
         result = self.results([{"toolCalls": 100, "toolErrors": 3}, {"toolCalls": 100, "toolErrors": 9}, {"toolCalls": 0}] + [{}] * 2)["toolErrors"]
         self.assertEqual((result.value, result.goal["now"], result.level["name"]), (6, "6%", "Practicing"))
         self.assertEqual(len(result.evidence), 2, "only chats with 3 or more failed calls are shown")
+
+
+class SteeringCard(unittest.TestCase):
+    """S1, S4 and S5 come from the correction and restart lines of Claude's review; S2 and S3 have their own tests above."""
+
+    def results(self, reviews):
+        sessions = [make_session(f"s{i}", [f"s{i}{t}" for t in "abcd"]) for i in range(len(reviews))]
+        chats = chats_from(sessions)
+        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, [], None, Setup(features=list(FEATURES)))
+        return {result.metric.id: result for result in analysis.results}
+
+    def test_numbers_read_as_a_person_says_them(self):
+        self.assertEqual([number_text(value, "per chat") for value in (0, 0.94, 1, 2.94, 2.96, 12.4)],
+                         ["0 per chat", "0.9 per chat", "1 per chat", "2.9 per chat", "3 per chat", "12 per chat"])
+        self.assertEqual([number_text(value, "hours") for value in (1, 1.04, 36.5, 1500)], ["1 hour", "1 hour", "37 hours", "1,500 hours"])
+
+    def test_corrections_per_session_is_the_average_over_all_chats(self):
+        reviews = [make_review(corrections=[("s0a", True), ("s0b", True), ("s0c", False)]), make_review(corrections=[("s1b", True), ("s1c", True)]),
+                   make_review(corrections=[("s2b", True)])] + [make_review()] * 7
+        result = self.results(reviews)["correctionsPerSession"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (0.6, "0.6 per chat", "Advanced"))
+        reviews[3:6] = [make_review(corrections=[(f"s{i}b", True), (f"s{i}c", True), (f"s{i}d", True)]) for i in range(3, 6)]
+        result = self.results(reviews)["correctionsPerSession"]
+        self.assertEqual((result.goal["now"], result.level["name"], result.level["closeTo"]), ("1.5 per chat", "Practicing", None), "a number is never 'close to' a level")
+        self.assertEqual((result.goal["target"], result.why), ("Under 1.5 per chat", "Claude's review found 15 corrections in 10 chats."))
+        self.assertEqual({found.item.session.id for found in result.evidence}, {"s0", "s1", "s3", "s4", "s5"}, "only chats with 2 or more corrections")
+        self.assertFalse(result.metric.exact)
+
+    def test_correction_quality_is_the_share_of_clear_corrections(self):
+        reviews = [make_review(corrections=[("s0a", True), ("s0b", False)]), make_review(corrections=[("s1a", True), ("s1b", True), ("s1c", False)])] + [make_review()] * 3
+        result = self.results(reviews)["correctionQuality"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (60, "60%", "Practicing"))
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s0b", "s1c"], "the vague ones")
+        self.assertEqual(result.why, "2 of 5 corrections said something was wrong, but not what was expected.")
+        none = self.results([make_review()] * 5)["correctionQuality"]
+        self.assertEqual((none.goal["now"], none.level), ("Not enough data yet", None), "no corrections, nothing to judge")
+
+    def test_fresh_restart_looks_only_at_chats_that_got_stuck(self):
+        reviews = [make_review(restart="yes")] * 2 + [make_review(restart="no")] * 3 + [make_review()] * 5
+        result = self.results(reviews)["freshRestart"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (40, "40%", "Practicing"))
+        self.assertEqual(len(result.evidence), 3)
+        thin = self.results([make_review(restart="no")] * 4 + [make_review()] * 6)["freshRestart"]
+        self.assertEqual(thin.level, None, "4 stuck chats are too few for a number")
 
 
 class Reviews(unittest.TestCase):
