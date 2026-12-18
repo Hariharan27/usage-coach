@@ -864,6 +864,37 @@ class SteeringCard(unittest.TestCase):
         self.assertEqual(thin.level, None, "4 stuck chats are too few for a number")
 
 
+class ContextCard(SandboxCase):
+    """X6 Side work delegated. X1 to X5 have their own tests in Cache and Numbers."""
+
+    def test_the_log_reader_counts_searches_per_request(self):
+        records = [human(START, "Find where totals are worked out")]
+        records += [one for i in range(5) for one in tool(START + i * 1000, "Grep", pattern=f"total{i}")]
+        records += [human(START + MINUTE, "Now fix it"), *tool(START + MINUTE + 1000, "Grep", pattern="fix")]
+        write_log(self.root, "a", records)
+        [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
+        self.assertEqual((session.work["searches"], session.work["widestSearch"], session.work["widestSearchAt"]), (6, 5, START))
+
+    def results(self, works):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"], work=work_summary(**work)) for i, work in enumerate(works)]
+        for session in sessions:
+            session.turns[1].at = START + MINUTE
+        chats = chats_from(sessions)
+        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES)))
+        return {result.metric.id: result for result in analysis.results}
+
+    def test_side_work_looks_at_requests_that_needed_5_or_more_searches(self):
+        wide = {"searches": 40, "widestSearch": 6, "widestSearchAt": START + MINUTE}
+        spread = {"searches": 40, "widestSearch": 4}  # many searches, but never 5 for one request
+        result = self.results([dict(wide, delegated=True)] * 2 + [wide] * 3 + [spread] * 5)["sideWork"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (40, "40%", "Advanced"))
+        result = self.results([dict(wide, delegated=True)] + [wide] * 4 + [spread] * 5)["sideWork"]
+        self.assertEqual((result.value, result.level["name"]), (20, "Practicing"))
+        self.assertEqual({found.item.turn.id for found in result.evidence}, {"s1b", "s2b", "s3b", "s4b"}, "the request that needed the searches")
+        self.assertEqual(result.evidence[0].happened, "One request here made Claude search 6 times by itself instead of handing it to a subagent.")
+        self.assertIn("where one request needed 5 or more searches", result.why)
+
+
 class Reviews(unittest.TestCase):
     GOOD = ["# 1", "about: Fix the total. password: hunter2", "prompting: Practicing", "steering: advanced", "work: Simple", "note 2 prompt: The page: not named", "rule #1: Keep it short",
             "routine 2: Build and install", "goal: yes", "done: No", "example: none", "restart: none", "correction 2: Clear", "bundled #1", "mistake 2: Edited the wrong file",

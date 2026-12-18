@@ -65,7 +65,7 @@
 | X3 | Cache breaks | Sessions where the model was switched mid-way | Logs · E | Over 10% | Over 0% to 10% | 0% | Choose the model at the start, not mid-task |
 | X4 | Cache efficiency | Input read from the cache | Logs · E | Under 70% | 70% to under 90% | 90% or more *(proposed)* | Keep one model per session; avoid long idle gaps |
 | X5 | Unused MCP servers | Connected servers never called in the period | Config + Logs · E | Over 50% | Over 0% to 50% | 0% | Turn off unused servers with `/mcp` |
-| X6 | Side work delegated | Sessions with wide searches that handed them to a subagent | Logs · E | Under 10% | 10% to under 40% | 40% or more *(proposed)* | "Use a subagent to find where X is handled" |
+| X6 | Side work delegated | Sessions with wide searches that handed them to a subagent (a wide search: one request that needs 5 or more searches) | Logs · E | Under 10% | 10% to under 40% | 40% or more *(proposed)* | "Use a subagent to find where X is handled" |
 
 ## 5. Project memory: say it once
 

@@ -182,6 +182,20 @@ class Searches(unittest.TestCase):
     def test_one_count_per_call(self):
         self.assertEqual(watch(bash(START, "grep a f | grep b"))["searches"], 1)
 
+    def test_the_widest_search_is_the_most_one_request_needed(self):
+        watcher = WorkWatch()
+        for at, searches in ((START, 3), (START + MINUTE, 6), (START + 2 * MINUTE, 2)):
+            watcher.typed(at)
+            for _ in range(searches):
+                for one in tool(at, "Grep", pattern="x"):  # the call and its result
+                    watcher.see(one, at)
+        summary = watcher.summary()
+        self.assertEqual((summary["searches"], summary["widestSearch"], summary["widestSearchAt"]), (11, 6, START + MINUTE))
+
+    def test_searches_before_any_message_still_count(self):
+        summary = watch(*(tool(START, "Glob", pattern="*") for _ in range(4)))
+        self.assertEqual((summary["widestSearch"], summary["widestSearchAt"]), (4, None))
+
 
 class Delegation(unittest.TestCase):
     def test_agent_and_task(self):
@@ -290,7 +304,8 @@ class Robustness(unittest.TestCase):
         summary = at_times((START, human(START, "go", permissionMode="plan")), (START + MINUTE, tool(START, "Read", file_path="a.py")),
                            (START + 2 * MINUTE, tool(START, "Edit", file_path="a.py")), (START + 3 * MINUTE, bash(START, "pytest && git commit -m x")))
         self.assertEqual(set(summary), {"edited", "editedExisting", "readFirst", "planBeforeEdit", "firstEditAt", "lastEditAt", "checks",
-                                        "commits", "toolCalls", "toolErrors", "searches", "delegated", "destructive", "headlessRuns", "skillsRun"})
+                                        "commits", "toolCalls", "toolErrors", "searches", "widestSearch", "widestSearchAt", "delegated", "destructive",
+                                        "headlessRuns", "skillsRun"})
         self.assertEqual(json.loads(json.dumps(summary)), summary)
         self.assertEqual(summary["commits"], [START + 3 * MINUTE])
         self.assertNotIn("pytest", json.dumps(summary))

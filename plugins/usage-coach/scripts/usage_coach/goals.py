@@ -173,7 +173,7 @@ METRICS = (
              "MCP servers you set up on this computer that no chat used, divided by all you set up. Connectors from your Claude account and plugins are not counted.",
              "Setup", 0, 50, direct=True, minimum=0),
     _percent("sideWork", "Side work delegated", CONTEXT, "Sessions with wide searches that handed them to a subagent",
-             "Sessions with 5 or more searches that started a subagent, out of all sessions with 5 or more searches.", "Saves usage", 40, 10,
+             "Sessions where one of your requests made Claude search 5 or more times, and that started a subagent, out of all such sessions.", "Saves usage", 40, 10,
              higher=True, ease=0.7),
     # Project memory
     _percent("memoryCoverage", "CLAUDE.md coverage", MEMORY, "Active projects with a CLAUDE.md",

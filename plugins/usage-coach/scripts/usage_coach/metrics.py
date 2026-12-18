@@ -23,7 +23,7 @@ QUICK_FILES = 2
 WRONG_TURNS = ("steering", "loop", "plan")  # notes about work that went the wrong way while the person could still stop it
 BIG_CHANGE = 4  # files: a change this size deserves a plan first
 LARGE_CHANGE = 15  # files: a change this size is hard to review
-WIDE_SEARCH = 5  # searches in one session: enough to hand to a subagent
+WIDE_SEARCH = 5  # searches for one request of the person's: enough to hand to a subagent
 MANY_ERRORS = 3  # failed tool calls in one session that are worth showing
 SLOW_RESULT_MINUTES = 45
 MAX_FILES_SHOWN = 3
@@ -203,7 +203,7 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     calls = sum(work[session].get("toolCalls", 0) for session in sessions)
     errors = sum(work[session].get("toolErrors", 0) for session in sessions)
     failing = [session for session in sessions if work[session].get("toolErrors", 0) >= MANY_ERRORS]
-    wide = [session for session in sessions if work[session].get("searches", 0) >= WIDE_SEARCH]
+    wide = [session for session in sessions if work[session].get("widestSearch", 0) >= WIDE_SEARCH]
     alone = [session for session in wide if not work[session].get("delegated")]
     skill = any(work[session].get("skillsRun") for session in sessions)
     hooks = HOOKS in setup.features
@@ -254,8 +254,9 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
         "toolErrors": (calls, _percent(errors, calls), share(failing), f"{errors} of {calls} tool calls failed, such as a wrong command or a missing file.",
                        [Evidence(first(session), f"{work[session]['toolErrors']} of {work[session]['toolCalls']} tool calls failed in this chat.") for session in failing]),
         "sideWork": (len(wide), _percent(len(wide) - len(alone), len(wide)), share(alone),
-                     f"In {len(alone)} of {len(wide)} sessions with {WIDE_SEARCH} or more searches, Claude searched by itself instead of handing it to a subagent.",
-                     [Evidence(first(session), f"Claude ran {work[session]['searches']} searches itself instead of handing them to a subagent.") for session in alone]),
+                     f"In {len(alone)} of {len(wide)} sessions where one request needed {WIDE_SEARCH} or more searches, Claude searched by itself instead of handing it to a subagent.",
+                     [Evidence(_item_at(session, work[session].get("widestSearchAt"), by_turn), f"One request here made Claude search {work[session]['widestSearch']} times by itself instead of handing it to a subagent.")
+                      for session in alone]),
         "skillsAndHooks": (2, (skill + hooks) * 50.0, SETUP_SHARE,
                            f"{'A custom skill ran in a chat' if skill else 'No custom skill ran in a chat'}, and "
                            f"{'a hook is set up' if hooks else 'no hook is set up'}.", []),

@@ -165,6 +165,10 @@ class WorkWatch:
         self.checks: list[dict[str, Any]] = []
         self.tool_calls = self.tool_errors = self.searches = self.headless_runs = self.skills_run = 0
         self.delegated = False
+        self.widest_search = 0  # the most searches one request of the person's needed
+        self.widest_search_at: int | None = None  # when the person sent that request
+        self._burst = 0  # searches since the person's last message
+        self._asked_at: int | None = None
         self.destructive: list[dict[str, Any]] = []
         self._commits: list[list[Any]] = []  # [when, passed], in call order
         self._read: set[str] = set()
@@ -172,6 +176,16 @@ class WorkWatch:
         self._cwd = ""  # the folder the chat runs in, for relative paths in shell commands
         self._planned = False
         self._waiting: dict[str, dict[str, Any] | list[Any]] = {}  # tool call id -> the check or commit waiting for its result
+
+    def typed(self, at: int) -> None:
+        """The person sent a message: a new request starts, so its searches are counted from zero."""
+        self._burst, self._asked_at = 0, at
+
+    def _searched(self) -> None:
+        self.searches += 1
+        self._burst += 1
+        if self._burst > self.widest_search:
+            self.widest_search, self.widest_search_at = self._burst, self._asked_at
 
     def see(self, record: dict[str, Any], at: int) -> None:
         if not isinstance(record, dict) or record.get("isSidechain"):
@@ -200,7 +214,7 @@ class WorkWatch:
         elif name in _DELEGATES:
             self.delegated = True
         elif name in _SEARCH_TOOLS:
-            self.searches += 1
+            self._searched()
         elif name == "Skill" and COACH not in str(given.get("skill")):  # running the coach itself is not a habit
             self.skills_run += 1
         elif name == "Read" and isinstance(given.get("file_path"), str):
@@ -243,7 +257,7 @@ class WorkWatch:
             if call:
                 self._waiting[f"commit:{call}"] = commit
         if any(words[0] in _SEARCHERS for words in segments):
-            self.searches += 1
+            self._searched()
         for words in segments:
             if words[0] in _VIEWERS:
                 self._read.update(self._path(word) for word in words[1:] if not word.startswith("-") and "$" not in word and "`" not in word)
@@ -279,6 +293,8 @@ class WorkWatch:
             "toolCalls": self.tool_calls,
             "toolErrors": self.tool_errors,
             "searches": self.searches,
+            "widestSearch": self.widest_search,
+            "widestSearchAt": self.widest_search_at,
             "delegated": self.delegated,
             "destructive": [dict(entry) for entry in self.destructive],
             "headlessRuns": self.headless_runs,
