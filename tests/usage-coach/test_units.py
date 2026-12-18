@@ -20,7 +20,7 @@ from usage_coach.activity import is_top_model
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
-from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_paste, is_real_project, points_to_source, project_for, read_sessions
+from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_paste, is_real_project, memory_changed, points_to_source, project_for, read_sessions
 from usage_coach.metrics import analyse
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, helper_data, next_shown, parse_advice, render_page
@@ -893,6 +893,55 @@ class ContextCard(SandboxCase):
         self.assertEqual({found.item.turn.id for found in result.evidence}, {"s1b", "s2b", "s3b", "s4b"}, "the request that needed the searches")
         self.assertEqual(result.evidence[0].happened, "One request here made Claude search 6 times by itself instead of handing it to a subagent.")
         self.assertIn("where one request needed 5 or more searches", result.why)
+
+
+class ProjectMemoryCard(SandboxCase):
+    """M3 Kept up to date and M5 Repeated mistakes. M1, M2 and M4 have their own tests in SetUp and Numbers."""
+
+    def test_when_a_claude_md_last_changed(self):
+        folder = self.root / "app"
+        (folder / ".claude").mkdir(parents=True)
+        self.assertIsNone(memory_changed(str(folder)))
+        for name, seconds in (("CLAUDE.md", 1_000_000), (".claude/CLAUDE.md", 3_000_000), ("CLAUDE.local.md", 2_000_000)):
+            (folder / name).write_text("# Rules\n", encoding="utf-8")
+            os.utime(folder / name, (seconds, seconds))
+        self.assertEqual(memory_changed(str(folder)), 3_000_000_000, "the newest of the files, in milliseconds")
+
+    def test_up_to_date_means_changed_in_the_last_90_days(self):
+        import cli
+        until = 200 * DAY
+        self.assertEqual([cli._fresh(changed, until) for changed in (None, until - 90 * DAY, until - 90 * DAY - 1, until)], [None, True, False, True])
+
+    def results(self, projects=(), reviews=None, count=6):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(count)]
+        chats = chats_from(sessions)
+        reviews = reviews or [make_review()] * count
+        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, list(projects), None, Setup(features=list(FEATURES)))
+        return {result.metric.id: result for result in analysis.results}
+
+    def test_kept_up_to_date_looks_only_at_projects_with_a_claude_md(self):
+        projects = [{"folder": f"/w/{name}", "name": name, "covered": fresh is not None, "memoryFresh": fresh}
+                    for name, fresh in (("app", True), ("api", False), ("web", False), ("docs", None))]
+        result = self.results(projects)["memoryFresh"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (100 / 3, "33%", "Practicing"))
+        self.assertEqual(result.why, "Not changed in the last 90 days: api, web.")
+        none = self.results([{"folder": "/w/x", "name": "x", "covered": False, "memoryFresh": None}])["memoryFresh"]
+        self.assertEqual((none.goal["now"], none.level), ("Not enough data yet", None))
+
+    def test_a_mistake_corrected_in_two_or_more_chats_is_repeated(self):
+        reviews = [make_review(mistake=[("s0b", "Used npm instead of pnpm")]), make_review(mistake=[("s1a", "used npm instead of pnpm.")]),
+                   make_review(mistake=[("s2a", "Used npm instead of pnpm")]), make_review(mistake=[("s3a", "Edited the wrong file")])] + [make_review()] * 2
+        result = self.results(reviews=reviews)["repeatedMistakes"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (3, "In 3 of 6 chats", "Basic"))
+        self.assertEqual(result.why, '"Used npm instead of pnpm" in 3 chats.', "a mistake seen in one chat only is an accident")
+        self.assertEqual({found.happened for found in result.evidence}, {'Claude made this mistake in 3 chats: "Used npm instead of pnpm".'})
+        twice = self.results(reviews=reviews[1:], count=5)["repeatedMistakes"]
+        self.assertEqual((twice.goal["now"], twice.level["name"]), ("In 2 of 5 chats", "Practicing"))
+
+    def test_the_reviewer_sees_the_mistakes_found_so_far(self):
+        chats = chats_from([make_session("a", ["t1"])])
+        text = print_page(chats, {"old": make_review(mistake=[("x", "Used npm instead of pnpm")])}, {})
+        self.assertIn("Mistakes found so far: Used npm instead of pnpm", text)
 
 
 class Reviews(unittest.TestCase):
