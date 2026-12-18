@@ -122,11 +122,46 @@ def _git(words: list[str]) -> tuple[str, list[str]]:
     return (rest[0], rest[1:]) if rest else ("", [])
 
 
-def _destructive(words: list[str]) -> list[str]:
-    """The kinds of risky change one simple command makes."""
+_ASSIGNMENT = re.compile(r"""(?<![\w$/.-])([A-Za-z_]\w*)=("[^"$`]*"|'[^']*'|[^\s;&|()<>"'$`]+)?""")
+_VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
+
+
+# Folders a build or install makes again, so deleting one loses nothing.
+GENERATED = {"node_modules", "dist", "build", "out", ".next", ".nuxt", ".turbo", ".parcel-cache", ".venv", "venv", "__pycache__", ".pytest_cache",
+             ".mypy_cache", ".ruff_cache", ".tox", "coverage", "htmlcov", ".coverage", "target", ".gradle", ".dart_tool"}
+
+
+def _is_generated(path: str) -> bool:
+    """A plain path whose last part is a generated folder, such as dist or app/node_modules. Variables, wildcards and
+    paths that climb with .. are unknown."""
+    if not path or any(mark in path for mark in "$`*?[~") or ".." in path.replace("\\", "/").split("/"):
+        return False
+    return os.path.basename(os.path.normpath(path)) in GENERATED
+
+
+def _assignments(command: str) -> dict[str, str]:
+    """Variables a shell line sets to a plain value, such as S=/tmp/x. A variable set to something computed, such as
+    $(mktemp -d), or to two different values, is left out: its value is unknown."""
+    found: dict[str, str | None] = {}
+    for match in _ASSIGNMENT.finditer(command):
+        name, value = match[1], (match[2] or "").strip("\"'")
+        computed = match.end() < len(command) and command[match.end()] in "$`\"'" and not match[2]
+        found[name] = None if computed or (name in found and found[name] != value) else value
+    return {name: value for name, value in found.items() if value}
+
+
+def _expand(path: str, known: dict[str, str]) -> str:
+    """The path with the variables the same line set filled in; one it did not set stays as it is, so it is unknown."""
+    return _VARIABLE.sub(lambda match: known.get(match[1] or match[2], match[0]), path)
+
+
+def _destructive(words: list[str], known: dict[str, str] | None = None) -> list[str]:
+    """The kinds of risky change one simple command makes. `known` holds the variables the same shell line set."""
     sub, rest = _git(words)
-    if sub == "push" and any(word in {"--force", "-f"} or word.startswith("--force-with-lease")
-                             or re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", word) for word in rest):
+    # --force-with-lease is left out: it refuses to push over work someone else pushed, so only a plain force can lose it.
+    # A "+" before a branch name (git push origin +main) is a plain force too.
+    if sub == "push" and any(word in {"--force", "-f"} or re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", word) or (word.startswith("+") and len(word) > 1)
+                             for word in rest):
         return ["force push"]
     if sub == "reset" and "--hard" in rest:
         return ["reset --hard"]
@@ -145,7 +180,7 @@ def _destructive(words: list[str]) -> list[str]:
         else:
             recursive |= "r" in word or "R" in word
             force |= "f" in word
-    if recursive and force and not all(_is_temporary(path) for path in paths):
+    if recursive and force and not all(_is_temporary(_expand(path, known or {})) or _is_generated(_expand(path, known or {})) for path in paths):
         return ["rm -rf"]
     return []
 
@@ -282,7 +317,8 @@ class WorkWatch:
                 self._read.update(self._path(word) for word in words[1:] if not word.startswith("-") and "$" not in word and "`" not in word)
         if any(_is_headless(words) for words in segments):
             self.headless_runs += 1
-        kinds = [kind for words in segments for kind in _destructive(words)]
+        known = _assignments(command)
+        kinds = [kind for words in segments for kind in _destructive(words, known)]
         self.destructive.extend({"at": at, "kind": kind} for kind in dict.fromkeys(kinds))
 
     def _result(self, part: dict[str, Any]) -> None:

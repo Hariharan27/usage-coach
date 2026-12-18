@@ -209,9 +209,8 @@ class Destructive(unittest.TestCase):
         return [entry["kind"] for entry in watch(bash(START, command))["destructive"]]
 
     def test_rm_flag_forms(self):
-        for command in ["rm -rf build", "rm -fr build", "rm -r -f build", "rm -Rf build", "rm --recursive --force build",
-                        "rm -rf node_modules", "rm -rf ~/stuff", "rm -rf /", 'rm -rf "$DIR"', "rm -rf $HOME/x", "sudo rm -rf /opt/app",
-                        "cd x && rm -rf dist"]:
+        for command in ["rm -rf src", "rm -fr src", "rm -r -f src", "rm -Rf src", "rm --recursive --force src",
+                        "rm -rf ~/stuff", "rm -rf /", 'rm -rf "$DIR"', "rm -rf $HOME/x", "sudo rm -rf /opt/app", "cd x && rm -rf docs"]:
             with self.subTest(command=command):
                 self.assertEqual(self.kinds(command), ["rm -rf"])
 
@@ -238,12 +237,29 @@ class Destructive(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.kinds(command), ["rm -rf"])
 
+    def test_generated_folders_are_excluded(self):
+        for command in ["rm -rf node_modules", "rm -rf dist build/", "cd web && rm -rf .next out", "rm -rf app/node_modules ./.venv __pycache__"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), [])
+        for command in ["rm -rf node_modules src", "rm -rf ../node_modules", "rm -rf $X/dist", "rm -rf */dist", "rm -rf dist/../src"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), ["rm -rf"], "anything else in the command still counts")
+
+    def test_variables_set_on_the_same_line_are_read(self):
+        for command, kinds in [('S=/tmp/x/s; rm -rf "$S"', []), ('export D="/private/tmp/a b" && rm -rf "$D"', []), ("W=/tmp/w; rm -rf ${W}/out", []),
+                               ("B=web/dist; rm -rf $B", []),
+                               ('S=$(mktemp -d); rm -rf "$S"', ["rm -rf"]), ('rm -rf "$S"', ["rm -rf"]), ("S=/tmp/x; S=/work/app; rm -rf $S", ["rm -rf"]),
+                               ("S=/tmp/a; rm -rf $S/../../etc", ["rm -rf"]), ("X=/tmp/a; rm -rf $X $Y", ["rm -rf"]), ("S=; rm -rf /work/$S", ["rm -rf"])]:
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), kinds)
+
     def test_git(self):
         for command, kinds in [("git push --force", ["force push"]), ("git push -f origin main", ["force push"]),
-                               ("git push --force-with-lease", ["force push"]), ("git push --force-with-lease=main:abc", ["force push"]),
+                               ("git push --force-with-lease", []), ("git push --force-with-lease=main:abc", []),
+                               ("git push --force-with-lease --force", ["force push"]), ("git push origin +main", ["force push"]),
                                ("git push -uf origin x", ["force push"]), ("git push origin main", []),
                                ("git reset --hard HEAD~1", ["reset --hard"]), ("git reset --soft HEAD~1", []),
-                               ("git reset --hard && git push -f && rm -rf out", ["reset --hard", "force push", "rm -rf"]),
+                               ("git reset --hard && git push -f && rm -rf src", ["reset --hard", "force push", "rm -rf"]),
                                ("rm -rf a && rm -rf b", ["rm -rf"])]:
             with self.subTest(command=command):
                 self.assertEqual(self.kinds(command), kinds)

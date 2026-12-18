@@ -223,7 +223,8 @@ METRICS = (
              "Sessions where Claude showed or changed a key, password or .env file, divided by all sessions. Listing or copying one doesn't count, and a file opened inside a script can be missed.",
              "Safety", 0, 100, direct=True, minimum=1, urgent=1),
     _percent("destructiveCommands", "Destructive commands", SAFETY, "Sessions where Claude ran rm -rf, a force push or git reset --hard",
-             "Sessions where Claude ran one of these, divided by all sessions. Removing files inside a temporary folder doesn't count.",
+             "Sessions where Claude ran one of these, divided by all sessions. Removing a temporary folder, or a folder a build "
+             "makes again (node_modules, dist, build, .venv), doesn't count, and neither does --force-with-lease, which won't push over someone else's work.",
              "Safety", 0, 100, direct=True, minimum=1, urgent=1),
     # Delivery (DORA): every merge or commit on each repository's main branch counts as a release.
     _number("deployFrequency", "Deployment frequency", DELIVERY, "Releases a week",
