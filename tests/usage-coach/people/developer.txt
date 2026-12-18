@@ -1,6 +1,5 @@
-expect clearPrompts: Basic | Practicing
-expect corrections: Basic | Practicing
-expect checking: yes
+expect definitionOfDone: yes
+expect correctionsPerSession: yes
 expect longLoops: yes
 expect repeatedInstructions: yes
 

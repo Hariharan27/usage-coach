@@ -18,7 +18,7 @@ from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, r
 
 from usage_coach.activity import is_top_model
 from usage_coach.drafts import personal_target, project_targets
-from usage_coach.goals import GROUPS, METRICS, goal_for, level_for, progress_for
+from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
 from usage_coach.logs import Coverage, Session, Turn, classify, is_real_project, project_for, read_sessions
 from usage_coach.metrics import analyse
@@ -30,7 +30,9 @@ from usage_coach.setup import FEATURES, Setup, read_setup, repeated_lines, serve
 from usage_coach.store import CoachError, Store
 
 START = 1796115600000  # 1 December 2026
-METRIC = {metric.id: metric for metric in METRICS}
+# No agreed metric is a rating any more, but the rules for ratings stay, so they are checked on one made here.
+RATING = Metric("rating", "Rating", PROMPTING, "A rating", "Claude rates each chat.", LEVEL, "Saves time", target=2, ease=0.7, higher=True, practicing=1)
+METRIC = {**{metric.id: metric for metric in METRICS}, RATING.id: RATING}
 
 
 class Redaction(unittest.TestCase):
@@ -307,31 +309,32 @@ class Goals(unittest.TestCase):
             ("overlong", 40, 15, "15% or less"),  # it never gets easier
             ("overlong", 14, 15, "Under 10%"),  # met: a new target is set
             ("overlong", 10, 10, "Under 10%"),  # exactly 10% does not meet "under 10%"
-            ("clearPrompts", 0.4, None, "Practicing"), ("clearPrompts", 0.5, None, "Practicing"), ("clearPrompts", 1.5, None, "Advanced"), ("clearPrompts", 1.6, None, "Keep it"),
-            ("checking", 0, None, "Keep it"), ("checking", 1, None, "Keep it"), ("checking", 2, None, "1 chat or fewer"),
+            ("rating", 0.4, None, "Practicing"), ("rating", 0.5, None, "Practicing"), ("rating", 1.5, None, "Advanced"), ("rating", 1.6, None, "Keep it"),
+            ("repeatedInstructions", 0, None, "Keep it"), ("repeatedInstructions", 1, None, "Keep it"), ("repeatedInstructions", 2, None, "1 chat or fewer"),
+            ("longLoops", 20, None, "Under 10% of chats"), ("longLoops", 40, None, "25% of chats or less"), ("longLoops", 2, None, "Keep it"),  # 2% of 50 is one chat
+            ("goalStated", 20, None, "45% or more"), ("goalStated", 65, None, "70% or more"),  # a percentage from Claude's review follows the same rule
+            ("timeToResult", 120, None, "70 minutes or less"), ("timeToResult", 25, None, "Under 20 minutes"), ("timeToResult", 20, None, "Under 20 minutes"),
+            ("correctionsPerSession", 1, None, "Keep it"), ("headlessRuns", 1, None, "4 runs or more"),
         ):
             with self.subTest(metric=metric, value=value, previous=previous):
                 self.assertEqual(goal_for(METRIC[metric], value, 50, previous)["next"], expected)
 
     def test_power_features_move_one_whole_feature_at_a_time(self):
-        for used, total, expected in ((6, 12, "58% or more"), (7, 12, "67% or more"), (8, 12, "Keep it"), (6, 9, "Keep it"), (2, 10, "50% or more"), (0, 10, "40% or more")):
+        for used, total, expected in ((6, 12, "67% or more"), (7, 12, "75% or more"), (8, 12, "75% or more"), (10, 12, "Keep it"), (6, 9, "78% or more"), (8, 10, "Keep it"),
+                                       (2, 10, "50% or more"), (0, 10, "40% or more")):
             with self.subTest(used=used, total=total):
                 self.assertEqual(goal_for(METRIC["powerFeatures"], used * 100 / total, total)["next"], expected)
 
     def test_what_is_judged_never_shows_an_exact_score(self):
-        self.assertEqual([goal_for(METRIC["corrections"], value, 9)["now"] for value in (0.2, 1.1, 1.9)], ["Basic", "Practicing", "Advanced"])
-        self.assertEqual([goal_for(METRIC["checking"], value, 9)["now"] for value in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
+        self.assertEqual([goal_for(METRIC["rating"], value, 9)["now"] for value in (0.2, 1.1, 1.9)], ["Basic", "Practicing", "Advanced"])
+        self.assertEqual([goal_for(METRIC["repeatedInstructions"], value, 9)["now"] for value in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
+        self.assertEqual([goal_for(METRIC["longLoops"], chats * 100 / 9, 9)["now"] for chats in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
+        self.assertEqual({name: METRIC[name].source for name in ("goalStated", "correctionsPerSession", "modelFit", "timeToResult")}, {
+            "goalStated": "Claude's review of each chat", "correctionsPerSession": "Claude's review of each chat",
+            "modelFit": "Claude's review of each chat, together with what your logs show", "timeToResult": "Counted exactly"})
         self.assertEqual(goal_for(METRIC["overlong"], 12.5, 50)["now"], "13%", "halves round up")
         self.assertEqual(goal_for(METRIC["cacheEfficiency"], 89.9, 50)["now"], "89%", "just below a target never looks like the target")
         self.assertEqual(goal_for(METRIC["riskyRules"], 0.2, 500)["now"], "1%", "a problem is never shown as 0%")
-
-    def test_a_trend_has_no_target_and_is_never_a_problem(self):
-        for value, expected in ((1, "1 message"), (8.04, "8 messages"), (12.35, "12.3 messages")):
-            goal = goal_for(METRIC["messagesPerChat"], value, 9)
-            self.assertEqual((goal["now"], goal["next"], goal["nextValue"], goal["target"], goal["met"]), (expected, "No target", None, "Trend only", False))
-        for value, expected in ((8, "Down"), (9.5, "About the same"), (11, "About the same"), (11.5, "Up")):
-            self.assertEqual(progress_for(METRIC["messagesPerChat"], value, {"value": 10, "nextValue": None})["status"], expected, value)
-        self.assertEqual(progress_for(METRIC["messagesPerChat"], 8, {"value": 10, "nextValue": None}), {"name": "Messages per chat", "change": "10 messages to 8 messages", "target": "", "status": "Down"})
 
     def test_early_stops_show_chats_and_never_a_percentage(self):
         for stopped, total, now, next_month in ((0, 5, "In 0 of 5 chats", "Half or more"), (2, 5, "In 2 of 5 chats", "Half or more"), (3, 6, "In 3 of 6 chats", "Keep it")):
@@ -344,46 +347,159 @@ class Goals(unittest.TestCase):
         self.assertEqual(progress_for(METRIC["earlyStops"], 60, {"value": 0, "nextValue": 50})["change"], "None to Half or more")
 
     def test_thin_evidence_gives_no_number_target_or_level(self):
-        for metric in ("overlong", "clearPrompts", "checking"):
+        for metric in ("overlong", "rating", "longLoops", "goalStated", "timeToResult"):
             goal = goal_for(METRIC[metric], 1, 4)
             self.assertEqual((goal["enough"], goal["now"], goal["next"]), (False, "Not enough data yet", None))
             self.assertIsNone(level_for(METRIC[metric], 1, 4))
         self.assertTrue(goal_for(METRIC["memoryCoverage"], 100, 1)["met"])
-        for metric, value in (("overlong", 101), ("clearPrompts", 2.1), ("checking", 10), ("overlong", -1)):
+        for metric, value in (("overlong", 101), ("rating", 2.1), ("repeatedInstructions", 10), ("longLoops", 101), ("overlong", -1), ("timeToResult", -1)):
             with self.subTest(metric), self.assertRaises(ValueError):
                 goal_for(METRIC[metric], value, 9)
 
     def test_levels_change_on_their_thresholds(self):
         order = ["Basic", "Practicing", "Practicing", "Advanced"]
-        for metric, values in (("clearPrompts", (0.5, 0.51, 1.5, 1.51)), ("overlong", (30.1, 30, 10, 9.9)), ("memoryCoverage", (49, 50, 99, 100))):
+        for metric, values in (("rating", (0.5, 0.51, 1.5, 1.51)), ("overlong", (30.1, 30, 10, 9.9)), ("memoryCoverage", (49, 50, 99, 100))):
             self.assertEqual([level_for(METRIC[metric], value, 50)["name"] for value in values], order, metric)
-        self.assertEqual([level_for(METRIC["clearPrompts"], value, 50)["closeTo"] for value in (0.4, 0.6, 1, 1.4, 1.6, 2)],
+        self.assertEqual([level_for(METRIC["rating"], value, 50)["closeTo"] for value in (0.4, 0.6, 1, 1.4, 1.6, 2)],
                          ["Practicing", "Basic", None, "Advanced", "Practicing", None])
         self.assertEqual([level_for(METRIC["overlong"], value, 50)["closeTo"] for value in (33, 20, 12, 8)], ["Practicing", None, "Advanced", "Practicing"])
+
+    def test_every_metric_has_the_agreed_bands(self):
+        # From docs/parameters-9-main-43-sub.md: each metric on both sides of each edge between its levels.
+        cases = {
+            "goalStated": ((39.9, "Basic"), (40, "Practicing"), (69.9, "Practicing"), (70, "Advanced")),
+            "contextGiven": ((19.9, "Basic"), (20, "Practicing"), (49.9, "Practicing"), (50, "Advanced")),
+            "definitionOfDone": ((19.9, "Basic"), (20, "Practicing"), (49.9, "Practicing"), (50, "Advanced")),
+            "exampleShown": ((9.9, "Basic"), (10, "Practicing"), (29.9, "Practicing"), (30, "Advanced")),
+            "bundledAsks": ((15.1, "Basic"), (15, "Practicing"), (5, "Practicing"), (4.9, "Advanced")),
+            "longPastes": ((5.1, "Basic"), (5, "Practicing"), (1, "Practicing"), (0.9, "Advanced")),
+            "correctionsPerSession": ((3.1, "Basic"), (3, "Practicing"), (1.5, "Practicing"), (1.4, "Advanced")),
+            "longLoops": ((31, "Basic"), (30, "Practicing"), (10, "Practicing"), (9.9, "Advanced")),
+            "earlyStops": ((24, "Basic"), (25, "Practicing"), (49, "Practicing"), (50, "Advanced")),
+            "correctionQuality": ((39.9, "Basic"), (40, "Practicing"), (69.9, "Practicing"), (70, "Advanced")),
+            "freshRestart": ((24.9, "Basic"), (25, "Practicing"), (49.9, "Practicing"), (50, "Advanced")),
+            "planFirst": ((24.9, "Basic"), (25, "Practicing"), (49.9, "Practicing"), (50, "Advanced")),
+            "exploreFirst": ((49.9, "Basic"), (50, "Practicing"), (79.9, "Practicing"), (80, "Advanced")),
+            "changeSize": ((20.1, "Basic"), (20, "Practicing"), (5, "Practicing"), (4.9, "Advanced")),
+            "checkedChanges": ((29.9, "Basic"), (30, "Practicing"), (59.9, "Practicing"), (60, "Advanced")),
+            "endedGreen": ((59.9, "Basic"), (60, "Practicing"), (84.9, "Practicing"), (85, "Advanced")),
+            "toolErrors": ((15.1, "Basic"), (15, "Practicing"), (5, "Practicing"), (4.9, "Advanced")),
+            "overlong": ((30.1, "Basic"), (30, "Practicing"), (10, "Practicing"), (9.9, "Advanced")),
+            "coldRestarts": ((25.1, "Basic"), (25, "Practicing"), (5, "Practicing"), (4.9, "Advanced")),
+            "cacheBreaks": ((10.1, "Basic"), (10, "Practicing"), (0.5, "Practicing"), (0, "Advanced")),
+            "cacheEfficiency": ((69.9, "Basic"), (70, "Practicing"), (89.9, "Practicing"), (90, "Advanced")),
+            "unusedServers": ((51, "Basic"), (50, "Practicing"), (0, "Advanced")),
+            "sideWork": ((9.9, "Basic"), (10, "Practicing"), (39.9, "Practicing"), (40, "Advanced")),
+            "memoryCoverage": ((49, "Basic"), (50, "Practicing"), (99, "Practicing"), (100, "Advanced")),
+            "memoryHealth": ((51, "Basic"), (50, "Practicing"), (0, "Advanced")),
+            "memoryFresh": ((24.9, "Basic"), (25, "Practicing"), (74.9, "Practicing"), (75, "Advanced")),
+            "repeatedInstructions": ((3, "Basic"), (2, "Practicing"), (1, "Advanced"), (0, "Advanced")),
+            "repeatedMistakes": ((3, "Basic"), (2, "Practicing"), (1, "Advanced"), (0, "Advanced")),
+            "powerFeatures": ((30, "Basic"), (40, "Practicing"), (77.8, "Practicing"), (80, "Advanced")),
+            "pastedProcedures": ((3, "Basic"), (2, "Practicing"), (1, "Advanced")),
+            "skillsAndHooks": ((0, "Basic"), (50, "Practicing"), (100, "Advanced")),
+            "headlessRuns": ((0, "Basic"), (1, "Practicing"), (3, "Practicing"), (4, "Advanced")),
+            "modelFit": ((30.1, "Basic"), (30, "Practicing"), (10, "Practicing"), (9.9, "Advanced")),
+            "workCommitted": ((29.9, "Basic"), (30, "Practicing"), (59.9, "Practicing"), (60, "Advanced")),
+            "timeToResult": ((45.1, "Basic"), (45, "Practicing"), (20, "Practicing"), (19.9, "Advanced")),
+            "skipPermissions": ((1, "Basic"), (0, "Advanced")),
+            "riskyRules": ((100, "Practicing"), (1, "Practicing"), (0, "Advanced")),
+            "secretFiles": ((40, "Practicing"), (0, "Advanced")),
+            "destructiveCommands": ((100, "Practicing"), (1, "Practicing"), (0, "Advanced")),
+            "deployFrequency": ((0.9, "Basic"), (1, "Practicing"), (7, "Practicing"), (7.1, "Advanced")),
+            "leadTime": ((168.1, "Basic"), (168, "Practicing"), (24, "Practicing"), (23.9, "Advanced")),
+            "changeFailure": ((30.1, "Basic"), (30, "Practicing"), (15.1, "Practicing"), (15, "Advanced")),
+            "timeToRestore": ((24.1, "Basic"), (24, "Practicing"), (1, "Practicing"), (0.9, "Advanced")),
+        }
+        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 43 metrics, in order")
+        for metric, pairs in cases.items():
+            for value, expected in pairs:
+                with self.subTest(metric=metric, value=value):
+                    level = level_for(METRIC[metric], value, 50)
+                    self.assertEqual((level["name"], level["score"]), (expected, LEVELS.index(expected) + 1))
+        self.assertEqual([metric.id for metric in METRICS if metric.practicing is None], ["skipPermissions"], "only this one has no middle band")
+
+    def test_one_chat_is_never_a_habit_however_small_the_month(self):
+        for metric, total, chats, expected in (("longLoops", 6, 1, "Advanced"), ("longLoops", 6, 2, "Basic"), ("longLoops", 79, 1, "Advanced"),
+                                               ("longLoops", 79, 9, "Practicing"), ("longLoops", 79, 25, "Basic"),
+                                               ("longLoops", 79, 23, "Practicing"), ("longLoops", 79, 24, "Basic")):  # 24 of 79 is 30.4%, over the 30% edge
+            with self.subTest(metric=metric, total=total, chats=chats):
+                self.assertEqual(level_for(METRIC[metric], chats * 100 / total, total)["name"], expected)
+        goal = goal_for(METRIC["longLoops"], 100 / 6, 6)
+        self.assertEqual((goal["now"], goal["met"], goal["next"]), ("In 1 of 6 chats", True, "Keep it"))
+        self.assertEqual(goal_for(METRIC["longLoops"], 100 / 6, 6)["target"], "Under 10% of chats")
+
+    def test_close_to_is_only_shown_where_one_step_can_change_the_level(self):
+        self.assertEqual(level_for(METRIC["cacheBreaks"], 3, 50)["closeTo"], "Advanced")
+        self.assertEqual(level_for(METRIC["cacheBreaks"], 12, 50)["closeTo"], "Practicing")
+        self.assertEqual(level_for(METRIC["longLoops"], 12, 50)["closeTo"], "Advanced", "a percentage of chats has edges too")
+        for metric, value in (("cacheBreaks", 0), ("memoryCoverage", 100), ("repeatedInstructions", 2), ("repeatedInstructions", 3), ("secretFiles", 2), ("skipPermissions", 1),
+                              ("destructiveCommands", 2), ("timeToResult", 21), ("correctionsPerSession", 1.6), ("deployFrequency", 6.9)):
+            with self.subTest(metric=metric, value=value):
+                self.assertIsNone(level_for(METRIC[metric], value, 50)["closeTo"])
+
+    def test_a_card_is_the_average_of_its_metrics_rounded_down(self):
+        card = Card("x", "X", "A question")
+
+        def levels(*names):
+            return [None if name is None else {"name": name, "score": LEVELS.index(name) + 1, "closeTo": None} for name in names]
+
+        for names, expected in ((("Advanced", "Advanced", "Practicing"), "Practicing"), (("Advanced",) * 3, "Advanced"), (("Basic", "Advanced"), "Practicing"),
+                                (("Basic", "Practicing"), "Basic"), (("Basic",), "Basic"), (("Advanced", None, None), "Advanced")):
+            with self.subTest(names):
+                shown = card_level(card, levels(*names))
+                self.assertEqual((shown["level"], shown["status"], shown["counted"], shown["of"]),
+                                 (expected, "level", sum(name is not None for name in names), len(names)))
+        self.assertEqual(card_level(card, levels(None, None)),
+                         {"id": "x", "name": "X", "question": "A question", "level": None, "status": "notEnough", "counted": 0, "of": 2})
+        self.assertEqual((card_level(card, [])["status"], card_level(card, [])["level"]), ("notMeasured", None))
 
     def test_progress_compares_with_last_months_target(self):
         for metric, previous, cases in (
             ("overlong", {"value": 30, "nextValue": 20}, ((20, "Target met"), (24, "Improved"), (26, "No change yet"), (40, "Slipped"))),
-            ("clearPrompts", {"value": 0.8, "nextValue": 2}, ((1.6, "Target met"), (1.2, "No change yet"), (0.3, "Slipped"))),
-            ("checking", {"value": 4, "nextValue": 1}, ((1, "Target met"), (3, "Improved"), (4, "No change yet"), (5, "Slipped"))),
+            ("rating", {"value": 0.8, "nextValue": 2}, ((1.6, "Target met"), (1.2, "No change yet"), (0.3, "Slipped"))),
+            ("repeatedInstructions", {"value": 4, "nextValue": 1}, ((1, "Target met"), (3, "Improved"), (4, "No change yet"), (5, "Slipped"))),
+            ("longLoops", {"value": 40, "nextValue": 25}, ((25, "Target met"), (32, "Improved"), (38, "No change yet"), (46, "Slipped"))),
+            ("timeToResult", {"value": 60, "nextValue": 40}, ((40, "Target met"), (50, "Improved"), (60, "No change yet"), (70, "Slipped"))),
         ):
             for value, expected in cases:
                 self.assertEqual(progress_for(METRIC[metric], value, previous)["status"], expected, (metric, value))
-        shown = progress_for(METRIC["checking"], 3, {"value": 4, "nextValue": 1})
+        shown = progress_for(METRIC["repeatedInstructions"], 3, {"value": 4, "nextValue": 1})
         self.assertEqual((shown["change"], shown["target"]), ("4 chats to 3 chats", "1 chat or fewer"))
+        shown = progress_for(METRIC["longLoops"], 32, {"value": 40, "nextValue": 25})
+        self.assertEqual((shown["change"], shown["target"]), ("40% of chats to 32% of chats", "25% of chats or less"))
+        shown = progress_for(METRIC["timeToResult"], 50, {"value": 60, "nextValue": 40})
+        self.assertEqual((shown["change"], shown["target"]), ("60 minutes to 50 minutes", "40 minutes or less"))
         for damaged in (None, {}, {"value": "52", "nextValue": 61}):
             self.assertIsNone(progress_for(METRIC["overlong"], 50, damaged))
 
 
-def make_session(name, ids, minutes=2, compactions=0, project="/work/app"):
-    return Session(name, project, project.rsplit("/", 1)[1], [Turn(i, START, f"text {i}", active_ms=minutes * MINUTE) for i in ids], compactions, START)
+REPEAT_KINDS = ("rule", "routine", "mistake")
 
 
-def make_review(prompting=2, steering=2, about="Fix a bug", work="demanding", **found):
-    """`prompt=["t1"]` is a note about prompting on turn t1, and `rule=[("t1", "Keep it short")]` a rule."""
-    notes = [{"turn": turn, "topic": topic, "happened": f"{topic} at {turn}"} for topic, turns in found.items() if topic not in ("rule", "routine") for turn in turns]
-    return {"about": about, "prompting": prompting, "steering": steering, "work": work, "notes": notes,
-            **{kind: [{"turn": turn, "label": label} for turn, label in found.get(kind, [])] for kind in ("rule", "routine")}}
+def work_summary(**changes):
+    """What WorkWatch.summary gives for a chat in which Claude did nothing, with `changes` on top."""
+    return {"edited": [], "editedExisting": [], "readFirst": [], "planBeforeEdit": False, "firstEditAt": None, "lastEditAt": None, "checks": [], "commits": [],
+            "toolCalls": 0, "toolErrors": 0, "searches": 0, "delegated": False, "destructive": [], "headlessRuns": 0, "skillsRun": 0, **changes}
+
+
+def make_session(name, ids, minutes=2, compactions=0, project="/work/app", pointed=True, work=None):
+    """A chat with nothing to fix: its first request names a file, a custom skill ran in it and so did claude -p once."""
+    turns = [Turn(i, START, f"text {i}", active_ms=minutes * MINUTE, pointed=pointed) for i in ids]
+    session = Session(name, project, project.rsplit("/", 1)[1], turns, compactions, START)
+    session.work = work_summary(skillsRun=1, headlessRuns=1) if work is None else work
+    return session
+
+
+def make_review(prompting=2, steering=2, about="Fix a bug", work="demanding", goal="yes", done="yes", example="none", restart="none", corrections=(), bundled=(), **found):
+    """A review with nothing to fix, unless told otherwise. `prompt=["t1"]` is a note about prompting on turn t1, `rule=[("t1", "Keep it short")]`
+    a rule (or routine, or mistake), `corrections=[("t1", True)]` a clear correction on t1 and `bundled=["t1"]` a message with 3 or more asks.
+    `goal=None` or `done=None` leaves the line out, as for a later part of a long chat."""
+    notes = [{"turn": turn, "topic": topic, "happened": f"{topic} at {turn}"} for topic, turns in found.items() if topic not in REPEAT_KINDS for turn in turns]
+    asks = {name: value for name, value in (("goal", goal), ("done", done), ("example", example), ("restart", restart)) if value is not None}
+    return {"about": about, "prompting": prompting, "steering": steering, "work": work, "notes": notes, **asks,
+            "corrections": [{"turn": turn, "clear": clear} for turn, clear in corrections], "bundled": list(bundled),
+            **{kind: [{"turn": turn, "label": label} for turn, label in found.get(kind, [])] for kind in REPEAT_KINDS}}
 
 
 class Numbers(unittest.TestCase):
@@ -402,30 +518,33 @@ class Numbers(unittest.TestCase):
         self.assertEqual([result.metric.id for result in analysis.ranked], ["overlong"])
         self.assertEqual(results["overlong"].goal["now"], "17%")
         self.assertIn("grew to 3 messages, and Claude had to shorten it 1 time.", results["overlong"].evidence[0].happened)
-        self.assertEqual(results["clearPrompts"].goal["now"], "Advanced")
+        self.assertEqual((results["goalStated"].goal["now"], results["contextGiven"].goal["now"], results["headlessRuns"].goal["now"]), ("100%", "100%", "6 runs"))
         self.assertEqual(analysis.totals, {"sessions": 6, "messages": 18, "projects": 1, "activeMinutes": 36})
 
-    def test_levels_are_the_average_of_the_chats(self):
-        _, results = self.analyse(*[make_review(prompting=0, prompt=[f"s{s}t0"]) for s in range(3)])
-        result = results["clearPrompts"]
-        self.assertEqual((result.value, result.goal["now"], result.why), (1, "Practicing", "In 3 of 6 chats, a request left out something Claude needed."))
-        self.assertEqual(len(result.evidence), 3)
-
-    def test_any_note_can_explain_trouble_along_the_way(self):
-        _, results = self.analyse(*[make_review(steering=0, check=[f"s{s}t1"]) for s in range(4)])
-        self.assertEqual([found.happened for found in results["corrections"].evidence], [f"check at s{s}t1" for s in range(4)])
-
-    def test_one_chat_judged_differently_moves_a_level_by_little(self):
-        for other in range(3):
-            _, results = self.analyse(make_review(1, prompt=["s0t0"]), make_review(1, prompt=["s1t0"]), make_review(1, prompt=["s2t0"]), make_review(1, prompt=["s3t0"]), make_review(other, prompt=["s4t0"]))
-            self.assertEqual(results["clearPrompts"].goal["now"], "Practicing")
+    def test_the_report_has_nine_cards_with_their_levels(self):
+        # Two vague corrections in every chat.
+        analysis, results = self.analyse(*[make_review(steering=0, corrections=[(f"s{s}t1", False), (f"s{s}t2", False)]) for s in range(6)])
+        cards = {card["name"]: card for card in analysis.cards}
+        self.assertEqual(list(cards), list(GROUPS))
+        # 2 corrections a chat are Practicing, their quality Basic and long loops Advanced; early stops and fresh restarts
+        # have nothing to count, so they are left out.
+        self.assertEqual((cards["Steering"]["level"], cards["Steering"]["counted"], cards["Steering"]["of"]), ("Practicing", 3, 5))
+        self.assertEqual((cards["Safety"]["level"], cards["Prompting"]["level"]), ("Advanced", "Advanced"))
+        self.assertNotIn("notMeasured", [card["status"] for card in analysis.cards], "every card has metrics now")
+        self.assertEqual({name: cards[name]["status"] for name in ("Results", "Delivery (DORA)")}, {"Results": "notEnough", "Delivery (DORA)": "notEnough"},
+                         "no change was made and git was not read")
+        for card in analysis.cards:
+            scores = [results[metric.id].level["score"] for metric in METRICS if metric.group == card["name"] and results[metric.id].level]
+            with self.subTest(card["name"]):
+                self.assertEqual(card["counted"], len(scores))
+                self.assertEqual(card["level"], LEVELS[sum(scores) // len(scores) - 1] if scores else None)
 
     def test_once_is_an_accident_and_twice_a_habit(self):
-        _, results = self.analyse(make_review(check=["s0t0", "s0t1"]))
-        self.assertFalse(results["checking"].needs_work, "twice in one chat is not a habit")
-        _, results = self.analyse(make_review(check=["s0t0", "s0t1"]), make_review(check=["s1t0"]))
-        self.assertEqual(results["checking"].goal["now"], "In 2 of 6 chats")
-        self.assertEqual([found.item.turn.id for found in results["checking"].evidence], ["s0t0", "s1t0", "s0t1"], "one from each chat first")
+        _, results = self.analyse(make_review(loop=["s0t0", "s0t1"]))
+        self.assertFalse(results["longLoops"].needs_work, "twice in one chat is not a habit")
+        _, results = self.analyse(make_review(loop=["s0t0", "s0t1"]), make_review(loop=["s1t0"]))
+        self.assertEqual(results["longLoops"].goal["now"], "In 2 of 6 chats")
+        self.assertEqual([found.item.turn.id for found in results["longLoops"].evidence], ["s0t0", "s1t0", "s0t1"], "one from each chat first")
 
     def test_repeats_are_found_by_their_label(self):
         analysis, results = self.analyse(make_review(rule=[("s0t0", "Keep it short."), ("s0t1", "Only once")]), make_review(rule=[("s1t1", "keep it short")]),
@@ -436,16 +555,16 @@ class Numbers(unittest.TestCase):
         self.assertEqual(results["pastedProcedures"].goal["now"], "Not seen")
 
     def test_what_touches_more_chats_comes_first(self):
-        analysis, _ = self.analyse(*[make_review(check=[f"s{s}t0"], rule=[(f"s{s}t1", "Keep it short")] if s < 2 else []) for s in range(6)],
+        analysis, _ = self.analyse(*[make_review(goal="no", rule=[(f"s{s}t1", "Keep it short")] if s < 2 else []) for s in range(6)],
                                    projects=[{"folder": "/work/app", "name": "app", "covered": False}])
-        self.assertEqual([result.metric.id for result in analysis.ranked], ["checking", "memoryCoverage", "repeatedInstructions", "overlong"])
+        self.assertEqual([result.metric.id for result in analysis.ranked], ["goalStated", "memoryCoverage", "repeatedInstructions", "overlong"])
 
     def test_safety_comes_first_and_in_a_fixed_order(self):
         self.sessions[1].secret_files = [{"turn": "s1t1", "happened": "opened", "file": ".env"}, {"turn": "s1t2", "happened": "changed", "file": ".env"}]
         self.sessions[2].unchecked_turns = ["s2t0"]
         rules = [{"rule": "Bash(*)", "file": "settings.json", "where": "all your projects", "tooWide": True}, {"rule": "Bash(npm test)", "file": "settings.local.json", "where": "app", "tooWide": False}]
-        analysis, results = self.analyse(*[make_review(0, prompt=[f"s{s}t0"]) for s in range(6)], rules=rules)
-        self.assertEqual([result.metric.id for result in analysis.ranked], ["skipPermissions", "riskyRules", "secretFiles", "clearPrompts", "overlong"])
+        analysis, results = self.analyse(*[make_review(goal="no") for s in range(6)], rules=rules)
+        self.assertEqual([result.metric.id for result in analysis.ranked], ["skipPermissions", "riskyRules", "secretFiles", "goalStated", "overlong"])
         self.assertEqual([results[name].goal["now"] for name in ("skipPermissions", "riskyRules", "secretFiles")], ["17%", "50%", "17%"])
         self.assertEqual({results[name].goal["next"] for name in ("skipPermissions", "riskyRules", "secretFiles")}, {"0%"})
         self.assertEqual(results["riskyRules"].why, "These rules let Claude run any command without asking: Bash(*) in settings.json for all your projects.")
@@ -465,7 +584,7 @@ class Numbers(unittest.TestCase):
         for session in self.sessions:
             session.requests, session.tokens_sent, session.tokens_cached = 3, 1000, 899
         analysis, results = self.analyse()
-        self.assertEqual([(results[name].goal["now"], results[name].goal["next"]) for name in ("coldRestarts", "cacheBreaks", "cacheEfficiency")], [("17%", "8% or less"), ("17%", "8% or less"), ("89%", "90% or more")])
+        self.assertEqual([(results[name].goal["now"], results[name].goal["next"]) for name in ("coldRestarts", "cacheBreaks", "cacheEfficiency")], [("17%", "11% or less"), ("17%", "8% or less"), ("89%", "90% or more")])
         self.assertEqual(results["cacheBreaks"].evidence[0].happened, "The model changed from big to small, so Claude had to read the whole chat again.")
         self.assertEqual(results["coldRestarts"].evidence[0].item.turn.id, "s1t1")
         self.assertTrue(results["cacheEfficiency"].needs_work)
@@ -490,26 +609,16 @@ class Numbers(unittest.TestCase):
         _, results = self.analyse(features=["hooks"])
         self.assertEqual((results["powerFeatures"].goal["now"], results["powerFeatures"].level["name"]), ("30%", "Basic"))
         self.assertIn("You used 3 of 10: plan mode, hooks, subagents. Not used yet: CLAUDE.md, skills,", results["powerFeatures"].why)
-        self.assertEqual((results["subagentUse"].goal["now"], results["subagentUse"].goal["next"]), ("17%", "Keep it"))
         self.sessions[0].servers = ["claude_ai_Mail"]
         self.assertEqual(self.analyse(features=["hooks"])[1]["powerFeatures"].goal["now"], "40%")
-        self.sessions[0].features = []
-        self.assertEqual((self.analyse()[1]["subagentUse"].goal["now"], self.analyse()[1]["subagentUse"].goal["next"]), ("0%", "Over 0%"))
-
-    def test_messages_per_chat_is_only_a_trend(self):
-        self.sessions[0].turns.append(Turn("more", START, "one more"))
-        self.chats = chats_from(self.sessions)
-        analysis, results = self.analyse(previous={"messagesPerChat": {"value": 5, "nextValue": None}})
-        result = results["messagesPerChat"]
-        self.assertEqual((result.goal["now"], result.progress["status"], result.needs_work, result.why), ("3.2 messages", "Down", False, ""))
-        self.assertNotIn("messagesPerChat", [x.metric.id for x in analysis.ranked])
 
     def test_long_loops_belong_to_corrections(self):
-        analysis, results = self.analyse(*[make_review(steering=0, loop=[f"s{s}t2"]) for s in range(5)])
+        loops = [make_review(steering=0, loop=[f"s{s}t2"], corrections=[(f"s{s}t{t}", True) for t in range(3)]) for s in range(5)]
+        analysis, results = self.analyse(*loops)
         self.assertEqual((results["longLoops"].goal["now"], results["longLoops"].why), ("In 5 of 6 chats", "In 5 chats, one request took 3 or more corrections."))
-        self.assertEqual(results["corrections"].evidence[0].happened, "loop at s0t2", "a loop explains the level too")
+        self.assertEqual((results["correctionsPerSession"].goal["now"], results["correctionsPerSession"].evidence[0].happened), ("2.5 per chat", "One of several corrections in this chat."))
         ranked = [result.metric.id for result in analysis.ranked]
-        self.assertIn("corrections", ranked)
+        self.assertIn("correctionsPerSession", ranked)
         self.assertFalse({"longLoops", "earlyStops"} & set(ranked), "the advice is given once, for corrections")
 
     def test_early_stops_look_only_at_chats_with_a_wrong_turn(self):
@@ -530,24 +639,28 @@ class Numbers(unittest.TestCase):
         self.assertFalse(self.analyse()[1]["earlyStops"].goal["enough"], "nothing went wrong")
 
     def test_model_fit_needs_quick_and_simple_work_on_a_top_model_only(self):
+        self.sessions = [make_session(f"s{s}", [f"s{s}t{t}" for t in range(3)]) for s in range(8)]
         for session in self.sessions:
             session.models = ["claude-opus-5-5"]
-        simple = [make_review(work="simple")] * 6
-        self.assertEqual(self.analyse(*simple)[1]["modelFit"].goal["now"], "In 6 of 6 chats")
+        self.chats = chats_from(self.sessions)
+        simple = [make_review(work="simple")] * 8
+        self.assertEqual(self.analyse(*simple)[1]["modelFit"].goal["now"], "100%")
         self.sessions[1].models = ["claude-sonnet-5-5"]
         self.sessions[2].models = ["claude-opus-5-5", "claude-sonnet-5-5"]
         self.sessions[3].models = []
-        self.sessions[4].files_changed = 3
-        self.sessions[5].turns.append(Turn("fourth", START, "one more"))
+        self.sessions[4].models = self.sessions[5].models = ["claude-sonnet-5-5"]
+        self.sessions[6].files_changed = 3  # not short: left out of the count
+        self.sessions[7].turns.append(Turn("fourth", START, "one more"))  # not short either
         self.chats = chats_from(self.sessions)
         result = self.analyse(*simple)[1]["modelFit"]
-        self.assertEqual((result.goal["now"], result.needs_work), ("In 1 of 6 chats", False))
+        self.assertEqual((result.goal["now"], result.level["name"], result.needs_work), ("17%", "Practicing", True), "1 of the 6 short sessions")
         self.sessions[1].models = ["claude-fable-5-2"]
         analysis, results = self.analyse(*simple)
-        self.assertEqual((results["modelFit"].goal["next"], results["modelFit"].why), ("1 chat or fewer", "In 2 chats, the work was quick and simple, but a top model did it."))
+        self.assertEqual((results["modelFit"].goal["now"], results["modelFit"].goal["next"], results["modelFit"].why),
+                         ("33%", "21% or less", "In 2 of 6 short sessions, the work was quick and simple, but a top model did it."))
         self.assertEqual({found.happened for found in results["modelFit"].evidence}, {"Quick, simple work, done by claude-opus-5-5.", "Quick, simple work, done by claude-fable-5-2."})
         self.assertIn("modelFit", [x.metric.id for x in analysis.ranked])
-        self.assertEqual(self.analyse()[1]["modelFit"].goal["now"], "Not seen", "demanding work may use a top model")
+        self.assertEqual(self.analyse()[1]["modelFit"].goal["now"], "0%", "demanding work may use a top model")
 
     def test_last_month_is_used(self):
         _, results = self.analyse(previous={"overlong": {"value": 40, "nextValue": 15}})
@@ -556,7 +669,8 @@ class Numbers(unittest.TestCase):
 
 class Reviews(unittest.TestCase):
     GOOD = ["# 1", "about: Fix the total. password: hunter2", "prompting: Practicing", "steering: advanced", "work: Simple", "note 2 prompt: The page: not named", "rule #1: Keep it short",
-            "routine 2: Build and install", "# Chat 2 · app", "about: Ask", "prompting: advanced", "steering: advanced", "work: demanding"]
+            "routine 2: Build and install", "goal: yes", "done: No", "example: none", "restart: none", "correction 2: Clear", "bundled #1", "mistake 2: Edited the wrong file",
+            "# Chat 2 · app", "about: Ask", "prompting: advanced", "steering: advanced", "work: demanding", "goal: no", "done: yes", "example: yes", "restart: no"]
 
     def setUp(self):
         self.chats = chats_from([make_session("a", ["t1", "t2"]), make_session("b", ["t3"])])
@@ -565,15 +679,21 @@ class Reviews(unittest.TestCase):
         [page] = pages(self.chats, {})
         saved = parse_reviews("\r\n".join(self.GOOD), page)
         self.assertEqual(saved["t1:t2"], {"about": "Fix the total. password: [hidden]", "prompting": 1, "steering": 2, "work": "simple", "notes": [{"turn": "t2", "topic": "prompt", "happened": "The page: not named"}],
-                                          "rule": [{"turn": "t1", "label": "Keep it short"}], "routine": [{"turn": "t2", "label": "Build and install"}]})
+                                          "goal": "yes", "done": "no", "example": "none", "restart": "none", "corrections": [{"turn": "t2", "clear": True}], "bundled": ["t1"],
+                                          "rule": [{"turn": "t1", "label": "Keep it short"}], "routine": [{"turn": "t2", "label": "Build and install"}],
+                                          "mistake": [{"turn": "t2", "label": "Edited the wrong file"}]})
+        self.assertEqual({key: saved["t3:t3"][key] for key in ("goal", "done", "example", "restart", "corrections", "bundled")},
+                         {"goal": "no", "done": "yes", "example": "yes", "restart": "no", "corrections": [], "bundled": []})
         self.assertEqual(pages(self.chats, saved), [])
+        # Trouble along the way can have any cause, so any note explains a steering rating below advanced.
+        self.assertEqual(parse_reviews("\n".join(["steering: basic" if line == "steering: advanced" else line for line in self.GOOD[:15]] + self.GOOD[15:]), page)["t1:t2"]["steering"], 0)
 
     def test_nothing_is_saved_until_the_whole_page_is_right(self):
         [page] = pages(self.chats, {})
         for index, line, expected in (
-            (0, "", "not a line from the review guide"), (8, "# 9", "chat 9 is not on this page"), (8, "# 1", "chat 1 is there twice"), (1, "", "chat 1 needs an about"),
+            (0, "", "not a line from the review guide"), (15, "# 9", "chat 9 is not on this page"), (15, "# 1", "chat 1 is there twice"), (1, "", "chat 1 needs an about"),
             (2, "", "chat 1 needs a prompting line"), (2, "prompting: good", "must be basic, practicing, advanced"), (5, "", "add a prompt note that shows why"), (4, "", "chat 1 needs a work line"), (4, "work: easy", "work must be simple or demanding"),
-            (11, "steering: basic", "chat 2: steering is below advanced, so add a note"), (5, "note 3 prompt: x", "message 3 is not in chat 1"), (5, "note 2 mood: x", "topic must be one of prompt, steering"),
+            (18, "steering: basic", "chat 2: steering is below advanced, so add a note"), (5, "note 3 prompt: x", "message 3 is not in chat 1"), (5, "note 2 mood: x", "topic must be one of prompt, paste, steering"),
             (5, "note 2: x", "topic must be one of"), (6, "rule: x", 'such as "rule 12: ..."'), (5, "note prompt: x", 'such as "note 12 prompt: ..."'), (7, "\n".join(["note 1 check: x"] * 8), "more than 8 notes"),
         ):
             with self.subTest(line or index), self.assertRaises(CoachError) as caught:
@@ -599,9 +719,12 @@ class Reviews(unittest.TestCase):
         self.assertIn("part 2 of", print_page([parts[1]], {}, {}))
         for page in pages(chats, {}):
             self.assertLess(len(print_page(page, {}, {})), 30000, "Claude Code cuts longer output")
-        reviews = {chat.key: make_review(0, prompt=[chat.items[0].turn.id]) if chat is parts[0] else make_review() for chat in chats}
-        result = next(x for x in analyse(chats, reviews, []).results if x.metric.id == "clearPrompts")
-        self.assertGreater(result.value, 10 / 6, "one weak part does not make the whole chat weak")
+        # A later part has no first request, so it has no goal or done line.
+        unclear = (parts[0].key, chats[len(parts)].key, chats[len(parts) + 1].key)
+        reviews = {chat.key: make_review(goal="no") if chat.key in unclear else make_review(goal=None, done=None) if chat.part > 1 else make_review() for chat in chats}
+        result = next(x for x in analyse(chats, reviews, []).results if x.metric.id == "goalStated")
+        self.assertEqual((result.goal["now"], result.why), ("50%", "In 3 of 6 chats, the first request said what to do but not what it was for."), "each chat counts once")
+        self.assertEqual({found.item.turn.id for found in result.evidence}, {"x0", "s0", "s1"}, "the first message of each chat")
         long.turns.append(Turn("new", START, "one more"))
         self.assertEqual([chat.part for page in pages(chats_from([long]), reviews) for chat in page], [len(parts)], "only the last part is read again")
 
@@ -626,14 +749,14 @@ class MadeUpPeople(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
-    FINDINGS = [{"id": "clearPrompts", "candidates": [{"n": 1}], "drafts": []},
+    FINDINGS = [{"id": "goalStated", "candidates": [{"n": 1}], "drafts": []},
                 {"id": "memoryCoverage", "candidates": [], "drafts": [{"draft": "1", "label": "app", "path": "/work/app/CLAUDE.md", "exists": False, "inGit": True, "files": []}]}]
-    CLEAR = ["# clearPrompts", "tip: Say the file. password: hunter2", "detail: Why: it helps", "step: One", "step: Two", "better #1: Fix x in y"]
+    CLEAR = ["# goalStated", "tip: Say the file. password: hunter2", "detail: Why: it helps", "step: One", "step: Two", "better #1: Fix x in y"]
     MEMORY = ["# memoryCoverage", "tip: Add it", "detail: Why", "step: One", "step: Two", "draft 1", "# App", "", "## Commands", "- Test: npm test", "  - tip: nested", "token: abc123", "end draft"]
 
     def test_detailed_advice_is_read(self):
         advice = parse_advice("\r\n".join([*self.CLEAR, "", *self.MEMORY]), self.FINDINGS)
-        self.assertEqual(advice["clearPrompts"], {
+        self.assertEqual(advice["goalStated"], {
             "tip": "Say the file. password: [hidden]", "detail": "Why: it helps", "steps": ["One", "Two"], "drafts": [],
             "better": [{"n": 1, "text": "Fix x in y"}]})
         self.assertEqual(advice["memoryCoverage"]["drafts"], [{"label": "app", "path": "/work/app/CLAUDE.md", "exists": False, "inGit": True,
@@ -648,7 +771,7 @@ class Report(unittest.TestCase):
             (without(self.CLEAR, "tip"), self.MEMORY, "missing its tip"),
             (without(self.CLEAR, "detail"), self.MEMORY, "missing its detail"), (without(self.CLEAR, "step: Two"), self.MEMORY, "2 to 6 steps"),
             ([*self.CLEAR, *["better 1: x"] * 3], self.MEMORY, "at most 3"), ([*self.CLEAR, "tip: " + "x" * 301], self.MEMORY, "over 300"),
-            ([*self.CLEAR, "hello"], self.MEMORY, 'must be a "# finding"'), (["# other"], self.MEMORY, "not a finding"), ([*self.CLEAR, "# clearPrompts"], self.MEMORY, "there twice"),
+            ([*self.CLEAR, "hello"], self.MEMORY, 'must be a "# finding"'), (["# other"], self.MEMORY, "not a finding"), ([*self.CLEAR, "# goalStated"], self.MEMORY, "there twice"),
             (self.CLEAR, [], "memoryCoverage"), (self.CLEAR, self.MEMORY[:-1], "closing line"), (self.CLEAR, self.MEMORY[:5], "needs draft 1, for app"),
             (self.CLEAR, [*self.MEMORY, "draft 2", "x", "end draft"], "no file to draft called 2"), (self.CLEAR, [*self.MEMORY, "draft 1", "x", "end draft"], "draft 1 twice"),
             (self.CLEAR, [*self.MEMORY[:6], "x" * 4001, "end draft"], "over 4000"), ([*self.CLEAR, "draft 1", "x", "end draft"], self.MEMORY, "no file to draft"),
@@ -667,16 +790,15 @@ class Report(unittest.TestCase):
         def goal(next_, target="0%", enough=True, met=False):
             return {"enough": enough, "met": met, "next": next_, "target": target}
         cases = [
-            (goal("0%"), False, REACH),
-            (goal("1 chat or fewer", "1 chat or fewer"), False, REACH),
-            (goal("19% or less"), False, "19% or less"),
-            (goal("0%", met=True), False, "0%"),  # the page shows "Keep it" for a met target
-            (goal(None, enough=False), False, None),
-            (goal("No target", "Trend only"), True, "No target"),
+            (goal("0%"), REACH),
+            (goal("1 chat or fewer", "1 chat or fewer"), REACH),
+            (goal("19% or less"), "19% or less"),
+            (goal("0%", met=True), "0%"),  # the page shows "Keep it" for a met target
+            (goal(None, enough=False), None),
         ]
-        for given, trend, expected in cases:
-            with self.subTest(given=given, trend=trend):
-                self.assertEqual(next_shown(given, trend), expected)
+        for given, expected in cases:
+            with self.subTest(given=given):
+                self.assertEqual(next_shown(given), expected)
 
     def test_a_prompt_cannot_break_out_of_the_page(self):
         said = "</script><script>alert(1)</script> \\1 \\g<0>"
@@ -699,33 +821,38 @@ class GuidePage(unittest.TestCase):
         self.assertEqual([m["id"] for m in data["metrics"]], [metric.id for metric in METRICS])
         self.assertEqual(data["guideChecked"], self.guide["checked"])
         for shown in data["metrics"]:
-            if shown["trend"]:
-                self.assertIsNone(shown["guide"], shown["id"])
-                continue
             entry = shown["guide"]
             self.assertTrue(entry["docs"].startswith("https://code.claude.com/docs/"), shown["id"])
             self.assertTrue(2 <= len(entry["pros"]) <= 5, shown["id"])
             for key in ("why", "about"):
                 self.assertLessEqual(len(entry[key]), 400, f"{shown['id']} {key} is short enough to read at a glance")
 
-    def test_every_metric_sits_in_one_of_the_four_groups(self):
-        self.assertEqual([group.split(":")[0] for group in GROUPS], ["Prompt", "Context", "Setup", "Safety"])
-        by_group = {group: [metric.id for metric in METRICS if metric.group == group] for group in GROUPS}
-        self.assertEqual(sum(map(len, by_group.values())), len(METRICS), "no metric is outside the four groups")
-        self.assertTrue(all(by_group.values()), "no group is empty")
-        self.assertEqual(by_group[GROUPS[-1]], ["riskyRules", "secretFiles", "skipPermissions"])
-        self.assertIn("overlong", by_group[GROUPS[1]])
-        self.assertEqual(helper_data(self.guide)["groups"], list(GROUPS), "the guide page shows the same groups in the same order")
+    def test_every_metric_sits_in_one_of_the_nine_cards(self):
+        self.assertEqual(list(GROUPS), ["Prompting", "Steering", "Planning and checking", "Context", "Project memory", "Automation and model",
+                                        "Results", "Safety", "Delivery (DORA)"])
+        self.assertEqual(len({card.id for card in CARDS}), 9, "card ids are unique")
+        by_card = {group: [metric.id for metric in METRICS if metric.group == group] for group in GROUPS}
+        self.assertEqual(sum(map(len, by_card.values())), len(METRICS), "no metric is outside the nine cards")
+        self.assertEqual({group: len(ids) for group, ids in by_card.items()}, {
+            "Prompting": 6, "Steering": 5, "Planning and checking": 6, "Context": 6, "Project memory": 5, "Automation and model": 5,
+            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 43 sub-parameters of the parameters doc")
+        self.assertEqual(len({metric.id for metric in METRICS}), 43, "metric ids are unique")
+        self.assertEqual(by_card["Safety"], ["skipPermissions", "riskyRules", "secretFiles", "destructiveCommands"])
+        self.assertEqual(by_card["Context"], ["overlong", "coldRestarts", "cacheBreaks", "cacheEfficiency", "unusedServers", "sideWork"])
+        self.assertFalse({"messagesPerChat", "clearPrompts", "corrections", "pastedBulk", "planning", "checking", "subagentUse"} & {metric.id for metric in METRICS},
+                         "only the agreed parameters are tracked")
+        self.assertEqual([metric.id for metric in METRICS], [id for ids in by_card.values() for id in ids], "metrics are listed in card order")
+        self.assertEqual(helper_data(self.guide)["groups"], list(GROUPS), "the guide page shows the same cards in the same order")
 
     def test_a_gap_in_the_guide_is_an_error(self):
         breaks = [
-            ("no entry", lambda e: e.pop("clearPrompts")),
-            ("pros", lambda e: e["clearPrompts"].update(pros=[])),
-            ("pros", lambda e: e["clearPrompts"].update(pros=["one", " "])),
-            ("example", lambda e: e["clearPrompts"].update(example={"before": "x"})),
-            ("about", lambda e: e["clearPrompts"].update(about="  ")),
-            ("https", lambda e: e["clearPrompts"].update(docs="http://example.com")),
-            ("only shows a trend", lambda e: e.update(messagesPerChat=dict(e["clearPrompts"]))),
+            ("no entry", lambda e: e.pop("goalStated")),
+            ("pros", lambda e: e["goalStated"].update(pros=[])),
+            ("pros", lambda e: e["goalStated"].update(pros=["one", " "])),
+            ("example", lambda e: e["goalStated"].update(example={"before": "x"})),
+            ("about", lambda e: e["goalStated"].update(about="  ")),
+            ("https", lambda e: e["goalStated"].update(docs="http://example.com")),
+            ("do not exist: clearPrompts", lambda e: e.update(clearPrompts=dict(e["goalStated"]))),
         ]
         for message, change in breaks:
             guide = json.loads(json.dumps(self.guide))
@@ -736,7 +863,7 @@ class GuidePage(unittest.TestCase):
     def test_the_page_holds_its_data_safely_and_the_report_links_to_every_card(self):
         template = (REPO / "plugins" / "usage-coach" / "assets" / "helper.html").read_text(encoding="utf-8")
         guide = json.loads(json.dumps(self.guide))
-        guide["entries"]["clearPrompts"]["about"] = "</script><script>alert(1)</script>"
+        guide["entries"]["goalStated"]["about"] = "</script><script>alert(1)</script>"
         page = render_page(template, helper_data(guide))
         self.assertEqual(page.count("</script>"), template.count("</script>"))
         self.assertIn('`m-${m.id}`', page, "each card has the id the report links to")

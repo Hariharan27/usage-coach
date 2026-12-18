@@ -1,6 +1,5 @@
-expect clearPrompts: Basic | Practicing
-expect pastedBulk: no
-expect planning: no
+expect goalStated: yes
+expect definitionOfDone: yes
 expect longLoops: no
 
 ## home

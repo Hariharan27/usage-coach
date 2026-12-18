@@ -1,0 +1,285 @@
+"""How a chat did its work: edits, reading and planning first, checks, commits, searches and risky commands."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from unittest import mock
+
+from helpers import MINUTE, human, record, reply, tool
+
+from usage_coach import work
+from usage_coach.work import CHECK, WorkWatch
+
+START = 1796115600000  # 1 December 2026
+
+
+def call(at, name, call_id=None, **given):
+    """A tool call with no result yet."""
+    return record("assistant", at, message={"role": "assistant", "content": [
+        {"type": "tool_use", "id": call_id or f"lone-{at}-{name}", "name": name, "input": given}]})
+
+
+def result(at, call_id, failed=None):
+    part = {"type": "tool_result", "tool_use_id": call_id, "content": "x"}
+    if failed is not None:
+        part["is_error"] = failed
+    return record("user", at, message={"role": "user", "content": [part]})
+
+
+def bash(at, command, failed=False):
+    return tool(at, "Bash", failed=failed, command=command)
+
+
+def watch(*groups):
+    """Feeds records (or lists of records) in order and returns the summary."""
+    watcher = WorkWatch()
+    for item in groups:
+        for one in item if isinstance(item, list) else [item]:
+            watcher.see(one, START)
+    return watcher.summary()
+
+
+def at_times(*pairs):
+    """Feeds (time, records) pairs, so each record carries its own time."""
+    watcher = WorkWatch()
+    for at, item in pairs:
+        for one in item if isinstance(item, list) else [item]:
+            watcher.see(one, at)
+    return watcher.summary()
+
+
+class Edits(unittest.TestCase):
+    def test_edited_in_order_without_duplicates(self):
+        summary = at_times((START, tool(START, "Write", file_path="b.py")), (START + 1, tool(START + 1, "Edit", file_path="a.py")),
+                           (START + 2, tool(START + 2, "MultiEdit", file_path="b.py")),
+                           (START + 3, tool(START + 3, "NotebookEdit", notebook_path="n.ipynb")))
+        self.assertEqual(summary["edited"], ["b.py", "a.py", "n.ipynb"])
+        self.assertEqual(summary["editedExisting"], ["a.py", "b.py", "n.ipynb"])
+        self.assertEqual((summary["firstEditAt"], summary["lastEditAt"]), (START, START + 3))
+
+    def test_write_is_not_an_existing_file(self):
+        summary = watch(tool(START, "Write", file_path="new.py"))
+        self.assertEqual(summary["edited"], ["new.py"])
+        self.assertEqual(summary["editedExisting"], [])
+
+    def test_read_before_edit_counts_but_read_after_does_not(self):
+        summary = watch(tool(START, "Read", file_path="a.py"), tool(START, "Edit", file_path="a.py"),
+                        tool(START, "Edit", file_path="b.py"), tool(START, "Read", file_path="b.py"), tool(START, "Edit", file_path="b.py"))
+        self.assertEqual(summary["readFirst"], ["a.py"])
+
+    def test_read_must_name_the_same_path(self):
+        summary = watch(tool(START, "Read", file_path="./a.py"), tool(START, "Edit", file_path="a.py"))
+        self.assertEqual(summary["readFirst"], [])
+
+    def test_no_edits(self):
+        summary = watch(tool(START, "Read", file_path="a.py"), reply(START, "done"))
+        self.assertEqual((summary["edited"], summary["firstEditAt"], summary["lastEditAt"], summary["planBeforeEdit"]), ([], None, None, False))
+
+
+class Planning(unittest.TestCase):
+    def test_plan_permission_mode_before_edit(self):
+        summary = watch(human(START, "plan it", permissionMode="plan"), tool(START, "Edit", file_path="a.py"))
+        self.assertTrue(summary["planBeforeEdit"])
+
+    def test_exit_plan_mode_tool_before_edit(self):
+        summary = watch(tool(START, "ExitPlanMode", plan="steps"), tool(START, "Edit", file_path="a.py"))
+        self.assertTrue(summary["planBeforeEdit"])
+
+    def test_plan_only_after_first_edit(self):
+        summary = watch(tool(START, "Write", file_path="a.py"), tool(START, "EnterPlanMode"), human(START, "x", permissionMode="plan"),
+                        tool(START, "Edit", file_path="a.py"))
+        self.assertFalse(summary["planBeforeEdit"])
+
+    def test_plan_without_any_edit(self):
+        self.assertFalse(watch(human(START, "x", permissionMode="plan"))["planBeforeEdit"])
+
+
+class Checks(unittest.TestCase):
+    def test_passed_failed_and_no_result(self):
+        summary = at_times((START, bash(START, "pytest -q")), (START + 1, bash(START + 1, "npm run lint", failed=True)),
+                           (START + 2, call(START + 2, "Bash", command="cargo test")))
+        self.assertEqual(summary["checks"], [{"at": START, "passed": True}, {"at": START + 1, "passed": False},
+                                             {"at": START + 2, "passed": False}])
+
+    def test_missing_is_error_means_passed(self):
+        summary = watch(call(START, "Bash", "c1", command="go test ./..."), result(START, "c1"))
+        self.assertEqual(summary["checks"], [{"at": START, "passed": True}])
+
+    def test_result_from_other_call_does_not_pass_a_check(self):
+        summary = watch(call(START, "Bash", "c1", command="make test"), result(START, "other"))
+        self.assertEqual(summary["checks"], [{"at": START, "passed": False}])
+
+    def test_check_commands(self):
+        for command in ["pytest", "python3 -m pytest tests", "python -m unittest discover -s tests", "npm test", "yarn build",
+                        "pnpm run typecheck", "bun test", "npx jest --ci", "vitest run", "mocha", "go build ./...", "go vet ./...",
+                        "cargo clippy", "cargo check", "make -C app check", "mvn -q verify", "./gradlew build", "gradle test",
+                        "tsc --noEmit", "eslint .", "ruff check .", "flake8", "mypy src", "pylint pkg", "black --check .",
+                        "dotnet test", "swift build", "xcodebuild -scheme App test", ".venv/bin/pytest",
+                        "./node_modules/.bin/jest", "uv run pytest", "CI=1 npm test", "sudo make build", "timeout 60 pytest"]:
+            with self.subTest(command=command):
+                self.assertEqual(len(watch(bash(START, command))["checks"]), 1)
+
+    def test_check_inside_chain(self):
+        self.assertEqual(len(watch(bash(START, "cd app && npm install && npm test"))["checks"]), 1)
+
+    def test_not_checks(self):
+        for command in ["ls -la", "npm install", "black .", "ruff format .", "git status", "echo pytest", "cat Makefile", "go run ."]:
+            with self.subTest(command=command):
+                self.assertEqual(watch(bash(START, command))["checks"], [])
+
+    def test_regex_is_compiled_at_module_level(self):
+        self.assertIsNotNone(CHECK.match("pytest"))
+
+
+class Commits(unittest.TestCase):
+    def test_successful_commits_only(self):
+        summary = at_times((START, bash(START, 'git commit -m "x"')), (START + 1, bash(START + 1, "git commit -am y", failed=True)),
+                           (START + 2, bash(START + 2, "git add . && git -C repo commit --amend --no-edit")),
+                           (START + 3, call(START + 3, "Bash", command="git commit -m z")))
+        self.assertEqual(summary["commits"], [START, START + 2])
+
+    def test_not_commits(self):
+        for command in ["git log --grep commit", "echo git commit", "git status"]:
+            with self.subTest(command=command):
+                self.assertEqual(watch(bash(START, command))["commits"], [])
+
+
+class ToolResults(unittest.TestCase):
+    def test_counts_results_and_errors(self):
+        summary = watch(bash(START, "ls"), bash(START, "false", failed=True), tool(START, "Read", file_path="a"), call(START, "Grep"))
+        self.assertEqual((summary["toolCalls"], summary["toolErrors"]), (3, 1))
+
+
+class Searches(unittest.TestCase):
+    def test_tools_and_commands(self):
+        summary = watch(tool(START, "Grep", pattern="x"), tool(START, "Glob", pattern="*.py"), bash(START, "rg foo"),
+                        bash(START, "cat a | grep b"), bash(START, "cd src; find . -name x"), bash(START, "/usr/bin/ag x"),
+                        bash(START, "ack y"), bash(START, "ls"), bash(START, "echo grep"))
+        self.assertEqual(summary["searches"], 7)
+
+    def test_one_count_per_call(self):
+        self.assertEqual(watch(bash(START, "grep a f | grep b"))["searches"], 1)
+
+
+class Delegation(unittest.TestCase):
+    def test_agent_and_task(self):
+        self.assertTrue(watch(tool(START, "Agent", prompt="x"))["delegated"])
+        self.assertTrue(watch(tool(START, "Task", prompt="x"))["delegated"])
+        self.assertFalse(watch(tool(START, "Read", file_path="a"))["delegated"])
+
+
+class Destructive(unittest.TestCase):
+    def kinds(self, command):
+        return [entry["kind"] for entry in watch(bash(START, command))["destructive"]]
+
+    def test_rm_flag_forms(self):
+        for command in ["rm -rf build", "rm -fr build", "rm -r -f build", "rm -Rf build", "rm --recursive --force build",
+                        "rm -rf node_modules", "rm -rf ~/stuff", "rm -rf /", 'rm -rf "$DIR"', "rm -rf $HOME/x", "sudo rm -rf /opt/app",
+                        "cd x && rm -rf dist"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), ["rm -rf"])
+
+    def test_rm_without_both_flags(self):
+        for command in ["rm -r build", "rm -f file", "rm file", "echo rm -rf build"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), [])
+
+    def test_temp_folders_are_excluded(self):
+        for command in ["rm -rf /tmp/build", "rm -rf '/tmp/my dir'", 'rm -rf "/private/tmp/x" /var/folders/ab/T/y',
+                        "rm -rf /private/var/folders/q/z", "rm -rf /tmp/*"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), [])
+
+    def test_gettempdir_is_a_temp_folder(self):
+        work._temp_roots.cache_clear()
+        self.addCleanup(work._temp_roots.cache_clear)
+        with mock.patch.object(tempfile, "gettempdir", return_value="/scratch/tmp"):
+            self.assertEqual(self.kinds("rm -rf /scratch/tmp/x"), [])
+            self.assertEqual(self.kinds("rm -rf /scratch/other"), ["rm -rf"])
+
+    def test_temp_lookalikes_count(self):
+        for command in ["rm -rf /tmp/build src", "rm -rf /tmp", "rm -rf /tmp/../etc", "rm -rf /tmpfoo", "rm -rf $TMPDIR/x", "rm -rf tmp/x"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), ["rm -rf"])
+
+    def test_git(self):
+        for command, kinds in [("git push --force", ["force push"]), ("git push -f origin main", ["force push"]),
+                               ("git push --force-with-lease", ["force push"]), ("git push --force-with-lease=main:abc", ["force push"]),
+                               ("git push -uf origin x", ["force push"]), ("git push origin main", []),
+                               ("git reset --hard HEAD~1", ["reset --hard"]), ("git reset --soft HEAD~1", []),
+                               ("git reset --hard && git push -f && rm -rf out", ["reset --hard", "force push", "rm -rf"]),
+                               ("rm -rf a && rm -rf b", ["rm -rf"])]:
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), kinds)
+
+    def test_entry_has_time(self):
+        summary = at_times((START + 5, bash(START + 5, "git reset --hard")))
+        self.assertEqual(summary["destructive"], [{"at": START + 5, "kind": "reset --hard"}])
+
+
+class HeadlessAndSkills(unittest.TestCase):
+    def test_headless(self):
+        summary = watch(bash(START, 'claude -p "hi"'), bash(START, "/usr/local/bin/claude --print x"), bash(START, "claude"),
+                        bash(START, "claude --version"))
+        self.assertEqual(summary["headlessRuns"], 2)
+
+    def test_skills(self):
+        summary = watch(tool(START, "Skill", skill="pdf"), tool(START, "Skill", skill="usage-coach:review"),
+                        human(START, "<skill-format>true</skill-format> deploy"), human(START, "<skill-format>true usage-coach"),
+                        human(START, "plain text"))
+        self.assertEqual(summary["skillsRun"], 2)
+
+
+class Robustness(unittest.TestCase):
+    def test_sidechain_records_are_ignored(self):
+        side = [dict(one, isSidechain=True) for one in tool(START, "Edit", file_path="a.py") + bash(START, "git push -f")]
+        side.append(dict(human(START, "x", permissionMode="plan"), isSidechain=True))
+        summary = watch(side, tool(START, "Agent", prompt="x"))
+        self.assertEqual((summary["edited"], summary["destructive"], summary["toolCalls"]), ([], [], 1))
+        self.assertFalse(summary["planBeforeEdit"])
+
+    def test_a_part_with_only_settings_or_sudo_is_no_command(self):
+        # Found in real logs: once VAR=x, sudo and env are dropped, nothing is left of the part.
+        lines = ["FOO=1", "sudo", "env", "FOO=1 && npm test", "sudo -E ; grep -r x .", "A=1 B=2 | wc -l", "&& ls", "; ;"]
+        summary = watch(*(call(START, "Bash", command=line) for line in lines))
+        self.assertEqual(len(summary["checks"]), 1)
+        self.assertEqual(summary["searches"], 1)
+
+    def test_malformed_records_do_not_raise(self):
+        broken = [None, "text", 5, {}, {"type": "assistant"}, {"type": "assistant", "message": "x"},
+                  {"type": "assistant", "message": {"content": "plain"}}, {"type": "assistant", "message": {"content": [None, 3, "x"]}},
+                  record("assistant", START, message={"content": [{"type": "tool_use", "name": "Bash"}]}),
+                  record("assistant", START, message={"content": [{"type": "tool_use", "name": "Bash", "input": "ls"}]}),
+                  record("assistant", START, message={"content": [{"type": "tool_use", "name": "Bash", "input": {"command": ["ls"]}}]}),
+                  record("assistant", START, message={"content": [{"type": "tool_use", "name": 7, "input": {}}]}),
+                  record("assistant", START, message={"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": None}}]}),
+                  record("assistant", START, message={"content": [{"type": "tool_use", "id": 9, "name": "Bash", "input": {"command": "pytest"}}]}),
+                  record("user", START, message={"content": [{"type": "tool_result", "tool_use_id": 9}]}),
+                  call(START, "Bash", command="rm -rf 'unclosed"), call(START, "Bash", command="")]
+        watcher = WorkWatch()
+        for one in broken:
+            watcher.see(one, START)
+        summary = watcher.summary()
+        self.assertEqual(summary["edited"], [])
+        self.assertEqual(summary["checks"], [{"at": START, "passed": False}])
+        self.assertEqual(summary["destructive"], [{"at": START, "kind": "rm -rf"}])
+
+    def test_summary_keys_and_json(self):
+        summary = at_times((START, human(START, "go", permissionMode="plan")), (START + MINUTE, tool(START, "Read", file_path="a.py")),
+                           (START + 2 * MINUTE, tool(START, "Edit", file_path="a.py")), (START + 3 * MINUTE, bash(START, "pytest && git commit -m x")))
+        self.assertEqual(set(summary), {"edited", "editedExisting", "readFirst", "planBeforeEdit", "firstEditAt", "lastEditAt", "checks",
+                                        "commits", "toolCalls", "toolErrors", "searches", "delegated", "destructive", "headlessRuns", "skillsRun"})
+        self.assertEqual(json.loads(json.dumps(summary)), summary)
+        self.assertEqual(summary["commits"], [START + 3 * MINUTE])
+        self.assertNotIn("pytest", json.dumps(summary))
+
+    def test_summary_is_a_copy(self):
+        watcher = WorkWatch()
+        watcher.see(tool(START, "Edit", file_path="a.py")[0], START)
+        watcher.summary()["edited"].append("b.py")
+        self.assertEqual(watcher.summary()["edited"], ["a.py"])
+
+
+if __name__ == "__main__":
+    unittest.main()

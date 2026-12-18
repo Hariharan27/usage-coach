@@ -11,17 +11,19 @@ import unittest
 
 from helpers import DAY, MINUTE, PLUGIN, REPO, SandboxCase, cli, fake_claude, human, reply, tool, write_log
 
-from usage_coach.goals import METRICS
+from usage_coach.goals import GROUPS, METRICS
 
 SECRET = "hunter2-very-secret"
 
 
 def review(text):
-    """Stands in for Claude: every chat started unclear, and ended with the same rule."""
+    """Stands in for Claude: every chat started without its goal, was corrected once, clearly, and ended with the same rule."""
     blocks = []
     for number, messages in re.findall(r"^# Chat (\d+)(.*?)(?=^# Chat|\Z)", text, re.MULTILINE | re.DOTALL):
         first, *_, last = re.findall(r"^(\d+)(?: \([^)]*\))*:", messages, re.MULTILINE)
-        blocks += [f"# {number}", "about: Fix a bug", "prompting: basic", "steering: advanced", "work: demanding", f"note {first} prompt: The wrong bug was fixed", f"rule {last}: Keep it short"]
+        later_part = re.match(r", part (\d+) of", messages) and not messages.startswith(", part 1 of")
+        blocks += [f"# {number}", "about: Fix a bug", "prompting: basic", "steering: advanced", "work: demanding", f"note {first} prompt: The wrong bug was fixed",
+                   f"rule {last}: Keep it short", *([] if later_part else ["goal: no", "done: yes"]), "example: none", "restart: none", f"correction {last}: clear"]
     return "\n".join(blocks)
 
 
@@ -75,14 +77,21 @@ class Flow(SandboxCase):
         self.step("accept")
         collected, findings, report = self.run_all("--no-insights")
         self.assertEqual(collected["sessions"], 6)
-        self.assertEqual({finding["id"] for finding in findings}, {"clearPrompts", "repeatedInstructions", "powerFeatures"})
+        self.assertEqual({finding["id"] for finding in findings}, {"goalStated", "contextGiven", "repeatedInstructions", "powerFeatures", "skillsAndHooks", "headlessRuns"})
         data = self.root / "data"
         page = (data / "reports" / report["report"].rsplit("/", 1)[1]).read_text(encoding="utf-8")
         self.assertNotIn(SECRET, page)
         shown = json.loads(re.search(r'id="data">(.*?)</script>', page, re.DOTALL)[1])
         self.assertEqual(len(shown["metrics"]), len(METRICS))
         self.assertEqual(shown["helper"], "usage-coach-guide.html")
-        self.assertEqual(shown["groups"], [group for group in dict.fromkeys(m["group"] for m in shown["metrics"])], "the page shows every group once")
+        self.assertEqual(shown["groups"], list(GROUPS), "the page shows all 9 cards in order")
+        self.assertEqual([group for group in shown["groups"] if any(m["group"] == group for m in shown["metrics"])],
+                         list(dict.fromkeys(m["group"] for m in shown["metrics"])), "metrics follow the card order")
+        self.assertEqual([card["name"] for card in shown["cards"]], list(GROUPS))
+        statuses = {card["name"]: card["status"] for card in shown["cards"]}
+        self.assertNotIn("notMeasured", statuses.values(), "every card has its sub-parameters now")
+        self.assertEqual(statuses["Delivery (DORA)"], "notEnough", "the made-up project is no git repository, so git is never read")
+        self.assertTrue(all(card["level"] in (None, "Basic", "Practicing", "Advanced") for card in shown["cards"]))
         guide_page = data / "reports" / shown["helper"]
         self.assertEqual(report["guide"].rsplit("/", 1)[1], guide_page.name)
         guide_text = guide_page.read_text(encoding="utf-8")
@@ -92,12 +101,11 @@ class Flow(SandboxCase):
         self.assertEqual(next(m["now"] for m in shown["metrics"] if m["id"] == "repeatedInstructions"), "In 6 of 6 chats")
         repeated = next(m for m in shown["metrics"] if m["id"] == "repeatedInstructions")
         self.assertEqual((repeated["next"], repeated["nextShown"], repeated["target"]), ("1 chat or fewer", "Reach the target", "1 chat or fewer"))
-        self.assertEqual(next(m["examples"][0]["happened"] for m in shown["metrics"] if m["id"] == "clearPrompts"), "The wrong bug was fixed")
+        self.assertEqual(next(m["examples"][0]["happened"] for m in shown["metrics"] if m["id"] == "goalStated"),
+                         "The first request said what to do, but not the outcome it was for.")
         [draft] = next(m["drafts"] for m in shown["metrics"] if m["id"] == "repeatedInstructions")
         self.assertEqual(draft, {"label": "all your projects", "path": str(self.root / "claude" / "CLAUDE.md"), "exists": False, "inGit": False, "text": "# Rules\n- Keep it short"})
         self.assertFalse((self.root / "claude" / "CLAUDE.md").exists(), "a draft is only a suggestion")
-        trend = next(m for m in shown["metrics"] if m["id"] == "messagesPerChat")
-        self.assertEqual((trend["now"], trend["next"], trend["trend"], trend["exact"], trend["guide"]), ("2 messages", "No target", True, True, None))
         # The page reads these by name.
         self.assertEqual(set(shown["coverage"]), {"files", "unreadableFiles", "unreadableLines", "copiedTurns"})
         self.assertFalse((data / "work").exists(), "working files are removed")
@@ -183,17 +191,17 @@ class Package(unittest.TestCase):
                 for name in names:
                     self.assertIn(name.split(".")[0], {*sys.stdlib_module_names, "usage_coach"}, path.name)
 
-    def test_metrics_and_features_match_the_requirements(self):
-        requirements = (REPO / "docs" / "requirements-v4.md").read_text(encoding="utf-8").replace("`", "")
+    def test_metrics_match_the_parameters_doc_and_have_a_guide_entry(self):
+        """docs/parameters-9-main-43-sub.md is the doc of record: one row for each sub-parameter, in the report's order."""
+        doc = (REPO / "docs" / "parameters-9-main-43-sub.md").read_text(encoding="utf-8").replace("`", "")
+        rows = re.findall(r"^\| [A-Z][0-9] \| ([^|]+?) \|", doc, re.MULTILINE)
+        self.assertEqual(rows, [metric.name for metric in METRICS], "the same 43 names, in the same order")
         guide = json.loads((PLUGIN / "data" / "feature-guide.json").read_text(encoding="utf-8"))["entries"]
+        self.assertEqual(set(guide), {metric.id for metric in METRICS})
         for metric in METRICS:
-            if metric.trend:
-                self.assertNotIn(metric.id, guide, "a trend has nothing to fix")
-                self.assertIn(f"| {metric.name} | {metric.measure} |", requirements, metric.name)
-                continue
             entry = guide[metric.id]
-            for text in (f"| {metric.name} | {metric.measure} |", f"| {entry['feature']} | {entry['how']} | {entry['related']} |", f"]({entry['docs']})"):
-                self.assertIn(text, requirements, metric.name)
+            self.assertTrue(all(entry[field].strip() for field in ("feature", "how", "related")), metric.id)
+            self.assertTrue(entry["docs"].startswith("https://code.claude.com/docs/"), metric.id)
 
 
 if __name__ == "__main__":

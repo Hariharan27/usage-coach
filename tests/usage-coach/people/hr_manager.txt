@@ -1,8 +1,6 @@
-expect clearPrompts: Advanced
-expect corrections: Advanced | Practicing
+expect goalStated: no
+expect correctionsPerSession: no
 expect repeatedInstructions: yes
-expect planning: no
-expect checking: no
 expect longLoops: no
 
 ## hr-docs

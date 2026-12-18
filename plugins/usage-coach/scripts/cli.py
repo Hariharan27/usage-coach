@@ -19,7 +19,8 @@ from typing import Any
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import METRIC_VERSION
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights
-from usage_coach.logs import Session, has_claude_md, is_real_project, read_sessions
+from usage_coach.delivery import read_delivery
+from usage_coach.logs import Session, git_root, has_claude_md, is_real_project, memory_changed, read_sessions
 from usage_coach.metrics import Analysis, analyse
 from usage_coach.redact import snippet
 from usage_coach.report import HELPER, findings_for, helper_data, open_page, parse_advice, render_page, report_data
@@ -28,11 +29,17 @@ from usage_coach.setup import Setup, read_setup
 from usage_coach.store import CoachError, Store, claude_dir
 
 # Raise this when the first-run notice covers more, so people are asked again.
-NOTICE_VERSION = 5
+NOTICE_VERSION = 6
 DAY_MS = 24 * 60 * 60 * 1000
 MINIMUM_SESSIONS = 5
 KEEP_CHARACTERS = 1000
+MEMORY_FRESH_DAYS = 90  # a CLAUDE.md changed within this many days is kept up to date
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def _fresh(changed: int | None, until: int) -> bool | None:
+    """Whether a project's CLAUDE.md changed in the last 90 days. None when it has none."""
+    return None if changed is None else until - changed <= MEMORY_FRESH_DAYS * DAY_MS
 
 
 def show(value: Any) -> None:
@@ -110,10 +117,13 @@ class Coach:
         for turn in (turn for session in sessions for turn in session.turns):
             turn.text, turn.before = snippet(turn.text, KEEP_CHARACTERS), snippet(turn.before, KEEP_CHARACTERS)
         folders = dict.fromkeys(session.project for session in sessions if is_real_project(session.project))
-        projects = [{"folder": folder, "name": Path(folder).name.strip(), "covered": has_claude_md(folder)} for folder in folders]
+        projects = [{"folder": folder, "name": Path(folder).name.strip(), "covered": has_claude_md(folder), "memoryFresh": _fresh(memory_changed(folder), until)}
+                    for folder in folders]
+        # Read-only: only dates and counts are kept from each repository's main branch.
+        delivery = read_delivery(list(dict.fromkeys(root for root in map(git_root, folders) if root)), until)
         self.store.write_json("work/run.json", {
             "days": days, "until": until, "project": wanted or None, "coverage": asdict(coverage), "insights": insights,
-            "projects": projects, "setup": read_setup(self.claude, projects, not wanted and not excluded).to_json(),
+            "projects": projects, "delivery": delivery, "setup": read_setup(self.claude, projects, not wanted and not excluded).to_json(),
             "sessions": [session.to_json() for session in sessions],
         })
         show({
@@ -168,7 +178,7 @@ class Coach:
         if pages(context.chats, context.reviews):
             raise CoachError('Some chats are not reviewed yet. Run "chats" first.')
         previous = {} if context.run["project"] else self._previous_month(local_date(context.run["until"])[:7])
-        return analyse(context.chats, context.reviews, context.run["projects"], previous, Setup(**context.run["setup"]))
+        return analyse(context.chats, context.reviews, context.run["projects"], previous, Setup(**context.run["setup"]), context.run.get("delivery"))
 
     def _previous_month(self, month: str) -> dict[str, Any]:
         """The newest earlier month, if it used the same definitions."""

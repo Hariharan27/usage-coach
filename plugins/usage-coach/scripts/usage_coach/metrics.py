@@ -1,15 +1,18 @@
 """Turns the logs and Claude's reviews into numbers, levels and a ranked list. All of it is worked out in code."""
 from __future__ import annotations
 
+import os
+import statistics
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .activity import SUBAGENTS, is_top_model
-from .goals import CHATS, LEVEL, LEVELS, METRICS, SHARE, Metric, goal_for, level_for, progress_for, round_half_up
+from .activity import HEADLESS, is_top_model
+from .delivery import delivery_metrics
+from .goals import CARDS, CHAT_SHARE, CHATS, METRICS, SHARE, Metric, card_level, goal_for, level_for, progress_for, round_half_up
 from .logs import Session
-from .review import RATED, REPEATS, Chat, Item
-from .setup import MAX_LINES, MCP, Setup, is_connector
+from .review import REPEATS, Chat, Item
+from .setup import HOOKS, MAX_LINES, MCP, Setup, is_connector
 
 MINUTE_MS = 60 * 1000
 HABIT_CHATS = 2
@@ -18,6 +21,14 @@ MAX_NAMES = 5
 QUICK_MESSAGES = 3
 QUICK_FILES = 2
 WRONG_TURNS = ("steering", "loop", "plan")  # notes about work that went the wrong way while the person could still stop it
+BIG_CHANGE = 4  # files: a change this size deserves a plan first
+LARGE_CHANGE = 15  # files: a change this size is hard to review
+WIDE_SEARCH = 5  # searches in one session: enough to hand to a subagent
+MANY_ERRORS = 3  # failed tool calls in one session that are worth showing
+SLOW_RESULT_MINUTES = 45
+MAX_FILES_SHOWN = 3
+
+Counted = "tuple[int, float | None, float, str, list[Evidence]]"  # instances, value, share of chats it touches, why, examples
 
 
 @dataclass(frozen=True)
@@ -40,7 +51,7 @@ class Result:
 
     @property
     def needs_work(self) -> bool:
-        return self.goal["enough"] and not self.goal["met"] and not self.metric.trend
+        return self.goal["enough"] and not self.goal["met"]
 
 
 @dataclass
@@ -48,6 +59,11 @@ class Analysis:
     results: list[Result]
     totals: dict[str, int]
     rules: list[str]  # rules typed in two or more chats
+
+    @property
+    def cards(self) -> list[dict[str, Any]]:
+        """The 9 cards in report order, each with the level of its metrics put together."""
+        return [card_level(card, [result.level for result in self.results if result.metric.group == card.name]) for card in CARDS]
 
     @property
     def ranked(self) -> list[Result]:
@@ -69,7 +85,7 @@ def _repeated(chats: list[Chat], reviews: dict[str, dict[str, Any]], kind: str, 
     names: dict[str, str] = {}
     found: dict[str, list[Item]] = defaultdict(list)
     for chat in chats:
-        for entry in reviews[chat.key][kind]:
+        for entry in reviews[chat.key].get(kind, []):
             label = entry["label"].rstrip(".").casefold()
             names.setdefault(label, entry["label"].rstrip("."))
             found[label].append(by_turn[entry["turn"]])
@@ -117,7 +133,6 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
     sent, cached = sum(session.tokens_sent for session in sessions), sum(session.tokens_cached for session in sessions)
     return {
-        "messagesPerChat": (total, sum(len(session.turns) for session in sessions) / total if total else None, 0, ""),
         "overlong": in_sessions([x for x in sessions if x.auto_compactions], "the chat got so long that Claude had to shorten it by itself."),
         "coldRestarts": in_sessions([x for x in sessions if x.cold_restarts], "you went on after a break of more than an hour, and Claude had to read the whole chat again."),
         "cacheBreaks": in_sessions([x for x in sessions if x.cache_breaks], "the model was changed partway, and Claude had to read the whole chat again."),
@@ -130,7 +145,6 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
         "memoryHealth": (len(setup.memory_files), percent(len(unhealthy), len(setup.memory_files)), SETUP_SHARE, f"{'; '.join(unhealthy)}."),
         "powerFeatures": (len(setup.applies), percent(len(tried), len(setup.applies)), SETUP_SHARE,
                           f"You used {len(tried)} of {len(setup.applies)}: {', '.join(tried) or 'none'}. Not used yet: {', '.join(untried)}."),
-        "subagentUse": in_sessions([x for x in sessions if SUBAGENTS in x.features], "Claude started a subagent."),
         "riskyRules": (len(setup.rules), percent(sum(map(len, too_wide.values())), len(setup.rules)) or 0, 1,
                        "These rules let Claude run any command without asking: " + "; ".join(f"{', '.join(found)} in {place}" for place, found in too_wide.items()) + "."),
         "secretFiles": in_sessions(secret, f"Claude opened or changed a file that usually holds secrets: {_listed(names)}."),
@@ -138,15 +152,215 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     }
 
 
+def _percent(part: float, whole: float) -> float | None:
+    return part * 100 / whole if whole else None
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def _file_names(paths: list[str]) -> str:
+    names = list(dict.fromkeys(os.path.basename(path) or path for path in paths))
+    return ", ".join(names[:MAX_FILES_SHOWN]) + (" and more" if len(names) > MAX_FILES_SHOWN else "")
+
+
+def _item_at(session: Session, at: int | None, by_turn: dict[str, Item]) -> Item:
+    """The message Claude was working on at that time, or the chat's first message."""
+    turns = [turn for turn in session.turns if at is None or turn.at <= at] or session.turns[:1]
+    return by_turn[max(turns, key=lambda turn: turn.at).id]
+
+
+def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, Item], demanding: set[Session], setup: Setup) -> dict[str, Counted]:
+    """Everything counted from what Claude did in each chat: messages, file changes, checks, commits and commands."""
+    total = len(sessions)
+    work = {session: session.work or {} for session in sessions}
+
+    def share(found: Any) -> float:
+        return len(found) / total if total else 0
+
+    def first(session: Session) -> Item:
+        return by_turn[session.turns[0].id]
+
+    unpointed = [session for session in sessions if not session.turns[0].pointed]
+    messages = [turn for session in sessions for turn in session.turns]
+    pasted = [(session, turn) for session in sessions for turn in session.turns if turn.pasted]
+    edited = [session for session in sessions if work[session].get("edited")]
+    big = [session for session in edited if len(work[session]["edited"]) >= BIG_CHANGE]
+    unplanned = [session for session in big if not work[session].get("planBeforeEdit")]
+    existing = sum(len(work[session].get("editedExisting", [])) for session in sessions)
+    unread = {session: [path for path in work[session].get("editedExisting", []) if path not in work[session].get("readFirst", [])] for session in sessions}
+    unread = {session: paths for session, paths in unread.items() if paths}
+    large = [session for session in edited if len(work[session]["edited"]) >= LARGE_CHANGE]
+
+    def checked(session: Session) -> bool:
+        last = work[session].get("lastEditAt") or 0
+        return any(check["at"] > last for check in work[session].get("checks", []))
+
+    unchecked = [session for session in edited if not checked(session)]
+    with_checks = [session for session in sessions if work[session].get("checks")]
+    red = [session for session in with_checks if not work[session]["checks"][-1]["passed"]]
+    calls = sum(work[session].get("toolCalls", 0) for session in sessions)
+    errors = sum(work[session].get("toolErrors", 0) for session in sessions)
+    failing = [session for session in sessions if work[session].get("toolErrors", 0) >= MANY_ERRORS]
+    wide = [session for session in sessions if work[session].get("searches", 0) >= WIDE_SEARCH]
+    alone = [session for session in wide if not work[session].get("delegated")]
+    skill = any(work[session].get("skillsRun") for session in sessions)
+    hooks = HOOKS in setup.features
+    runs = sum(work[session].get("headlessRuns", 0) for session in sessions) + sum(HEADLESS in session.features for session in sessions)
+    quick = [session for session in sessions if len(session.turns) <= QUICK_MESSAGES and session.files_changed <= QUICK_FILES]
+    oversized = [session for session in quick if session not in demanding and session.models and all(map(is_top_model, session.models))]
+    uncommitted = [session for session in edited if not any(at >= (work[session].get("lastEditAt") or 0) for at in work[session].get("commits", []))]
+
+    minutes: dict[Session, float] = {}
+    for session in sessions:
+        start = session.turns[0].at
+        done = [check["at"] for check in work[session].get("checks", []) if check["passed"]] + list(work[session].get("commits", []))
+        done = [at for at in done if at >= start]
+        if done:
+            minutes[session] = (min(done) - start) / MINUTE_MS
+    middle = statistics.median(minutes.values()) if minutes else None
+    slow = [session for session, taken in minutes.items() if taken > SLOW_RESULT_MINUTES]
+    destructive = [(session, entry) for session in sessions for entry in work[session].get("destructive", [])]
+    risky = {session for session, _ in destructive}
+    kinds = list(dict.fromkeys(entry["kind"] for _, entry in destructive))
+
+    return {
+        "contextGiven": (total, _percent(total - len(unpointed), total), share(unpointed),
+                         f"In {len(unpointed)} of {total} chats, the first request didn't name a file or source, so Claude had to find it.",
+                         [Evidence(first(session), "The first request didn't name a file or source.") for session in unpointed]),
+        "longPastes": (len(messages), _percent(len(pasted), len(messages)), share({session for session, _ in pasted}),
+                       f"{_plural(len(pasted), 'message')} held a very long paste, which Claude reads again with every later answer.",
+                       [Evidence(by_turn[turn.id], "A very long text was pasted here instead of pointing to the file.") for _, turn in pasted]),
+        "planFirst": (len(big), _percent(len(big) - len(unplanned), len(big)), share(unplanned),
+                      f"In {len(unplanned)} of {len(big)} sessions that changed {BIG_CHANGE} or more files, Claude started changing them without a plan.",
+                      [Evidence(_item_at(session, work[session].get("firstEditAt"), by_turn),
+                                f"Claude changed {len(work[session]['edited'])} files without a plan first.") for session in unplanned]),
+        "exploreFirst": (existing, _percent(existing - sum(map(len, unread.values())), existing), share(unread),
+                         f"Claude changed {_plural(sum(map(len, unread.values())), 'file')} it had not read first.",
+                         [Evidence(_item_at(session, work[session].get("firstEditAt"), by_turn),
+                                   f"Claude changed {_plural(len(paths), 'file')} it had not read first: {_file_names(paths)}.") for session, paths in unread.items()]),
+        "changeSize": (len(edited), _percent(len(large), len(edited)), share(large),
+                       f"In {len(large)} of {len(edited)} sessions with changes, Claude changed {LARGE_CHANGE} or more files at once.",
+                       [Evidence(_item_at(session, work[session].get("lastEditAt"), by_turn), f"Claude changed {len(work[session]['edited'])} files in this chat.")
+                        for session in large]),
+        "checkedChanges": (len(edited), _percent(len(edited) - len(unchecked), len(edited)), share(unchecked),
+                           f"In {len(unchecked)} of {len(edited)} sessions with changes, no test, lint or build ran after the last change.",
+                           [Evidence(_item_at(session, work[session].get("lastEditAt"), by_turn),
+                                     "Claude changed files here, and no test, lint or build ran after the last change.") for session in unchecked]),
+        "endedGreen": (len(with_checks), _percent(len(with_checks) - len(red), len(with_checks)), share(red),
+                       f"In {len(red)} of {len(with_checks)} sessions with a check, the last check failed.",
+                       [Evidence(_item_at(session, work[session]["checks"][-1]["at"], by_turn), "The last check in this chat failed.") for session in red]),
+        "toolErrors": (calls, _percent(errors, calls), share(failing), f"{errors} of {calls} tool calls failed, such as a wrong command or a missing file.",
+                       [Evidence(first(session), f"{work[session]['toolErrors']} of {work[session]['toolCalls']} tool calls failed in this chat.") for session in failing]),
+        "sideWork": (len(wide), _percent(len(wide) - len(alone), len(wide)), share(alone),
+                     f"In {len(alone)} of {len(wide)} sessions with {WIDE_SEARCH} or more searches, Claude searched by itself instead of handing it to a subagent.",
+                     [Evidence(first(session), f"Claude ran {work[session]['searches']} searches itself instead of handing them to a subagent.") for session in alone]),
+        "skillsAndHooks": (2, (skill + hooks) * 50.0, SETUP_SHARE,
+                           f"{'A custom skill ran in a chat' if skill else 'No custom skill ran in a chat'}, and "
+                           f"{'a hook is set up' if hooks else 'no hook is set up'}.", []),
+        "headlessRuns": (total, float(runs), SETUP_SHARE, f"claude -p ran {_plural(runs, 'time')} in this period.", []),
+        "modelFit": (len(quick), _percent(len(oversized), len(quick)), share(oversized),
+                     f"In {len(oversized)} of {len(quick)} short sessions, the work was quick and simple, but a top model did it.",
+                     [Evidence(first(session), f'Quick, simple work, done by {" and ".join(session.models)}.') for session in oversized]),
+        "workCommitted": (len(edited), _percent(len(edited) - len(uncommitted), len(edited)), share(uncommitted),
+                          f"In {len(uncommitted)} of {len(edited)} sessions with changes, the work was not committed after the last change.",
+                          [Evidence(_item_at(session, work[session].get("lastEditAt"), by_turn), "Files were changed here, but the work was not committed afterwards.")
+                           for session in uncommitted]),
+        "timeToResult": (len(minutes), middle, share(slow),
+                         f"Over {_plural(len(minutes), 'session')} that reached a passing check or a commit, the middle one took {round_half_up(middle or 0)} minutes.",
+                         [Evidence(first(session), f"It took {round_half_up(minutes[session])} minutes to reach a passing check or a commit.") for session in slow]),
+        "destructiveCommands": (total, _percent(len(risky), total), 1,
+                                f"In {len(risky)} of {total} sessions, Claude ran {' or '.join(kinds) or 'a destructive command'}, which can't be undone.",
+                                [Evidence(_item_at(session, entry["at"], by_turn), f"Claude ran {entry['kind']}.") for session, entry in destructive]),
+    }
+
+
+def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn: dict[str, Item]) -> dict[str, Counted]:
+    """What Claude's review marked in each chat, added up."""
+    sessions = list(dict.fromkeys(chat.session for chat in chats))
+    total = len(sessions)
+
+    def share(found: Any) -> float:
+        return len({item.session for item in found}) / total if total else 0
+
+    def answered(ask: str) -> tuple[list[Chat], list[Chat]]:
+        """The chats (or parts) answered for `ask` with yes, and with no. `none` and parts that weren't asked are left out."""
+        given = [(chat, reviews[chat.key].get(ask)) for chat in chats]
+        return [chat for chat, answer in given if answer == "yes"], [chat for chat, answer in given if answer == "no"]
+
+    def first_items(found: list[Chat]) -> list[Item]:
+        return [chat.items[0] for chat in found]
+
+    goal_yes, goal_no = answered("goal")
+    done_yes, done_no = answered("done")
+    example_yes, example_no = answered("example")
+    restart_yes, restart_no = answered("restart")
+    bundled = [by_turn[turn] for chat in chats for turn in reviews[chat.key].get("bundled", [])]
+    corrections = [(by_turn[entry["turn"]], entry["clear"]) for chat in chats for entry in reviews[chat.key].get("corrections", [])]
+    vague = [item for item, clear in corrections if not clear]
+    corrected: dict[Session, int] = defaultdict(int)
+    for item, _ in corrections:
+        corrected[item.session] += 1
+    often = [item for item, _ in corrections if corrected[item.session] >= 2]
+    asked = len(goal_yes) + len(goal_no)
+    checked = len(done_yes) + len(done_no)
+    styled = len(example_yes) + len(example_no)
+    stuck = len(restart_yes) + len(restart_no)
+    messages = len(by_turn)
+    return {
+        "goalStated": (asked, _percent(len(goal_yes), asked), share(first_items(goal_no)),
+                       f"In {len(goal_no)} of {asked} chats, the first request said what to do but not what it was for.",
+                       [Evidence(item, "The first request said what to do, but not the outcome it was for.") for item in first_items(goal_no)]),
+        "definitionOfDone": (checked, _percent(len(done_yes), checked), share(first_items(done_no)),
+                             f"In {len(done_no)} of {checked} chats, the first request didn't say how to check the result.",
+                             [Evidence(item, "The first request didn't say how to check the result.") for item in first_items(done_no)]),
+        "exampleShown": (styled, _percent(len(example_yes), styled), share(first_items(example_no)),
+                         f"In {len(example_no)} of {styled} chats that asked for a format or style, no example was given to follow.",
+                         [Evidence(item, "A format or style was asked for here without an example to follow.") for item in first_items(example_no)]),
+        "bundledAsks": (messages, _percent(len(bundled), messages), share(bundled),
+                        f"{_plural(len(bundled), 'message')} asked for 3 or more unrelated things at once.",
+                        [Evidence(item, "This message asked for 3 or more unrelated things at once.") for item in bundled]),
+        "correctionsPerSession": (total, len(corrections) / total if total else None, share(often),
+                                  f"Claude's review found {_plural(len(corrections), 'correction')} in {_plural(total, 'chat')}.",
+                                  [Evidence(item, "One of several corrections in this chat.") for item in often]),
+        "correctionQuality": (len(corrections), _percent(len(corrections) - len(vague), len(corrections)), share(vague),
+                              f"{len(vague)} of {_plural(len(corrections), 'correction')} said something was wrong, but not what was expected.",
+                              [Evidence(item, "This correction said something was wrong, but not what was expected.") for item in vague]),
+        "freshRestart": (stuck, _percent(len(restart_yes), stuck), share(first_items(restart_no)),
+                         f"In {len(restart_no)} of {stuck} chats where 2 corrections still left a request wrong, a third correction was sent instead of a fresh start.",
+                         [Evidence(item, "After 2 corrections that didn't work, a third was sent instead of a fresh start.") for item in first_items(restart_no)]),
+    }
+
+
+def _memory_fresh(projects: list[dict[str, Any]]) -> dict[str, Counted]:
+    with_file = [project for project in projects if project.get("memoryFresh") is not None]
+    stale = [project["name"] for project in with_file if not project["memoryFresh"]]
+    return {"memoryFresh": (len(with_file), _percent(len(with_file) - len(stale), len(with_file)), SETUP_SHARE,
+                            f"Not changed in the last 90 days: {_listed(stale)}.", [])}
+
+
+def _delivery(data: dict[str, Any] | None) -> dict[str, Counted]:
+    """The four DORA metrics. Without git data they have no number, so the card shows that there was not enough data."""
+    if data is None:
+        return {metric: (0, None, 0, "", []) for metric in ("deployFrequency", "leadTime", "changeFailure", "timeToRestore")}
+    return {metric: (count, value, SETUP_SHARE, why, []) for metric, (count, value, why) in delivery_metrics(data).items()}
+
+
 def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: list[dict[str, Any]], previous: dict[str, Any] | None = None,
-            setup: Setup | None = None) -> Analysis:
-    """`previous` holds last month's number and target for each metric, if there was one. `setup` is how Claude Code is set up."""
+            setup: Setup | None = None, delivery: dict[str, Any] | None = None) -> Analysis:
+    """`previous` holds last month's number and target for each metric, if there was one. `setup` is how Claude Code is set up.
+    `delivery` is what read_delivery found in git; None when git was not read."""
     previous = previous or {}
     by_turn = {item.turn.id: item for chat in chats for item in chat.items}
     sessions = list(dict.fromkeys(chat.session for chat in chats))
     total = len(sessions)
     uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
-    counted = _count(sessions, projects, setup or Setup())
+    setup = setup or Setup()
+    counted = _count(sessions, projects, setup)
+    demanding = {chat.session for chat in chats if reviews[chat.key]["work"] != "simple"}
+    extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn),
+             **_memory_fresh(projects), **_delivery(delivery)}
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
 
     wrong: dict[Session, list[Evidence]] = defaultdict(list)
@@ -157,34 +371,17 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
     # Stopping Claude is a wrong turn too. Reviews often have no note about it, because the stop put it right at once.
     stopped = {session for session in sessions if any(turn.interrupted for turn in session.turns)}
     unstopped = [session for session in wrong if session not in stopped]
-    demanding = {chat.session for chat in chats if reviews[chat.key]["work"] != "simple"}
-
-    def ratings(topic: str) -> list[float]:
-        """One rating for each chat. A chat that was read in parts gets the average of its parts."""
-        name = next(rating for rating, of in RATED.items() if of == topic)
-        parts: dict[Session, list[int]] = defaultdict(list)
-        for chat in chats:
-            parts[chat.session].append(reviews[chat.key][name])
-        return [sum(values) / len(values) for values in parts.values()]
-
     def evidence_for(metric: Metric) -> list[Evidence]:
         if metric.topic in repeated:
-            return [Evidence(item, f'You asked for this in {len({x.session for x in items})} chats: "{label}".') for label, items in repeated[metric.topic].items() for item in items]
+            said = "Claude made this mistake in" if metric.topic == "mistake" else "You asked for this in"
+            return [Evidence(item, f'{said} {len({x.session for x in items})} chats: "{label}".') for label, items in repeated[metric.topic].items() for item in items]
         if metric.topic:
             def notes(fits: Callable[[dict[str, Any], dict[str, Any]], bool]) -> list[Evidence]:
                 return [Evidence(by_turn[note["turn"]], note["happened"]) for chat in chats for note in reviews[chat.key]["notes"] if fits(reviews[chat.key], note)]
 
-            # A long loop is also a correction that took too long.
-            topics = ("steering", "loop") if metric.topic == "steering" else (metric.topic,)
-            own = notes(lambda review, note: note["topic"] in topics)
-            # Trouble along the way may be explained by notes on other topics only.
-            return own or (notes(lambda review, note: review["steering"] < LEVELS.index("Advanced")) if metric.topic == "steering" else [])
+            return notes(lambda review, note: note["topic"] == metric.topic)
         if metric.id == "earlyStops":
             return [found for session in unstopped for found in wrong[session]]
-        if metric.id == "modelFit":
-            return [Evidence(chat.items[0], f'Quick, simple work, done by {" and ".join(chat.session.models)}.') for chat in chats
-                    if chat.session not in demanding and chat.session.models and all(map(is_top_model, chat.session.models))
-                    and len(chat.session.turns) <= QUICK_MESSAGES and chat.session.files_changed <= QUICK_FILES]
         if metric.id == "overlong":
             return [Evidence(next(chat.items[0] for chat in chats if chat.session is session),
                              f"This chat grew to {len(session.turns)} messages, and Claude had to shorten it {session.auto_compactions} time{'' if session.auto_compactions == 1 else 's'}.") for session in sessions if session.auto_compactions]
@@ -199,24 +396,16 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         return []
 
     def result(metric: Metric) -> Result:
+        value: float | None
         evidence, count = evidence_for(metric), total
         touched = len({found.item.session for found in evidence})
         share = touched / total if total else 0
-        if metric.kind == LEVEL:
-            rated = ratings(metric.topic)
-            value: float | None = sum(rated) / total if total else None
-            share = (2 - value) / 2 if value is not None else 0
-            below = sum(rating < LEVELS.index("Advanced") for rating in rated)
-            why = {"prompt": f"In {below} of {total} chats, a request left out something Claude needed.",
-                   "steering": f"In {below} of {total} chats, it took several messages to put something right."}[metric.topic]
-        elif metric.kind == CHATS:
-            value = touched
-            why = {"paste": f"You pasted long text in {touched} chats where Claude could open the file itself.",
-                   "plan": f"In {touched} chats, bigger work started without a plan and had to change later.",
-                   "loop": f"In {touched} chats, one request took 3 or more corrections.",
-                   None: f"In {touched} chats, the work was quick and simple, but a top model did it.",
-                   "check": f"In {touched} chats, you found a mistake that Claude could have found by checking its own work.",
-                   }.get(metric.topic) or "; ".join(f'"{label}" in {len({item.session for item in items})} chats' for label, items in repeated[metric.topic].items()) + "."
+        if metric.id in extra:
+            count, value, share, why, evidence = extra[metric.id]
+        elif metric.kind in (CHATS, CHAT_SHARE):
+            value = touched if metric.kind == CHATS else touched * 100 / total if total else None
+            why = (f"In {touched} chats, one request took 3 or more corrections." if metric.topic == "loop" else
+                   "; ".join(f'"{label}" in {len({item.session for item in items})} chats' for label, items in repeated[metric.topic].items()) + ".")
         elif metric.kind == SHARE:
             count = len(stopped) + len(unstopped)
             value = len(stopped) * 100 / count if count else None
@@ -224,7 +413,7 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         else:
             count, value, share, why = counted[metric.id]
         goal = goal_for(metric, value, count, (previous.get(metric.id) or {}).get("nextValue"))
-        needs_work = goal["enough"] and not goal["met"] and not metric.trend
+        needs_work = goal["enough"] and not goal["met"]
         return Result(metric, value, goal, level_for(metric, value, count), progress_for(metric, value if goal["enough"] else None, previous.get(metric.id)),
                       why if needs_work else "", _one_for_each_chat_first(evidence) if needs_work else [], share * metric.ease if needs_work else 0)
 

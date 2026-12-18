@@ -12,12 +12,20 @@ about: Fix the wrong total on the checkout page
 prompting: practicing
 steering: advanced
 work: demanding
+goal: no
+done: no
+example: none
+restart: none
+correction 5: vague
+correction 7: clear
+bundled 9
 note 3 prompt: The page wasn't named, so Claude changed the wrong one first.
 rule 12: Keep it short
 routine 15: Build, install and open the app
+mistake 7: Changed the wrong page
 ```
 
-The number after `note`, `rule` and `routine` is the number of the message. It is always needed.
+The number after `note`, `rule`, `routine`, `mistake`, `correction` and `bundled` is the number of the message. It is always needed.
 
 - **about:** what the chat was for, in 3 to 12 plain English words. No names of people, no secrets.
 - **prompting:** did Claude get what it needed to do the work well the first time?
@@ -31,13 +39,21 @@ The number after `note`, `rule` and `routine` is the number of the message. It i
 - **work:** how hard was the work itself, whatever way it went?
   - `simple`: a smaller, cheaper model would very likely have done it just as well: a short question, a small text, a small and clear change, or running known steps.
   - `demanding`: everything else. Also use this when you are not sure.
+- **goal:** does the chat's first request say what is wanted and why, or the outcome it is for? `yes` for "Add a cache so the orders page loads under 1 s", `no` for "add a cache". A short question that is clear on its own is `yes`.
+- **done:** does the chat's first request say how to check the result: a test to run, the output expected, or a clear condition such as "done when the build passes"? `yes` or `no`.
+  - `goal` and `done` are only about the first message of the chat. In a later part of a long chat (the heading says "part 2 of 3"), leave both out.
+- **example:** when the person asked for a format or style (a table, a layout, a tone, a file like another), did they point to an example to follow, such as a file with @ or a sample pasted? `yes`, `no`, or `none` if they never asked for a format or style.
+- **restart:** did one request get 2 corrections that still left it wrong? `yes` if the person then started fresh (asked for a new chat or a /clear, or rewrote the whole request from scratch) instead of a third correction; `no` if they sent a third correction; `none` if it never happened.
+- **correction:** one line for each message that redirects Claude after it acted, because the result was wrong or not what was wanted. New wishes and next steps are not corrections. `clear` when the message says what is wrong and what is expected ("Not that: empty lists must return []"), `vague` when it only says it is wrong ("no", "still broken", "try again").
+- **bundled:** one line for each message that asks for 3 or more unrelated things at once. Steps of one task are not unrelated.
+- **mistake:** a mistake of Claude's that the person had to correct and that could happen again in other chats, such as "Added a co-author tag" or "Used npm instead of pnpm". Leave out one-off slips about this chat's content. Like rules, use exactly the same words for the same mistake in every chat.
 - **note:** a moment worth learning from, with its message number and one word for the topic. Say what happened and what it cost, in one sentence. Write at most 8 for each chat, the most useful ones, and none if the chat went well.
 - **rule:** a wish about how Claude should work or write, which would also make sense in other chats, such as "don't send, only draft". A wish about length, tone or format counts too, also when it is part of a longer request. Leave out wishes that fit only this one result.
 - **routine:** a set of steps the person asks for again and again, such as "build, install and open the app".
 
-When a rule or routine means the same as an earlier one, in any wording or language, use exactly the same words for it. That is how repeats are found.
+When a rule, routine or mistake means the same as an earlier one, in any wording or language, use exactly the same words for it. That is how repeats are found.
 
-**Before you send a page,** go through all its chats once more, only for repeats. If the person asked for the same thing in two or more chats, or it is already in the list of rules and routines found so far, every one of those chats needs its own line.
+**Before you send a page,** go through all its chats once more, only for repeats. If the person asked for the same thing in two or more chats, or it is already in the list of rules, routines and mistakes found so far, every one of those chats needs its own line.
 
 ## Topics for notes
 

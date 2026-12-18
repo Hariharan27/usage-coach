@@ -76,7 +76,8 @@ button{font:inherit;color:var(--accent);background:none;border:0;padding:0;curso
     return node;
   }
 
-  const groups = data.groups;
+  // Cards with no metrics yet (Results, Delivery) have nothing to explain on this page.
+  const groups = data.groups.filter(group => data.metrics.some(m => m.group === group));
   const sections = groups.map(group => el("section", {id: `g-${slug(group)}`},
     el("h2", {}, group), ...data.metrics.filter(m => m.group === group).map(card)));
   const empty = el("p", {className: "card", hidden: true}, "No metric or feature matches your search.");

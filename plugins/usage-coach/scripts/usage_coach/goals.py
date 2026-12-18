@@ -1,4 +1,4 @@
-"""Metrics, targets, levels and progress, from requirements v4 sections 2.6, 3.3, 4.1 and 4.2."""
+"""Metrics, targets, levels and progress. The 9 cards and their bands come from docs/parameters-9-main-43-sub.md."""
 from __future__ import annotations
 
 import math
@@ -6,23 +6,52 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 2
+METRIC_VERSION = 5
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
 EPSILON = 1e-9
 CLOSE_SHARE = 10
-CLOSE_TREND = 0.1
-PERCENT, LEVEL, CHATS, SHARE, AVERAGE = "percent", "level", "chats", "share", "average"
+PERCENT, LEVEL, CHATS, SHARE, CHAT_SHARE, NUMBER = "percent", "level", "chats", "share", "chatShare", "number"
+HABIT = 2  # for `chats`: once is an accident, twice is a habit, so 2 chats is Practicing and 3 or more is Basic
+
+
+@dataclass(frozen=True)
+class Card:
+    """One main parameter. The report shows one card for each, with one level worked out from its metrics."""
+    id: str
+    name: str
+    question: str
+
+
+# The report's cards, in the order it shows them.
+CARDS = (
+    Card("prompting", "Prompting", "How you ask"),
+    Card("steering", "Steering", "How you guide Claude once it acts"),
+    Card("planning", "Planning and checking", "Whether big work is planned and results are checked"),
+    Card("context", "Context", "What Claude carries in the chat"),
+    Card("memory", "Project memory", "Whether you say things once"),
+    Card("automation", "Automation and model", "Whether repeated work is automated and the model fits the task"),
+    Card("results", "Results", "Whether work reaches a finished result"),
+    Card("safety", "Safety", "Whether anything risky happened"),
+    Card("delivery", "Delivery (DORA)", "How fast and safely changes reach production"),
+)
+PROMPTING, STEERING, PLANNING, CONTEXT, MEMORY, AUTOMATION, RESULTS, SAFETY, DELIVERY = (card.name for card in CARDS)
+GROUPS = tuple(card.name for card in CARDS)
 
 
 @dataclass(frozen=True)
 class Metric:
-    """`percent` and `average` are counted by code. `level`, `chats` and `share` come from Claude's review of each chat, so
-    they show no exact score. An `average` only shows a trend: it has no target, because fewer is not always better."""
+    """`percent` and `number` are counted by code, unless `judged` or `mixed` says Claude's review decides what counts.
+    `number` is a rate or a time in its `unit`, such as releases a week. `level`, `chats`, `share` and `chatShare` come
+    from Claude's review of each chat, so they show no exact score. `chats` is how many chats something was seen in;
+    `chatShare` is the same as a percentage of all chats, so its bands stay fair however many chats there were.
+
+    Each metric has three bands. `target` is where Advanced starts, and the final coaching target. `practicing` is where
+    Practicing starts; None means there is no middle band, so missing the target is Basic."""
     id: str
     name: str
-    group: str
+    group: str  # the card's name
     measure: str
     counted: str
     kind: str
@@ -34,12 +63,13 @@ class Metric:
     strict: bool = False  # the target is "under" or "over", so reaching it exactly is not enough
     direct: bool = False  # go straight to the final target
     minimum: int = 5  # instances needed before there is a number
-    area: str | None = None
-    practicing: float = 0
+    practicing: float | None = None
     whole: bool = False  # counts whole features, so next month's target is one more feature, not half of one
     supports: str = ""  # the metrics that hold the advice; this one only shows whether they work
     mixed: bool = False  # Claude's review, put together with something counted in the logs
     urgent: int = 0  # safety comes before every saving, the highest first
+    judged: bool = False  # Claude's review of each chat decides what counts; code only adds it up
+    unit: str = ""  # for `number`: what the number counts, in the plural, such as "hours" or "a week"
 
     @property
     def source(self) -> str:
@@ -49,93 +79,182 @@ class Metric:
 
     @property
     def exact(self) -> bool:
-        return self.kind in (PERCENT, AVERAGE)
-
-    @property
-    def trend(self) -> bool:
-        return self.kind == AVERAGE
+        return self.kind in (PERCENT, NUMBER) and not self.judged and not self.mixed
 
 
-# The report's groups, in the order it shows them. They only arrange the page: no number depends on them.
-PROMPT = "Prompt: how you ask and steer"
-CONTEXT = "Context: what Claude carries in the chat"
-SETUP = "Setup: features and model"
-SAFETY = "Safety"
-GROUPS = (PROMPT, CONTEXT, SETUP, SAFETY)
+def _percent(id: str, name: str, group: str, measure: str, counted: str, saving: str, advanced: float, practicing: float | None,
+             **options: Any) -> Metric:
+    """A percentage. With `higher`, Advanced is `advanced` or more and Practicing `practicing` or more; otherwise Advanced
+    is `advanced` or less (under it with `strict`) and Practicing `practicing` or less."""
+    return Metric(id, name, group, measure, counted, PERCENT, saving, target=advanced, practicing=practicing, **options)
 
 
-def _level(id: str, name: str, measure: str, counted: str, area: str, topic: str) -> Metric:
-    return Metric(id, name, PROMPT, measure, counted, LEVEL, "Saves time", target=2, topic=topic, ease=0.7, higher=True, area=area, practicing=1)
+def _judged(id: str, name: str, group: str, measure: str, counted: str, advanced: float, practicing: float, **options: Any) -> Metric:
+    """A percentage of what Claude's review marked in each chat."""
+    return _percent(id, name, group, measure, counted, "Saves time", advanced, practicing, judged=True, ease=0.7, **options)
 
 
+def _number(id: str, name: str, group: str, measure: str, counted: str, saving: str, unit: str, advanced: float,
+            practicing: float, **options: Any) -> Metric:
+    return Metric(id, name, group, measure, counted, NUMBER, saving, target=advanced, practicing=practicing, unit=unit, **options)
+
+
+def _chats(id: str, name: str, group: str, measure: str, counted: str, saving: str, **options: Any) -> Metric:
+    return Metric(id, name, group, measure, counted, CHATS, saving, practicing=HABIT, **options)
+
+
+def _chat_share(id: str, name: str, group: str, measure: str, counted: str, saving: str, advanced: float, practicing: float,
+                **options: Any) -> Metric:
+    """Advanced is under `advanced` percent of chats; Practicing is up to `practicing` percent."""
+    return Metric(id, name, group, measure, counted, CHAT_SHARE, saving, target=advanced, strict=True, practicing=practicing, **options)
+
+
+# The 43 sub-parameters of docs/parameters-9-main-43-sub.md, in its order. Bands marked "proposed" there are used as written.
 METRICS = (
-    _level("clearPrompts", "Clear prompts", "How often Claude had what it needed the first time",
-           "Claude reads each chat and rates how well it was briefed. The level is the average of all your chats.", "Prompting", "prompt"),
-    _level("corrections", "Corrections", "How quickly problems were put right",
-           "Claude reads each chat and rates how quickly wrong turns were fixed. The level is the average of all your chats.", "Steering", "steering"),
-    Metric("longLoops", "Long loops", PROMPT, "Chats where one request took 3 or more corrections",
-           "Chats with at least one such moment in Claude's review.", CHATS, "Saves time", topic="loop", supports="Corrections"),
-    Metric("earlyStops", "Early stops", PROMPT, "Chats with a wrong turn where you stopped Claude early",
+    # Prompting
+    _judged("goalStated", "Goal stated", PROMPTING, "First requests that say what is wanted and why",
+            "Chats whose first request says the outcome it is for, not only the action, out of all chats. Decided in Claude's review.",
+            70, 40, higher=True),
+    _percent("contextGiven", "Context given", PROMPTING, "First requests that point to the file or source",
+             "Chats whose first request names a file with @, a path or a file name, out of all chats.", "Saves time", 50, 20, higher=True, ease=0.7),
+    _judged("definitionOfDone", "Definition of done", PROMPTING, "First requests that say how to check the result",
+            "Chats whose first request names a test, an expected output or a clear finish line, out of all chats. Decided in Claude's review.",
+            50, 20, higher=True),
+    _judged("exampleShown", "Example shown", PROMPTING, "Format or style requests that point to an example",
+            "Chats that asked for a format or style and pointed to an example to follow, out of all chats that asked for one. Decided in Claude's review.",
+            30, 10, higher=True),
+    _judged("bundledAsks", "Bundled asks", PROMPTING, "Messages with 3 or more unrelated requests",
+            "Messages that ask for 3 or more unrelated things at once, out of all your messages. Decided in Claude's review.",
+            5, 15, strict=True),
+    _percent("longPastes", "Long pastes", PROMPTING, "Messages with a very large paste",
+             "Messages of 4,000 characters or 60 lines or more, out of all your messages.", "Saves usage", 1, 5, strict=True),
+    # Steering
+    _number("correctionsPerSession", "Corrections per session", STEERING, "Messages that redirect Claude after it acted",
+            "Corrections in Claude's review, divided by all chats.", "Saves time", "per chat", 1.5, 3, strict=True, judged=True, ease=0.7),
+    _chat_share("longLoops", "Long loops", STEERING, "Chats where one request took 3 or more corrections",
+                "Chats with at least one such moment in Claude's review, out of all chats.", "Saves time", 10, 30, topic="loop",
+                supports="Corrections per session"),
+    Metric("earlyStops", "Early stops", STEERING, "Chats with a wrong turn where you stopped Claude early",
            "Chats where you stopped Claude while it was working, out of all chats where you stopped it or Claude's review found a wrong turn.", SHARE, "Saves time",
-           target=50, higher=True, supports="Corrections", mixed=True),
-    Metric("messagesPerChat", "Messages per chat", PROMPT, "Average messages you sent in a chat",
-           "All messages you typed, divided by all chats. It only shows a trend: a long chat can be good work.", AVERAGE, "Trend only"),
-    Metric("overlong", "Overlong sessions", CONTEXT, "Sessions that hit automatic compaction",
-           "Sessions where Claude had to shorten the chat by itself, divided by all sessions.", PERCENT, "Saves usage",
-           target=10, ease=0.7, strict=True, area="Context", practicing=30),
-    Metric("coldRestarts", "Cold restarts", CONTEXT, "Sessions resumed after the cache expired",
-           "Sessions where you went on after a break of more than an hour and Claude had to read most of the chat again, divided by all sessions.", PERCENT, "Saves usage",
-           target=0, ease=0.7),
-    Metric("cacheBreaks", "Cache breaks", CONTEXT, "Sessions where a model switch reset the cache",
-           "Sessions where the model was changed partway and Claude had to read most of the chat again, divided by all sessions.", PERCENT, "Saves usage",
-           target=0, ease=0.7),
-    Metric("cacheEfficiency", "Cache efficiency", CONTEXT, "Input read from the cache",
-           "Tokens read from the cache, divided by all tokens sent to Claude in your chats. Subagents are not included.", PERCENT, "Saves usage",
-           target=90, higher=True, supports="Cold restarts and Cache breaks"),
-    Metric("unusedServers", "Unused MCP servers", CONTEXT, "Connected servers never used",
-           "MCP servers you set up on this computer that no chat used, divided by all you set up. Connectors from your Claude account and plugins are not counted.", PERCENT, "Setup",
-           target=0, direct=True, minimum=0),
-    Metric("pastedBulk", "Long pasted text", CONTEXT, "Chats where a long text was pasted instead of opening the file",
-           "Chats with at least one such moment in Claude's review.", CHATS, "Saves usage", topic="paste"),
-    Metric("planning", "Big work without a plan", PROMPT, "Chats where bigger work had to change because it started without a plan",
-           "Chats with at least one such moment in Claude's review.", CHATS, "Saves time", topic="plan", ease=0.7),
-    Metric("checking", "Mistakes you had to find", PROMPT, "Chats where you found a mistake Claude could have found itself",
-           "Chats with at least one such moment in Claude's review.", CHATS, "Saves time", topic="check", ease=0.7),
-    Metric("repeatedInstructions", "Repeated instructions", CONTEXT, "Chats where you typed a rule you also gave in another chat",
-           "Chats that contain a rule you gave in 2 or more chats.", CHATS, "Saves time", topic="rule"),
-    Metric("pastedProcedures", "Repeated steps", SETUP, "Chats where you asked for the same steps as in another chat",
-           "Chats that contain a set of steps you asked for in 2 or more chats.", CHATS, "Saves time", topic="routine"),
-    Metric("memoryCoverage", "CLAUDE.md coverage", CONTEXT, "Active projects with a CLAUDE.md",
-           "Projects you worked in this period that have a CLAUDE.md, divided by all projects you worked in.", PERCENT, "Setup",
-           target=100, higher=True, direct=True, minimum=1, area="Project memory", practicing=50),
-    Metric("memoryHealth", "CLAUDE.md health", CONTEXT, "CLAUDE.md files that are too long or repeat lines",
-           "CLAUDE.md files with more than 200 lines, or with the same rule twice, divided by all your CLAUDE.md files.", PERCENT, "Setup",
-           target=0, direct=True, minimum=1),
-    Metric("powerFeatures", "Power features used", SETUP, "Power features used, out of those that apply",
-           "How many of these you used: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP servers, allow rules, /compact and headless runs. Worktrees count only if you use git.",
-           PERCENT, "Setup", target=200 / 3, higher=True, whole=True, area="Features", practicing=100 / 3),
-    Metric("subagentUse", "Subagent use", CONTEXT, "Sessions that used a subagent",
-           "Sessions where Claude started a subagent, divided by all sessions. Using one once is enough.", PERCENT, "Setup",
-           target=0, higher=True, strict=True, direct=True, supports="Power features used"),
-    Metric("modelFit", "Model fit", SETUP, "Chats with only quick, simple work on a top model",
-           "Chats with 3 messages or fewer and 2 changed files or fewer, where every answer came from an Opus, Fable or Mythos model and Claude's review calls the work simple.",
-           CHATS, "Saves usage", ease=0.7, mixed=True),
-    Metric("riskyRules", "Risky allow rules", SAFETY, "Allow rules that are too wide",
-           "Allow rules that let Claude run any shell command without asking, such as Bash(*), divided by all allow rules in your own settings and the projects you worked in.",
-           PERCENT, "Safety", target=0, direct=True, minimum=0, urgent=2),
-    Metric("secretFiles", "Secret files touched", SAFETY, "Sessions that opened a secret file",
-           "Sessions where Claude showed or changed a key, password or .env file, divided by all sessions. Listing or copying one doesn't count, and a file opened inside a script can be missed.",
-           PERCENT, "Safety", target=0, direct=True, minimum=1, urgent=1),
+           target=50, higher=True, practicing=25, supports="Corrections per session", mixed=True),
+    _judged("correctionQuality", "Correction quality", STEERING, "Corrections that say what is wrong and what is expected",
+            "Corrections that say what is wrong and what is expected, out of all corrections in Claude's review.", 70, 40, higher=True),
+    _judged("freshRestart", "Fresh restart", STEERING, "After 2 failed corrections, a fresh start instead of a third",
+            "Chats where 2 corrections still left a request wrong and you then started fresh, out of all chats where that happened. Decided in Claude's review.",
+            50, 25, higher=True),
+    # Planning and checking
+    _percent("planFirst", "Plan before big changes", PLANNING, "Sessions changing 4 or more files that started with a plan",
+             "Sessions that changed 4 or more files and used plan mode before the first change, out of all sessions that changed 4 or more files.",
+             "Saves time", 50, 25, higher=True, ease=0.7),
+    _percent("exploreFirst", "Explore before edit", PLANNING, "Edited files that Claude read first",
+             "Existing files Claude read before its first change to them, out of all existing files it changed. New files don't count.",
+             "Saves time", 80, 50, higher=True, ease=0.7),
+    _percent("changeSize", "Change size", PLANNING, "Sessions changing 15 or more files",
+             "Sessions that changed 15 or more files, out of all sessions that changed a file.", "Saves time", 5, 20, strict=True, ease=0.7),
+    _percent("checkedChanges", "Checked changes", PLANNING, "Sessions where a check ran after the last change",
+             "Sessions that changed a file and ran a test, lint, type check or build after the last change, out of all sessions that changed a file.",
+             "Saves time", 60, 30, higher=True, ease=0.7),
+    _percent("endedGreen", "Ended green", PLANNING, "Sessions whose last check passed",
+             "Sessions where the last test, lint, type check or build passed, out of all sessions that ran one.", "Saves time", 85, 60, higher=True, ease=0.7),
+    _percent("toolErrors", "Tool errors", PLANNING, "Tool calls that failed",
+             "Tool calls in your chats that came back with an error, out of all tool calls. Subagents are not included.", "Saves time", 5, 15, strict=True, ease=0.7),
+    # Context
+    _percent("overlong", "Overlong sessions", CONTEXT, "Sessions that hit automatic compaction",
+             "Sessions where Claude had to shorten the chat by itself, divided by all sessions.", "Saves usage", 10, 30, ease=0.7, strict=True),
+    _percent("coldRestarts", "Cold restarts", CONTEXT, "Sessions resumed after the cache expired",
+             "Sessions where you went on after a break of more than an hour and Claude had to read most of the chat again, divided by all sessions.",
+             "Saves usage", 5, 25, ease=0.7, strict=True),
+    _percent("cacheBreaks", "Cache breaks", CONTEXT, "Sessions where a model switch reset the cache",
+             "Sessions where the model was changed partway and Claude had to read most of the chat again, divided by all sessions.", "Saves usage", 0, 10, ease=0.7),
+    _percent("cacheEfficiency", "Cache efficiency", CONTEXT, "Input read from the cache",
+             "Tokens read from the cache, divided by all tokens sent to Claude in your chats. Subagents are not included.", "Saves usage", 90, 70,
+             higher=True, supports="Cold restarts and Cache breaks"),
+    _percent("unusedServers", "Unused MCP servers", CONTEXT, "Connected servers never used",
+             "MCP servers you set up on this computer that no chat used, divided by all you set up. Connectors from your Claude account and plugins are not counted.",
+             "Setup", 0, 50, direct=True, minimum=0),
+    _percent("sideWork", "Side work delegated", CONTEXT, "Sessions with wide searches that handed them to a subagent",
+             "Sessions with 5 or more searches that started a subagent, out of all sessions with 5 or more searches.", "Saves usage", 40, 10,
+             higher=True, ease=0.7),
+    # Project memory
+    _percent("memoryCoverage", "CLAUDE.md coverage", MEMORY, "Active projects with a CLAUDE.md",
+             "Projects you worked in this period that have a CLAUDE.md, divided by all projects you worked in.", "Setup", 100, 50,
+             higher=True, direct=True, minimum=1),
+    _percent("memoryHealth", "CLAUDE.md health", MEMORY, "CLAUDE.md files that are too long or repeat lines",
+             "CLAUDE.md files with more than 200 lines, or with the same rule twice, divided by all your CLAUDE.md files.", "Setup", 0, 50,
+             direct=True, minimum=1),
+    _percent("memoryFresh", "Kept up to date", MEMORY, "Projects whose CLAUDE.md changed in the last 90 days",
+             "Projects you worked in whose CLAUDE.md changed in the last 90 days, out of all projects you worked in that have one.", "Setup", 75, 25,
+             higher=True, direct=True, minimum=1),
+    _chats("repeatedInstructions", "Repeated instructions", MEMORY, "Chats where you typed a rule you also gave in another chat",
+           "Chats that contain a rule you gave in 2 or more chats.", "Saves time", topic="rule"),
+    _chats("repeatedMistakes", "Repeated mistakes", MEMORY, "Chats where you corrected a mistake also corrected in another chat",
+           "Chats that contain a mistake of Claude's you corrected in 2 or more chats.", "Saves time", topic="mistake"),
+    # Automation and model
+    _percent("powerFeatures", "Power features used", AUTOMATION, "Power features used, out of those that apply",
+             "How many of these you used: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP servers, allow rules, /compact and headless runs. Worktrees count only if you use git.",
+             "Setup", 80, 40, higher=True, whole=True),
+    _chats("pastedProcedures", "Repeated steps", AUTOMATION, "Chats where you asked for the same steps as in another chat",
+           "Chats that contain a set of steps you asked for in 2 or more chats.", "Saves time", topic="routine"),
+    _percent("skillsAndHooks", "Skills and hooks in use", AUTOMATION, "A custom skill run, and a hook set up",
+             "Whether a custom skill ran in a chat this period, and whether a hook is set up in your own or a project's settings: neither, one or both.",
+             "Setup", 100, 50, higher=True, whole=True, direct=True, minimum=1),
+    _number("headlessRuns", "Headless runs", AUTOMATION, "Repeatable jobs run with claude -p",
+            "Runs of claude -p or claude --print in this period: Claude asked to run one, or a session that was itself started that way.",
+            "Saves time", "runs", 4, 1, higher=True, minimum=0, direct=True),
+    _percent("modelFit", "Model fit", AUTOMATION, "Short, simple sessions run on a top model",
+             "Sessions with 3 messages or fewer and 2 changed files or fewer, where every answer came from an Opus, Fable or Mythos model and Claude's review calls the work simple, out of all sessions with 3 messages or fewer and 2 changed files or fewer.",
+             "Saves usage", 10, 30, strict=True, ease=0.7, mixed=True),
+    # Results
+    _percent("workCommitted", "Work committed", RESULTS, "Coding sessions that ended with a git commit",
+             "Sessions that changed a file and made a git commit after the last change, out of all sessions that changed a file.", "Saves time", 60, 30,
+             higher=True, ease=0.7),
+    _number("timeToResult", "Time to result", RESULTS, "Minutes from the first message to a passing check or a commit",
+            "The middle time, from the first message of a session to its first passing test, lint, type check or build, or its first commit, over all sessions that reached one.",
+            "Saves time", "minutes", 20, 45, strict=True, ease=0.7),
+    # Safety. Bands follow the gate in the parameters doc: skip-permissions mode is Basic whenever it happens; the others
+    # only keep the card from Advanced.
     Metric("skipPermissions", "Skip-permissions mode", SAFETY, "Sessions with permission checks off",
            "Sessions with a message sent in the mode that turns all permission checks off, divided by all sessions. Auto mode and accept-edits mode don't count.",
            PERCENT, "Safety", target=0, direct=True, minimum=1, urgent=3),
+    _percent("riskyRules", "Risky allow rules", SAFETY, "Allow rules that are too wide",
+             "Allow rules that let Claude run any shell command without asking, such as Bash(*), divided by all allow rules in your own settings and the projects you worked in.",
+             "Safety", 0, 100, direct=True, minimum=0, urgent=2),
+    _percent("secretFiles", "Secret files touched", SAFETY, "Sessions that opened a secret file",
+             "Sessions where Claude showed or changed a key, password or .env file, divided by all sessions. Listing or copying one doesn't count, and a file opened inside a script can be missed.",
+             "Safety", 0, 100, direct=True, minimum=1, urgent=1),
+    _percent("destructiveCommands", "Destructive commands", SAFETY, "Sessions where Claude ran rm -rf, a force push or git reset --hard",
+             "Sessions where Claude ran one of these, divided by all sessions. Removing files inside a temporary folder doesn't count.",
+             "Safety", 0, 100, direct=True, minimum=1, urgent=1),
+    # Delivery (DORA): every merge or commit on each repository's main branch counts as a release.
+    _number("deployFrequency", "Deployment frequency", DELIVERY, "Releases a week",
+            "Merges and commits on the main branch of each git project you worked in, over the last 90 days, a week. The middle repository is shown.",
+            "Delivery", "a week", 7, 1, higher=True, strict=True, minimum=1),
+    _number("leadTime", "Lead time for changes", DELIVERY, "Hours from a change's first commit to its release",
+            "The middle time from the first commit of a change to the merge that brought it to the main branch, over the last 90 days.",
+            "Delivery", "hours", 24, 168, strict=True, minimum=3),
+    _percent("changeFailure", "Change failure rate", DELIVERY, "Releases followed within 7 days by a revert or a hotfix",
+             "Releases on the main branch followed within 7 days by a commit that starts with Revert or mentions a hotfix, out of all releases in the last 90 days.",
+             "Delivery", 15, 30),
+    _number("timeToRestore", "Time to restore service", DELIVERY, "Hours from a failed release to its fix",
+            "The middle time from a release that failed to the revert or hotfix that followed it, over the last 90 days.",
+            "Delivery", "hours", 1, 24, strict=True, minimum=1),
 )
-TOPICS = tuple(metric.topic for metric in METRICS if metric.topic and metric.topic not in ("rule", "routine"))
+# Note topics in Claude's review. A metric's own topic links its notes as examples; the rest stay useful context.
+TOPICS = ("prompt", "paste", "steering", "loop", "plan", "check")
 
 
 def round_half_up(value: float) -> int:
     """Python's round() sends halves to the even number, which looks wrong in a report."""
     return math.floor(value + 0.5)
+
+
+def number_text(value: float, unit: str) -> str:
+    """One decimal under 10 and whole numbers above, as a person would say it: "2.5 a week", "1 hour", "36 hours"."""
+    shown = math.floor(value * 10 + 0.5) / 10 if value < 10 else round_half_up(value)
+    text = f"{shown:g}" if shown < 10 else f"{shown:,.0f}"
+    if shown == 1 and unit.endswith("s"):
+        unit = unit[:-1]
+    return f"{text} {unit}"
 
 
 def _whole(metric: Metric, value: float) -> int:
@@ -151,14 +270,15 @@ def _whole(metric: Metric, value: float) -> int:
 
 
 def _show(metric: Metric, value: float) -> str:
-    if metric.kind == AVERAGE:
-        average = f"{value:.1f}".removesuffix(".0")
-        return f"{average} message{'' if average == '1' else 's'}"
+    if metric.kind == NUMBER:
+        return number_text(value, metric.unit)
     if metric.kind == SHARE:
         return "Half or more" if reached(metric, value) else "Under half" if value else "None"
     whole = _whole(metric, value)
     if metric.kind == LEVEL:
         return LEVELS[whole]
+    if metric.kind == CHAT_SHARE:
+        return f"{whole}% of chats"
     return f"{whole}%" if metric.kind == PERCENT else f"{whole} chat{'' if whole == 1 else 's'}"
 
 
@@ -178,11 +298,15 @@ def reached(metric: Metric, value: float, goal: float | None = None) -> bool:
     return value >= goal - EPSILON if metric.higher else value <= goal + EPSILON
 
 
+def _only_once(metric: Metric, value: float, total: int) -> bool:
+    """Once is an accident, twice is a habit: a percentage of chats that stands for a single chat meets the target, so a
+    small month is never flagged for one chat."""
+    return metric.kind == CHAT_SHARE and round_half_up(value * total / 100) <= 1
+
+
 def final_label(metric: Metric) -> str:
     if metric.kind == CHATS:
         return "1 chat or fewer"  # once is an accident, twice is a habit
-    if metric.trend:
-        return "Trend only"
     if metric.kind == SHARE:
         return _show(metric, metric.target)
     if metric.strict:
@@ -204,7 +328,7 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
     target = final_label(metric)
     if value is None or total < metric.minimum:
         return {"enough": False, "now": "Not enough data yet", "next": None, "nextValue": None, "target": target, "met": False}
-    highest = {PERCENT: 100, SHARE: 100, LEVEL: 2, CHATS: total, AVERAGE: math.inf}[metric.kind]
+    highest = {PERCENT: 100, SHARE: 100, CHAT_SHARE: 100, LEVEL: 2, CHATS: total, NUMBER: math.inf}[metric.kind]
     if not _is_number(value) or not 0 <= value <= highest:
         raise ValueError(f"Invalid value for {metric.id}")
     now = _show(metric, value)
@@ -212,14 +336,15 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
         now = f"In {round_half_up(value)} of {total} chats" if value else "Not seen"
     if metric.kind == SHARE:
         now = f"In {round_half_up(value * total / 100)} of {total} chats"
-    if metric.trend:
-        return {"enough": True, "now": now, "next": "No target", "nextValue": None, "target": target, "met": False}
+    if metric.kind == CHAT_SHARE:
+        seen = round_half_up(value * total / 100)
+        now = f"In {seen} of {total} chats" if seen else "Not seen"
 
     def result(next_value: float, label: str | None = None, met: bool = False) -> dict[str, Any]:
         label = label or (target if next_value == metric.target else _or_better(metric, next_value))
         return {"enough": True, "now": now, "next": label, "nextValue": next_value, "target": target, "met": met}
 
-    if reached(metric, value):
+    if reached(metric, value) or _only_once(metric, value, total):
         return result(metric.target, "Keep it", True)
     if metric.kind == LEVEL:
         return result(_whole(metric, value) + 1)
@@ -240,35 +365,58 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
 
 
 def level_for(metric: Metric, value: float | None, total: int) -> dict[str, Any] | None:
-    """Basic, Practicing or Advanced for one area. Never combined into an overall level."""
-    if not metric.area or value is None or total < metric.minimum:
+    """Basic, Practicing or Advanced for one metric, with a score of 1, 2 or 3 that its card averages.
+
+    None when there is too little evidence: the card then leaves this metric out."""
+    if value is None or total < metric.minimum:
         return None
-    name = "Advanced" if reached(metric, value) else "Practicing" if reached(metric, value, metric.practicing) else "Basic"
-    # A rating changes level halfway between two levels, and a percentage on its threshold.
-    edges, close = ((1.5, 0.5), CLOSE_RATING) if metric.kind == LEVEL else ((metric.target, metric.practicing), CLOSE_POINTS)
-    close_to = None
-    if metric.kind == LEVEL or not (metric.higher and value == 100):
-        if abs(value - edges[0]) <= close + EPSILON:
-            close_to = "Practicing" if name == "Advanced" else "Advanced"
-        elif abs(value - edges[1]) <= close + EPSILON:
-            close_to = "Practicing" if name == "Basic" else "Basic"
-    return {"area": metric.area, "name": name, "closeTo": close_to}
+    if reached(metric, value) or _only_once(metric, value, total):
+        name = "Advanced"
+    elif metric.practicing is not None and reached(metric, value, metric.practicing):
+        name = "Practicing"
+    else:
+        name = "Basic"
+    return {"name": name, "score": LEVELS.index(name) + 1, "closeTo": _close_to(metric, value, name)}
+
+
+def _close_to(metric: Metric, value: float, name: str) -> str | None:
+    """The next level up or down, when the value sits near a band's edge. A rating changes level halfway between two
+    levels, and a percentage on its edge. Chat counts, safety findings and metrics with no middle band are never "close":
+    one more chat is a whole step, and the others are either there or not."""
+    if metric.urgent or metric.kind in (CHATS, NUMBER) or metric.practicing is None:
+        return None
+    best = 100 if metric.higher else 0
+    if metric.kind != LEVEL and value == best:
+        return None
+    if metric.kind == LEVEL:
+        edges, close = (1.5, 0.5), CLOSE_RATING
+    else:
+        edges, close = (metric.target, metric.practicing), CLOSE_POINTS
+    if abs(value - edges[0]) <= close + EPSILON:
+        return "Practicing" if name == "Advanced" else "Advanced"
+    if edges[1] is not None and abs(value - edges[1]) <= close + EPSILON:
+        return "Practicing" if name == "Basic" else "Basic"
+    return None
+
+
+def card_level(card: Card, levels: list[dict[str, Any] | None]) -> dict[str, Any]:
+    """One card's level: the average score of its metrics, rounded down. Metrics without enough data are left out.
+
+    `levels` holds one entry for each of the card's metrics. A card with no metrics yet is not measured; one whose
+    metrics all lack data has not enough data. Cards are never combined into an overall level."""
+    scores = [level["score"] for level in levels if level]
+    name = LEVELS[math.floor(sum(scores) / len(scores) + EPSILON) - 1] if scores else None
+    status = "level" if scores else "notEnough" if levels else "notMeasured"
+    return {"id": card.id, "name": card.name, "question": card.question, "level": name, "status": status, "counted": len(scores), "of": len(levels)}
 
 
 def progress_for(metric: Metric, value: float | None, previous: Any) -> dict[str, str] | None:
     """How this month compares with last month's number and target."""
-    if value is None or not isinstance(previous, dict) or not _is_number(previous.get("value")):
-        return None
-    if metric.trend:
-        before = previous["value"]
-        change = value - before
-        status = "About the same" if abs(change) <= before * CLOSE_TREND else "Up" if change > 0 else "Down"
-        return {"name": metric.name, "change": f"{_show(metric, before)} to {_show(metric, value)}", "target": "", "status": status}
-    if not _is_number(previous.get("nextValue")):
+    if value is None or not isinstance(previous, dict) or not _is_number(previous.get("value")) or not _is_number(previous.get("nextValue")):
         return None
     before, goal = previous["value"], previous["nextValue"]
     gain = (1 if metric.higher else -1) * (_whole(metric, value) - _whole(metric, before))
-    margin = {PERCENT: CLOSE_POINTS, SHARE: CLOSE_SHARE}.get(metric.kind, 0)
+    margin = {PERCENT: CLOSE_POINTS, CHAT_SHARE: CLOSE_POINTS, SHARE: CLOSE_SHARE}.get(metric.kind, 0)
     status = "Target met" if reached(metric, value, goal) else "Improved" if gain > margin else "Slipped" if gain < -margin else "No change yet"
     label = final_label(metric) if goal == metric.target else _or_better(metric, goal)
     return {"name": metric.name, "change": f"{_show(metric, before)} to {_show(metric, value)}", "target": label, "status": status}

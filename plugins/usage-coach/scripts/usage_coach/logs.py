@@ -14,6 +14,7 @@ from typing import Any, Callable, Iterable
 
 from .activity import CacheWatch, ToolWatch
 from .safety import SecretWatch
+from .work import WorkWatch
 
 IDLE_CAP_MS = 5 * 60 * 1000
 MEMORY_FILES = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
@@ -21,6 +22,13 @@ _WRAPPERS = re.compile(
     r"<(system-reminder|artifact-view-context|recent-project-folders|local-command-caveat|ide_[a-z_]+)(?:\s[^>]*)?>.*?</\1>", re.DOTALL)
 _COMMAND = re.compile(
     r"\s*(?:<(?:command-(?:name|message)|bash-input|bash-stdout|local-command-stdout)>|/[a-z][\w:-]*(?:\s|\Z))", re.IGNORECASE | re.ASCII)
+# A message points Claude to its source: an @ mention, a path with a folder and a file type, or a file name with a known type.
+_POINTED = re.compile(
+    r"(?:^|[\s(\"'`])(?:@[\w~./-]+|[\w~.-]*/[\w./-]*\.[A-Za-z0-9]{1,8}\b|[\w-]+\.(?:py|js|jsx|ts|tsx|md|json|ya?ml|toml|html|css|scss|go|rs|"
+    r"java|kt|swift|rb|php|c|h|cpp|cs|sh|sql|txt|csv|ipynb|xml|gradle|env)\b)")
+# A very large paste: about two pages of text. Measured on the whole message, before it is shortened.
+PASTE_CHARACTERS = 4000
+PASTE_LINES = 60
 _NOT_TYPED = re.compile(r"\s*(?:<task-notification>|Caveat:|This session is being continued from a previous conversation)")
 
 
@@ -33,6 +41,8 @@ class Turn:
     before: str = ""
     interrupted: bool = False
     active_ms: int = 0
+    pointed: bool = False  # points to a file or source
+    pasted: bool = False  # holds a very large paste
 
 
 @dataclass(eq=False)
@@ -54,6 +64,7 @@ class Session:
     servers: list[str] = field(default_factory=list)
     models: list[str] = field(default_factory=list)  # that answered in the main chat
     files_changed: int = 0
+    work: dict[str, Any] = field(default_factory=dict)  # what Claude did in the main chat: see WorkWatch.summary
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -110,6 +121,21 @@ def classify(record: dict[str, Any]) -> tuple[str, str]:
     return ("command" if _COMMAND.match(text) else "turn"), text
 
 
+def is_paste(text: str) -> bool:
+    return len(text) >= PASTE_CHARACTERS or text.count("\n") + 1 >= PASTE_LINES
+
+
+def memory_changed(folder: str) -> int | None:
+    """When a project's CLAUDE.md files last changed, in milliseconds, or None when it has none."""
+    times = []
+    for name in MEMORY_FILES:
+        try:
+            times.append(round(Path(folder, name).stat().st_mtime * 1000))
+        except OSError:
+            continue
+    return max(times, default=None)
+
+
 def git_root(folder: str) -> str | None:
     path = Path(os.path.abspath(folder))
     return next((str(parent) for parent in (path, *path.parents) if (parent / ".git").exists()), None)
@@ -160,7 +186,7 @@ class _Watches:
     """Everything that is followed in one chat besides its messages."""
 
     def __init__(self, seen: set[str]) -> None:
-        self.secrets, self.tools, self.cache = SecretWatch(), ToolWatch(), CacheWatch(seen)
+        self.secrets, self.tools, self.cache, self.work = SecretWatch(), ToolWatch(), CacheWatch(seen), WorkWatch()
         self.unchecked: list[int] = []
 
     def save(self, session: Session) -> None:
@@ -175,6 +201,7 @@ class _Watches:
         session.requests, session.tokens_sent, session.tokens_cached = self.cache.requests, self.cache.sent, self.cache.read
         session.models, session.files_changed = sorted(self.cache.models), len(self.tools.changed)
         session.features, session.servers = sorted(self.tools.features), sorted(self.tools.servers)
+        session.work = self.work.summary()
 
 
 def _turn_at(session: Session, at: int) -> str:
@@ -241,6 +268,7 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
             if in_period:
                 watches.secrets.see(record, at)
                 watches.tools.see(record, at)
+                watches.work.see(record, at)
                 if record.get("permissionMode") == "bypassPermissions":
                     watches.unchecked.append(at)
             if kind in ("turn", "command"):
@@ -250,7 +278,8 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
             watches.cache.see(record, at, in_period)
             if kind == "turn":
                 # Reading and typing time before a message belongs to that message.
-                current = Turn(uuid if isinstance(uuid, str) and uuid else f"{session.id}:{at}", at, text, before, interrupted, gap)
+                current = Turn(uuid if isinstance(uuid, str) and uuid else f"{session.id}:{at}", at, text, before, interrupted, gap,
+                               pointed=bool(_POINTED.search(text)), pasted=is_paste(text))
                 interrupted, before = False, ""
                 if in_period:
                     session.turns.append(current)

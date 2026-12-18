@@ -16,11 +16,17 @@ from .redact import snippet
 from .store import CoachError
 
 # Raise this when the review guide changes, so old reviews are not mixed with new ones.
-REVIEW_VERSION = 2
+REVIEW_VERSION = 3
 RATINGS = {name.lower(): value for value, name in enumerate(LEVELS)}
 RATED = {"prompting": "prompt", "steering": "steering"}  # each rating, and the topic that belongs to it
 WORK = ("simple", "demanding")  # whether a smaller model could have done it just as well
-REPEATS = ("rule", "routine")
+REPEATS = ("rule", "routine", "mistake")
+YES_NO = ("yes", "no")
+YES_NO_NONE = ("yes", "no", "none")
+# Answers about the chat's first request. A later part of a long chat has no first request, so they are only asked in part 1.
+FIRST_ASKS = ("goal", "done")
+ASKS = {"goal": YES_NO, "done": YES_NO, "example": YES_NO_NONE, "restart": YES_NO_NONE}
+CORRECTION = ("clear", "vague")
 # Claude Code cuts command output at 30,000 characters.
 PAGE_CHARACTERS = 18000
 PROMPT_LIMIT = 700
@@ -104,7 +110,7 @@ def pages(chats: list[Chat], reviews: dict[str, Review]) -> list[list[Chat]]:
 def print_page(page: list[Chat], reviews: dict[str, Review], facets: dict[str, Facet]) -> str:
     lines: list[str] = []
     for kind in REPEATS:
-        known = list(dict.fromkeys(entry["label"] for review in reviews.values() for entry in review[kind]))
+        known = list(dict.fromkeys(entry["label"] for review in reviews.values() for entry in review.get(kind, [])))
         if known:
             lines.append(f"{kind.capitalize()}s found so far: {'; '.join(known)}")
     for chat in page:
@@ -131,7 +137,7 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
         heading = re.fullmatch(r"#+\s*(?:chat\s*)?([0-9]{1,9})\b.*", line, re.IGNORECASE)
         if heading:
             number = int(heading[1])
-            chat, review = wanted.get(number), {"about": "", "notes": [], **{kind: [] for kind in REPEATS}}
+            chat, review = wanted.get(number), {"about": "", "notes": [], "corrections": [], "bundled": [], **{kind: [] for kind in REPEATS}}
             if not chat:
                 errors.append(f"chat {number} is not on this page")
             elif number in result:
@@ -139,13 +145,16 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
             else:
                 result[number] = review
             continue
-        field = re.fullmatch(r"(about|prompting|steering|work)\s*:\s*(.+)", line, re.IGNORECASE)
-        moment = re.fullmatch(r"(note|rule|routine)\s+#?([0-9]{1,9})(?:\s+([a-z]+))?\s*:\s*(.+)", line, re.IGNORECASE)
-        unnumbered = re.match(r"(note|rule|routine)\b", line, re.IGNORECASE)
+        field = re.fullmatch(r"(about|prompting|steering|work|goal|done|example|restart)\s*:\s*(.+)", line, re.IGNORECASE)
+        moment = (re.fullmatch(r"(note|rule|routine|mistake|correction)\s+#?([0-9]{1,9})(?:\s+([a-z]+))?\s*:\s*(.+)", line, re.IGNORECASE)
+                  or re.fullmatch(r"(bundled)\s+#?([0-9]{1,9})()()\s*", line, re.IGNORECASE))
+        unnumbered = re.match(r"(note|rule|routine|mistake|correction|bundled)\b", line, re.IGNORECASE)
         if review is not None and unnumbered and not moment:
-            example = "note 12 prompt" if unnumbered[1].lower() == "note" else f"{unnumbered[1].lower()} 12"
-            errors.append(f'"{snippet(line, 60)}" needs the number of its message, such as "{example}: ..."')
-        elif review is None or not (field or moment):
+            example = {"note": "note 12 prompt: ...", "correction": "correction 12: clear", "bundled": "bundled 12"}.get(
+                unnumbered[1].lower(), f"{unnumbered[1].lower()} 12: ...")
+            errors.append(f'"{snippet(line, 60)}" needs the number of its message, such as "{example}"')
+            continue
+        if review is None or not (field or moment):
             errors.append(f'"{snippet(line, 60)}" is not a line from the review guide')
         elif field:
             name, value = field[1].lower(), field[2]
@@ -156,6 +165,11 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
                     review["work"] = value.strip().lower()
                 else:
                     errors.append(f"work must be {' or '.join(WORK)}")
+            elif name in ASKS:
+                if value.strip().lower() in ASKS[name]:
+                    review[name] = value.strip().lower()
+                else:
+                    errors.append(f"{name} must be {', '.join(ASKS[name])}")
             elif value.strip().lower() in RATINGS:
                 review[name] = RATINGS[value.strip().lower()]
             else:
@@ -167,21 +181,38 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
                 errors.append(f"message {number} is not in chat {chat.number}")
             elif kind in REPEATS:
                 review[kind].append({"turn": turn, "label": snippet(moment[4], LABEL_LIMIT)})
+            elif kind == "bundled":
+                review["bundled"].append(turn)
+            elif kind == "correction":
+                quality = moment[4].strip().lower()
+                if quality in CORRECTION:
+                    review["corrections"].append({"turn": turn, "clear": quality == "clear"})
+                else:
+                    errors.append(f"correction {number} must be {' or '.join(CORRECTION)}")
             elif topic not in TOPICS:
                 errors.append(f"note {number}: the topic must be one of {', '.join(TOPICS)}")
             else:
                 review["notes"].append({"turn": turn, "topic": topic, "happened": snippet(moment[4], NOTE_LIMIT)})
     for number in wanted:
-        errors += _missing(number, result.get(number))
+        errors += _missing(number, result.get(number), wanted[number].part == 1)
     if errors:
         raise CoachError("Nothing was saved. Fix these and send the whole page again:\n- " + "\n- ".join(errors[:30]))
     return {wanted[number].key: review for number, review in result.items()}
 
 
-def _missing(number: int, review: Review | None) -> list[str]:
+def _missing(number: int, review: Review | None, first_part: bool) -> list[str]:
     if review is None:
         return [f"chat {number} is missing"]
     errors = [] if review["about"] else [f"chat {number} needs an about line"]
+    for ask in ASKS:
+        if ask in FIRST_ASKS and not first_part:
+            review.pop(ask, None)  # a later part has no first request: whatever was sent is ignored
+        elif ask not in review:
+            errors.append(f"chat {number} needs {'an' if ask[0] in 'aeiou' else 'a'} {ask} line")
+    for kind in ("corrections", "bundled"):
+        turns = [entry["turn"] if isinstance(entry, dict) else entry for entry in review[kind]]
+        if len(turns) != len(set(turns)):
+            errors.append(f"chat {number} marks the same message as {kind[:-1] if kind == 'corrections' else kind} twice")
     if "work" not in review:
         errors.append(f"chat {number} needs a work line")
     for rating, topic in RATED.items():

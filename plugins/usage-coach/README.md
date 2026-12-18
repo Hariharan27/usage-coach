@@ -30,7 +30,7 @@ The first run explains what it reads and waits for your yes. You need Python 3.9
 
 | | What |
 | --- | --- |
-| **Reads** | Your session logs in `~/.claude/projects`, the results `/insights` saves in `~/.claude/usage-data`, your personal `~/.claude/CLAUDE.md`, whether each project you worked in has a CLAUDE.md file, and the allow rules and hooks in your own and those projects' settings. The names of the MCP servers in `~/.claude.json` and each project's `.mcp.json`, never their keys. The length of each CLAUDE.md, and any line it repeats. For up to 3 projects without one: the names of the files in the top folder, the start of the README, and the commands in `package.json` |
+| **Reads** | Your session logs in `~/.claude/projects`, the results `/insights` saves in `~/.claude/usage-data`, your personal `~/.claude/CLAUDE.md`, whether each project you worked in has a CLAUDE.md file, and the allow rules and hooks in your own and those projects' settings. The names of the MCP servers in `~/.claude.json` and each project's `.mcp.json`, never their keys. The length of each CLAUDE.md, any line it repeats, and when it last changed. For delivery (DORA), the dates of the commits on the main branch of each git project you worked in over the last 90 days, read with read-only `git log`; commit messages are only checked for "Revert" or "hotfix" and never saved. For up to 3 projects without one: the names of the files in the top folder, the start of the README, and the commands in `package.json` |
 | **Checks for safety** | Whether permission checks were off, and the names of secret files Claude opened or changed, such as `.env`. Never what is in them |
 | **Runs** | `claude auth status`, to check that you are signed in, and `claude -p "/insights"`, at most once a day. It runs your browser to open the report |
 | **Sends** | Your messages, the start of the Claude reply before each one, and the project details, allow rules, server names, repeated CLAUDE.md lines and secret file names above go to the Claude model you already use, under your own account. `/insights` does the same. Nothing goes anywhere else, and there is no tracking |
@@ -45,11 +45,13 @@ If a run of `/insights` fails, your last `/insights` report is put back.
 
 ## How the numbers are made
 
-Code counts what can be counted, such as overlong sessions, projects with a CLAUDE.md, cache use, features and safety. A secret file opened inside a script can be missed, and settings managed by a company are not checked. MCP connectors from your Claude account are not counted as unused. These show an exact number. Messages per chat only shows a trend, with no target.
+Code counts what can be counted, such as overlong sessions, projects with a CLAUDE.md, cache use, features and safety. A secret file opened inside a script can be missed, and settings managed by a company are not checked. MCP connectors from your Claude account are not counted as unused. These show an exact number.
 
 The rest needs understanding. Claude reads each chat from start to end and notes what slowed you down. There are no word lists, and nothing is tuned to one person, language or kind of work. These show a level (Basic, Practicing or Advanced) or the number of chats it was seen in, always with your own examples, because a percentage would look more exact than it is.
 
 Two of these also use the logs: early stops counts when you stopped Claude, and model fit looks at which model answered, and how many messages and changed files a chat had.
+
+The report groups everything into 9 cards: Prompting, Steering, Planning and checking, Context, Project memory, Automation and model, Results, Safety, and Delivery (DORA). Each metric is Basic, Practicing or Advanced, and each card's level is the average of its metrics, rounded down. Metrics without enough data are left out, and there is no overall level. Results and Delivery are not measured yet.
 
 The notes are saved, so running again on the same chats gives the same result.
 

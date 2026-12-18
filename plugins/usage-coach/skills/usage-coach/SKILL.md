@@ -37,7 +37,7 @@ The person asked for: `$ARGUMENTS`
 
 **1. Ask first.** Run `status`. If `accepted` is false, show this notice and wait for a clear yes. Run nothing else until then.
 
-> Usage Coach will read your Claude Code logs from the last 30 days, and check which of your projects have a CLAUDE.md. For projects without one, it reads the file names, the README and the script commands, to suggest one. It also reads your personal CLAUDE.md, so it doesn't suggest what is already there. It checks your Claude Code settings for allow rules, hooks and the names of your MCP servers, and the length of your CLAUDE.md files. For safety, it also looks for the names of secret files Claude opened, never what is in them. It runs `/insights` too. Your messages, with passwords and keys hidden, are read by the Claude model you already use, and both steps use some of your plan. The report and saved numbers stay on this computer, and nothing is shared. You can leave out a project first with `/usage-coach:usage-coach exclude <project>`. Continue?
+> Usage Coach will read your Claude Code logs from the last 30 days, and check which of your projects have a CLAUDE.md. For projects without one, it reads the file names, the README and the script commands, to suggest one. It also reads your personal CLAUDE.md, so it doesn't suggest what is already there. It checks your Claude Code settings for allow rules, hooks and the names of your MCP servers, and the length of your CLAUDE.md files. For safety, it also looks for the names of secret files Claude opened, never what is in them. To measure delivery, it reads the dates of the commits on the main branch of each git project you worked in, never the code or messages. It runs `/insights` too. Your messages, with passwords and keys hidden, are read by the Claude model you already use, and both steps use some of your plan. The report and saved numbers stay on this computer, and nothing is shared. You can leave out a project first with `/usage-coach:usage-coach exclude <project>`. Continue?
 
 On a yes, run `accept`. On a no, stop.
 
@@ -55,6 +55,11 @@ about: Fix the wrong total on the checkout page
 prompting: practicing
 steering: advanced
 work: demanding
+goal: no
+done: no
+example: none
+restart: none
+correction 5: vague
 note 3 prompt: The page wasn't named, so Claude changed the wrong one first.
 rule 12: Keep it short
 routine 15: Build, install and open the app
@@ -63,6 +68,10 @@ about: Plan a team lunch
 prompting: advanced
 steering: advanced
 work: simple
+goal: yes
+done: yes
+example: none
+restart: none
 END
 ```
 

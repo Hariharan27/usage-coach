@@ -1,7 +1,5 @@
-expect clearPrompts: Advanced | Practicing
+expect goalStated: no
 expect pastedProcedures: yes
-expect planning: yes
-expect pastedBulk: yes
 
 ## sales-reports
 Open sales-week-41.csv, remove the test orders, sum the revenue by region, make a bar chart and save it as week-41.pdf.

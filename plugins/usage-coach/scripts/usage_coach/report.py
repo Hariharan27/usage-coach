@@ -151,9 +151,9 @@ def _day(at: int) -> str:
     return f"{moment.day} {moment:%b}"
 
 
-def next_shown(goal: dict[str, Any], trend: bool) -> str | None:
+def next_shown(goal: dict[str, Any]) -> str | None:
     """The table's "Next month" text. When next month's step is the final target, it says so instead of repeating it."""
-    if goal["enough"] and not goal["met"] and not trend and goal["next"] == goal["target"]:
+    if goal["enough"] and not goal["met"] and goal["next"] == goal["target"]:
         return REACH
     return goal["next"]
 
@@ -171,9 +171,9 @@ def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: di
         metric, tips = result.metric, advice.get(result.metric.id, {})
         metrics.append({
             "id": metric.id, "name": metric.name, "group": metric.group, "measure": metric.measure, "counted": metric.counted, "source": metric.source,
-            **{key: result.goal[key] for key in ("enough", "now", "next", "target", "met")}, "nextShown": next_shown(result.goal, metric.trend),
-            "level": result.level, "progress": result.progress, "saving": metric.saving, "why": result.why, "exact": metric.exact, "trend": metric.trend, "supports": metric.supports,
-            "guide": None if metric.trend else guide["entries"][metric.id], "tip": tips.get("tip"), "detail": tips.get("detail"), "steps": tips.get("steps", []), "drafts": tips.get("drafts", []),
+            **{key: result.goal[key] for key in ("enough", "now", "next", "target", "met")}, "nextShown": next_shown(result.goal),
+            "level": result.level, "progress": result.progress, "saving": metric.saving, "why": result.why, "exact": metric.exact, "supports": metric.supports,
+            "guide": guide["entries"][metric.id], "tip": tips.get("tip"), "detail": tips.get("detail"), "steps": tips.get("steps", []), "drafts": tips.get("drafts", []),
             "examples": [{**quote(found.item), "happened": redact(found.happened)} for found in result.evidence[:MAX_EXAMPLES]],
             "better": [{"asked": quote(by_number[better["n"]])["said"], "text": better["text"]} for better in tips.get("better", [])],
         })
@@ -184,34 +184,34 @@ def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: di
         "totals": analysis.totals, "insights": run["insights"], "guideChecked": guide["checked"],
         "coverage": {"files": coverage["files"], "unreadableFiles": coverage["unreadable_files"],
                      "unreadableLines": coverage["unreadable_lines"], "copiedTurns": coverage["copied_turns"]},
-        "top": [result.metric.id for result in analysis.ranked[:3]], "metrics": metrics, "groups": list(GROUPS), "helper": HELPER,
+        "top": [result.metric.id for result in analysis.ranked[:3]], "metrics": metrics, "cards": analysis.cards, "groups": list(GROUPS), "helper": HELPER,
     }
 
 
 def helper_data(guide: dict[str, Any]) -> dict[str, Any]:
     """The fixed guide page: what each metric measures and the feature that helps. It holds nothing about the person,
     so it can be shared. A missing or empty field is an error, so a gap in the guide never reaches the page."""
+    known = {metric.id for metric in METRICS}
+    extra = sorted(set(guide["entries"]) - known)
+    if extra:
+        raise ValueError(f'The feature guide has entries for metrics that do not exist: {", ".join(extra)}')
     metrics = []
     for metric in METRICS:
         entry = guide["entries"].get(metric.id)
-        if metric.trend:
-            if entry is not None:
-                raise ValueError(f'The feature guide has an entry for "{metric.id}", which only shows a trend')
-        else:
-            if entry is None:
-                raise ValueError(f'The feature guide has no entry for "{metric.id}"')
-            missing = [key for key in GUIDE_TEXT if not isinstance(entry.get(key), str) or not entry[key].strip()]
-            pros, example = entry.get("pros"), entry.get("example")
-            if not isinstance(pros, list) or not 2 <= len(pros) <= 5 or not all(isinstance(x, str) and x.strip() for x in pros):
-                missing.append("pros")
-            if not isinstance(example, dict) or not all(isinstance(example.get(x), str) and example[x].strip() for x in ("before", "after")):
-                missing.append("example")
-            if missing:
-                raise ValueError(f'The feature guide entry for "{metric.id}" needs: {", ".join(missing)}')
-            if not entry["docs"].startswith("https://"):
-                raise ValueError(f'The docs link for "{metric.id}" must use https')
+        if entry is None:
+            raise ValueError(f'The feature guide has no entry for "{metric.id}"')
+        missing = [key for key in GUIDE_TEXT if not isinstance(entry.get(key), str) or not entry[key].strip()]
+        pros, example = entry.get("pros"), entry.get("example")
+        if not isinstance(pros, list) or not 2 <= len(pros) <= 5 or not all(isinstance(x, str) and x.strip() for x in pros):
+            missing.append("pros")
+        if not isinstance(example, dict) or not all(isinstance(example.get(x), str) and example[x].strip() for x in ("before", "after")):
+            missing.append("example")
+        if missing:
+            raise ValueError(f'The feature guide entry for "{metric.id}" needs: {", ".join(missing)}')
+        if not entry["docs"].startswith("https://"):
+            raise ValueError(f'The docs link for "{metric.id}" must use https')
         metrics.append({"id": metric.id, "name": metric.name, "group": metric.group, "measure": metric.measure, "counted": metric.counted,
-                        "source": metric.source, "trend": metric.trend, "guide": entry})
+                        "source": metric.source, "guide": entry})
     return {"guideChecked": guide["checked"], "groups": list(GROUPS), "metrics": metrics}
 
 

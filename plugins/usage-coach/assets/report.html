@@ -86,12 +86,15 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
   }
 
   function levels() {
-    const rows = data.metrics.filter(m => m.level).map(m => {
-      const level = cell("Level", badge(m.level.name, m.level.name.toLowerCase()));
-      if (m.level.closeTo) level.append(el("div", {className: "soft small"}, `Close to ${m.level.closeTo}`));
-      return el("tr", {}, el("th", {scope: "row"}, m.level.area), cell("Now", m.exact ? `${m.now} · ${m.measure[0].toLowerCase()}${m.measure.slice(1)}` : m.why || "Nothing to fix"), level);
-    });
-    return rows.length ? [el("h2", {}, "Where you are today"), el("table", {}, el("caption", {}, "One level for each area. There is no overall level."), header(["Area", "Now", "Level"]), el("tbody", {}, ...rows))] : [];
+    const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    const level = c => c.status === "level" ? badge(c.level, c.level.toLowerCase())
+      : el("span", {className: "soft"}, c.status === "notEnough" ? "Not enough data yet" : "Not measured yet");
+    const basis = c => c.status === "notMeasured" ? "Coming in a later update" : `${c.counted} of ${plural(c.of, "metric")}`;
+    const rows = data.cards.map(c => el("tr", {}, el("th", {scope: "row"}, c.name, el("div", {className: "soft small", style: "font-weight:400"}, c.question)),
+      cell("Based on", basis(c)), cell("Level", level(c))));
+    return [el("h2", {}, "Where you are today"), el("table", {},
+      el("caption", {}, "One level for each card: the average of its metrics, rounded down. Metrics without enough data are left out. There is no overall level."),
+      header(["Card", "Based on", "Level"]), el("tbody", {}, ...rows))];
   }
 
   function progress() {
@@ -136,7 +139,6 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
     if (m.why) parts.push(part("What happened", p(m.why), ...(m.supports && data.metrics.some(x => x.tip && m.supports.includes(x.name)) ? [p(`This number follows from ${m.supports}. See the advice there.`, "soft")] : [])));
     if (m.examples.length) parts.push(part("Examples from your logs", el("ul", {className: "logs"}, ...m.examples.map(x => el("li", {}, el("div", {className: "soft small"}, `${x.when} · ${x.where}`), el("q", {}, x.said), el("div", {}, x.happened))))));
     if (!m.enough) parts.push(p("There is too little evidence in this period to give a number or a monthly target."));
-    else if (m.trend) parts.push(p("This shows how your way of working changes from month to month. There is no target, and nothing to fix here."));
     else if (m.met) parts.push(p("Target met, so there is nothing to fix here."));
     parts.push(...coaching(m));
     for (const x of m.better) parts.push(part("Prompt and loop coach: ask it this way", facts([["You asked", el("q", {}, x.asked)], ["Better", el("q", {}, x.text)]])));
@@ -146,7 +148,7 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
   }
 
   function metrics() {
-    const bodies = data.groups.map(group => el("tbody", {}, el("tr", {}, el("th", {scope: "rowgroup", colSpan: 4, className: "soft"}, group)),
+    const bodies = data.groups.filter(group => data.metrics.some(m => m.group === group)).map(group => el("tbody", {}, el("tr", {}, el("th", {scope: "rowgroup", colSpan: 4, className: "soft"}, group)),
       ...data.metrics.filter(m => m.group === group).flatMap(m => {
         const id = `detail-${m.id}`;
         const button = el("button", {type: "button", className: "open"}, m.name);

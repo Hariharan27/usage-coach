@@ -1,0 +1,268 @@
+"""Follows how a chat did its work: which files it changed, whether it read and planned first, and how it checked,
+committed and searched. Keeps file names, times and counts only, never message or command text."""
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import tempfile
+from functools import lru_cache
+from typing import Any
+
+COACH = "usage-coach"
+_CHANGES = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
+_IN_PLACE = {"Edit", "MultiEdit", "NotebookEdit"}  # these change a file that is already there; Write may make a new one
+_PLAN_TOOLS = {"EnterPlanMode", "ExitPlanMode"}
+_DELEGATES = {"Agent", "Task"}
+_SEARCH_TOOLS = {"Grep", "Glob"}
+_SEARCHERS = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "find"}
+_OPERATORS = "();<>|&\n"
+# Words that run the next word as the command, such as `sudo pytest` or `env CI=1 npm test`.
+_PREFIXES = {"sudo", "command", "time", "nohup", "nice", "env", "exec", "then", "do", "else", "{", "!"}
+_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
+_TEMP_ROOTS = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
+
+# A command that runs tests, lint, a type check or a build. It is matched with `match` against one simple command
+# (no `&&`, `;` or `|`), after `sudo`, `env`, `timeout 60` and VAR=value words are taken off and the program's folder
+# is dropped, so `./node_modules/.bin/jest` and `.venv/bin/pytest` read as `jest` and `pytest`.
+# An optional runner such as npx, bunx, `uv run` or `poetry run` may come first.
+CHECK = re.compile(
+    r"""
+    (?:(?:npx|bunx|pnpx|(?:pnpm|yarn)\s+exec|(?:uv|poetry|pipenv|hatch|pdm)\s+run)(?:\s+-\S+)*\s+)?
+    (?:
+        py\.?test\b
+      | python[\d.]*(?:\s+-[^m\s]\S*)*\s+-m\s+(?:pytest|unittest|mypy|flake8|pylint|ruff|tox|black\b.*\s--check)\b
+      | (?:npm|yarn|pnpm|bun)(?:\s+-\S+)*\s+(?:run\s+)?(?:test|lint|build|typecheck|type-check|tsc)\b
+      | (?:jest|vitest|mocha|tsc|eslint|flake8|mypy|pylint|tox)\b
+      | ruff\b(?!\s+format\b(?!.*\s--check\b))
+      | black\b.*\s--check\b
+      | go\s+(?:test|build|vet)\b
+      | cargo(?:\s+\+\S+)?\s+(?:test|build|check|clippy)\b
+      | make\b(?:\s+\S+)*?\s+(?:test|tests|check|build)\b
+      | mvnw?\b(?:\s+\S+)*?\s+(?:test|verify|package)\b
+      | gradlew?\b(?:\s+\S+)*?\s+(?:test|build|check)\b
+      | (?:dotnet|swift)\s+(?:test|build)\b
+      | xcodebuild\b(?:\s+\S+)*?\s+(?:test|build)\b
+    )
+    """,
+    re.VERBOSE,
+)
+
+
+@lru_cache(maxsize=1)
+def _temp_roots() -> tuple[str, ...]:
+    roots = list(_TEMP_ROOTS)
+    try:
+        roots.append(os.path.normpath(tempfile.gettempdir()))
+    except (OSError, ValueError):  # no usable temp folder on this machine
+        pass
+    return tuple(dict.fromkeys(roots))
+
+
+def _is_temporary(path: str) -> bool:
+    """True only for a plain absolute path strictly inside a temp folder. Variables, `~` and relative paths are unknown."""
+    if not path.startswith("/") or any(mark in path for mark in "$`~"):
+        return False
+    path = os.path.normpath(path)  # so /tmp/../etc is not taken for a temp path
+    return any(path.startswith(root.rstrip("/") + "/") for root in _temp_roots())
+
+
+def _segments(command: str) -> list[list[str]]:
+    """The simple commands in a shell line, split at `&&`, `||`, `;`, `|`, `&`, brackets and new lines."""
+    lexer = shlex.shlex(command.replace("\\\n", " "), posix=True, punctuation_chars=_OPERATORS)
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
+    try:
+        tokens = list(lexer)
+    except ValueError:  # an open quote: fall back to plain words
+        tokens = re.findall(r"[();<>|&\n]+|[^\s();<>|&]+", command)
+    segments: list[list[str]] = [[]]
+    redirect = False
+    for token in tokens:
+        if token and set(token) <= set(_OPERATORS):
+            redirect = bool(set(token) & set("<>")) and not set(token) & set(";|\n()")
+            if not redirect:
+                segments.append([])
+        elif redirect:  # the file after > or < is not part of the command
+            redirect = False
+        else:
+            segments[-1].append(token)
+    # A segment of only `VAR=x`, `sudo` or `env` has no program left once those are dropped.
+    return [program for program in map(_program_first, segments) if program]
+
+
+def _program_first(words: list[str]) -> list[str]:
+    """Takes off the words that only start the real command, and the folder of the program."""
+    while words:
+        if words[0] in _PREFIXES or _ASSIGNMENT.match(words[0]):
+            words = words[1:]
+        elif words[0] == "timeout":
+            words = words[1:]
+            while words and words[0].startswith("-"):
+                words = words[1:]
+            words = words[1:]  # the time limit
+        else:
+            break
+    if words:
+        words = [words[0].rsplit("/", 1)[-1], *words[1:]]
+    return words
+
+
+def _git(words: list[str]) -> tuple[str, list[str]]:
+    """The git subcommand of a simple command and the words after it, or ("", []) when it is not git."""
+    if not words or words[0] != "git":
+        return "", []
+    rest = words[1:]
+    while rest and rest[0].startswith("-"):
+        takes_value = rest[0] in {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
+        rest = rest[2:] if takes_value else rest[1:]
+    return (rest[0], rest[1:]) if rest else ("", [])
+
+
+def _destructive(words: list[str]) -> list[str]:
+    """The kinds of risky change one simple command makes."""
+    sub, rest = _git(words)
+    if sub == "push" and any(word in {"--force", "-f"} or word.startswith("--force-with-lease")
+                             or re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", word) for word in rest):
+        return ["force push"]
+    if sub == "reset" and "--hard" in rest:
+        return ["reset --hard"]
+    if not words or words[0] != "rm":
+        return []
+    recursive = force = ended = False
+    paths: list[str] = []
+    for word in words[1:]:
+        if ended or not word.startswith("-") or word == "-":
+            paths.append(word)
+        elif word == "--":
+            ended = True
+        elif word.startswith("--"):
+            recursive |= word == "--recursive"
+            force |= word == "--force"
+        else:
+            recursive |= "r" in word or "R" in word
+            force |= "f" in word
+    if recursive and force and not all(_is_temporary(path) for path in paths):
+        return ["rm -rf"]
+    return []
+
+
+def _is_headless(words: list[str]) -> bool:
+    return bool(words) and words[0] == "claude" and any(word in {"-p", "--print"} or word.startswith("--print=") for word in words[1:])
+
+
+class WorkWatch:
+    """How the main chat of one session did its work. Fed every main-chat record in the period, in log order."""
+
+    def __init__(self) -> None:
+        self.edited: list[str] = []
+        self.edited_existing: list[str] = []
+        self.read_first: list[str] = []
+        self.plan_before_edit = False
+        self.first_edit_at: int | None = None
+        self.last_edit_at: int | None = None
+        self.checks: list[dict[str, Any]] = []
+        self.tool_calls = self.tool_errors = self.searches = self.headless_runs = self.skills_run = 0
+        self.delegated = False
+        self.destructive: list[dict[str, Any]] = []
+        self._commits: list[list[Any]] = []  # [when, passed], in call order
+        self._read: set[str] = set()
+        self._planned = False
+        self._waiting: dict[str, dict[str, Any] | list[Any]] = {}  # tool call id -> the check or commit waiting for its result
+
+    def see(self, record: dict[str, Any], at: int) -> None:
+        if not isinstance(record, dict) or record.get("isSidechain"):
+            return
+        if record.get("permissionMode") == "plan":
+            self._planned = True
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        kind = record.get("type")
+        if kind == "user" and isinstance(content, str) and "<skill-format>true" in content and COACH not in content:
+            self.skills_run += 1
+        for part in content if isinstance(content, list) else []:
+            if not isinstance(part, dict):
+                continue
+            if kind == "assistant" and part.get("type") == "tool_use" and isinstance(part.get("name"), str):
+                given = part.get("input")
+                self._tool(part["name"], given if isinstance(given, dict) else {}, part.get("id"), at)
+            elif kind == "user" and part.get("type") == "tool_result":
+                self._result(part)
+
+    def _tool(self, name: str, given: dict[str, Any], call: Any, at: int) -> None:
+        if name in _PLAN_TOOLS:
+            self._planned = True
+        elif name in _DELEGATES:
+            self.delegated = True
+        elif name in _SEARCH_TOOLS:
+            self.searches += 1
+        elif name == "Skill" and COACH not in str(given.get("skill")):  # running the coach itself is not a habit
+            self.skills_run += 1
+        elif name == "Read" and isinstance(given.get("file_path"), str):
+            self._read.add(given["file_path"])
+        elif name in _CHANGES and isinstance(given.get(_CHANGES[name]), str):
+            self._changed(name, given[_CHANGES[name]], at)
+        elif name == "Bash" and isinstance(given.get("command"), str):
+            self._bash(given["command"], call if isinstance(call, str) else None, at)
+
+    def _changed(self, name: str, path: str, at: int) -> None:
+        if self.first_edit_at is None:
+            self.first_edit_at, self.plan_before_edit = at, self._planned
+        self.last_edit_at = at
+        if path not in self.edited:
+            self.edited.append(path)
+        if name in _IN_PLACE and path not in self.edited_existing:
+            self.edited_existing.append(path)
+            if path in self._read:
+                self.read_first.append(path)
+
+    def _bash(self, command: str, call: str | None, at: int) -> None:
+        segments = _segments(command)
+        if any(CHECK.match(" ".join(words)) for words in segments):
+            check = {"at": at, "passed": False}
+            self.checks.append(check)
+            if call:
+                self._waiting[call] = check
+        if any(_git(words)[0] == "commit" for words in segments):
+            commit = [at, False]
+            self._commits.append(commit)
+            if call:
+                self._waiting[f"commit:{call}"] = commit
+        if any(words[0] in _SEARCHERS for words in segments):
+            self.searches += 1
+        if any(_is_headless(words) for words in segments):
+            self.headless_runs += 1
+        kinds = [kind for words in segments for kind in _destructive(words)]
+        self.destructive.extend({"at": at, "kind": kind} for kind in dict.fromkeys(kinds))
+
+    def _result(self, part: dict[str, Any]) -> None:
+        failed = part.get("is_error") is True
+        self.tool_calls += 1
+        self.tool_errors += failed
+        call = part.get("tool_use_id")
+        if not isinstance(call, str):
+            return
+        check = self._waiting.pop(call, None)
+        if isinstance(check, dict):
+            check["passed"] = not failed
+        commit = self._waiting.pop(f"commit:{call}", None)
+        if isinstance(commit, list):
+            commit[1] = not failed
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "edited": list(self.edited),
+            "editedExisting": list(self.edited_existing),
+            "readFirst": list(self.read_first),
+            "planBeforeEdit": self.plan_before_edit,
+            "firstEditAt": self.first_edit_at,
+            "lastEditAt": self.last_edit_at,
+            "checks": [dict(check) for check in self.checks],
+            "commits": [when for when, passed in self._commits if passed],
+            "toolCalls": self.tool_calls,
+            "toolErrors": self.tool_errors,
+            "searches": self.searches,
+            "delegated": self.delegated,
+            "destructive": [dict(entry) for entry in self.destructive],
+            "headlessRuns": self.headless_runs,
+            "skillsRun": self.skills_run,
+        }
