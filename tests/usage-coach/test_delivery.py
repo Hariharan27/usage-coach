@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import statistics
 import unittest
 
 from helpers import DAY
@@ -101,20 +102,21 @@ class Releases(unittest.TestCase):
         result, _ = self.read(log)
         self.assertEqual(result["repos"][0]["releases"], 1)
 
-    def test_lead_time_of_a_single_commit_and_of_a_merge(self):
-        log = [line(sha(1), [sha(9)], NOW - 10 * DAY_S, NOW - 10 * DAY_S - 3 * HOUR, "direct"),
+    def test_lead_time_leaves_out_commits_that_hide_when_work_began(self):
+        log = [line(sha(3), [sha(9)], NOW - 12 * DAY_S, NOW - 12 * DAY_S - 30, "written and committed at once"),
+               line(sha(1), [sha(3)], NOW - 10 * DAY_S, NOW - 10 * DAY_S - 3 * HOUR, "squashed or rebased: written 3 hours before"),
                line(sha(2), [sha(1), sha(7)], NOW - 5 * DAY_S, NOW - 5 * DAY_S, "Merge pull request #4")]
         ranges = {(sha(7), "^" + sha(1)): [NOW - 6 * DAY_S, NOW - 8 * DAY_S, NOW - 7 * DAY_S]}
         result, git = self.read(log, ranges)
         repo = result["repos"][0]
-        self.assertEqual(repo["leadHours"], [3.0, 72.0])
-        self.assertEqual(repo["releases"], 2)
-        self.assertAlmostEqual(repo["perWeek"], round(2 / (90 / 7), 2))
+        self.assertEqual(repo["leadHours"], [3.0, 72.0], "a commit written and committed at once doesn't show when its work began")
+        self.assertEqual(repo["releases"], 3, "but it is still a release")
+        self.assertAlmostEqual(repo["perWeek"], round(3 / (90 / 7), 2))
         self.assertIn(["git", "-C", "/w/app", "log", "--format=%at", sha(7), "^" + sha(1), "--"], git.calls)
 
     def test_an_empty_merge_range_uses_the_merge_itself_and_times_never_go_negative(self):
         log = [line(sha(1), [sha(8), sha(9)], NOW - DAY_S, NOW - DAY_S - 2 * HOUR, "merge"),
-               line(sha(2), [sha(1)], NOW - HOUR, NOW, "authored after it was committed")]
+               line(sha(2), [sha(1), sha(7)], NOW - HOUR, NOW, "merge authored after it was committed")]
         result, _ = self.read(log)
         self.assertEqual(result["repos"][0]["leadHours"], [2.0, 0.0])
 
@@ -198,6 +200,12 @@ def repo(releases=0, lead=(), failed=0, restore=()):
 
 
 class Metrics(unittest.TestCase):
+    def test_only_direct_commits_give_no_lead_time(self):
+        metrics = delivery_metrics({"days": 90, "repos": [repo(12), repo(3)], "skipped": []})
+        self.assertEqual(metrics["leadTime"], (0, None, "No change in the last 90 days shows when its work began: "
+                                                        "each was written and committed straight on main at once."))
+        self.assertEqual(metrics["deployFrequency"][:2], (15, statistics.median([0.93, 0.23])), "they are still releases")
+
     def test_medians_across_repositories(self):
         data = {"days": 90, "repos": [repo(9, [1, 2, 3], 1, [5]), repo(45, [10, 20], 2, [100, 200]), repo(18),
                                       repo(0)], "skipped": []}
@@ -209,7 +217,7 @@ class Metrics(unittest.TestCase):
         self.assertEqual(metrics["deployFrequency"][2], "Across 3 repositories, the middle one released 1.4 times a "
                                                         "week (merges or commits to main in the last 90 days).")
         self.assertEqual(metrics["leadTime"][2], "The typical change reached main 3 hours after its first commit "
-                                                 "(the middle of 5 releases in the last 90 days).")
+                                                 "(the middle of 5 changes in the last 90 days).")
         self.assertEqual(metrics["changeFailure"][2], "3 of 72 releases were followed within 7 days by a revert or a "
                                                       "hotfix.")
         self.assertEqual(metrics["timeToRestore"][2], "After a failed release, the fix typically landed 4.2 days later "
@@ -277,7 +285,7 @@ class RealGit(unittest.TestCase):
             self.assertEqual(result["skipped"], [{"name": "missing", "why": NOT_A_REPO}])
             repo = result["repos"][0]
             self.assertEqual((repo["name"], repo["branch"], repo["releases"]), ("shop", "main", 3))
-            self.assertEqual(repo["leadHours"], [0.0, 48.0, 0.0])
+            self.assertEqual(repo["leadHours"], [48.0], "only the merge")
             self.assertEqual((repo["failed"], repo["restoreHours"]), (1, [48.0]))
             self.assertNotIn("checkout", json.dumps(result))
 

@@ -231,7 +231,9 @@ METRICS = (
             "Merges and commits on the main branch of each git project you worked in, over the last 90 days, a week. The middle repository is shown.",
             "Delivery", "a week", 7, 1, higher=True, strict=True, minimum=1),
     _number("leadTime", "Lead time for changes", DELIVERY, "Hours from a change's first commit to its release",
-            "The middle time from the first commit of a change to the merge that brought it to the main branch, over the last 90 days.",
+            "The middle time from when a change was first written (its branch's first commit, or the time a squashed or rebased commit was written) "
+            "to when it reached the main branch, over the last 90 days. Commits written and committed straight on main at once are left out, "
+            "since they don't show when their work began.",
             "Delivery", "hours", 24, 168, strict=True, minimum=3),
     _percent("changeFailure", "Change failure rate", DELIVERY, "Releases followed within 7 days by a revert or a hotfix",
              "Releases on the main branch followed within 7 days by a commit that starts with Revert or mentions a hotfix, out of all releases in the last 90 days.",

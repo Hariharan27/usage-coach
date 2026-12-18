@@ -112,7 +112,7 @@ Read from the git history of the repositories the logs show the person worked in
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How Claude helps |
 |---|---|---|---|---|---|---|---|
 | D1 | Deployment frequency | Successful production releases per week: tags, merges to main or deploy runs | Git · E (GitHub · E) | Less than once a week | Once a week to once a day | More than once a day | Smaller changes (C1, C3); release steps as a skill (A2) |
-| D2 | Lead time for changes | Median time from a change's first commit to the release that shipped it | Git · E (GitHub · E) | Over 1 week | 1 day to 1 week | Under 1 day | Clear prompts and fewer corrections (Prompting, Steering); smaller changes for faster review |
+| D2 | Lead time for changes | Median time from a change's first commit to the release that shipped it (left out: commits written and committed straight on main at once, which don't show when their work began) | Git · E (GitHub · E) | Over 1 week | 1 day to 1 week | Under 1 day | Clear prompts and fewer corrections (Prompting, Steering); smaller changes for faster review |
 | D3 | Change failure rate | Releases followed within 7 days by a revert or a hotfix | Git · E (GitHub · E) | Over 30% | Over 15% to 30% | 15% or less | Checked changes and ended green (C4, C5); a test hook |
 | D4 | Time to restore service | Time from a failing release to the release that fixes it | Git · E (GitHub · E) | Over 1 day | 1 hour to 1 day | Under 1 hour | A team `/incident` skill: read the logs with `@`, list recent releases, propose a rollback |
 

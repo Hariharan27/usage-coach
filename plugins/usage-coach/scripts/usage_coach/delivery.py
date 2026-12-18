@@ -18,6 +18,7 @@ FAILURE_WINDOW_DAYS = 7
 GIT_LIMIT_SECONDS = 20
 DAY_SECONDS = 24 * 60 * 60
 HOUR_SECONDS = 60 * 60
+SAME_TIME_SECONDS = 60  # written and committed within a minute: the commit doesn't show when its work began
 WEEKS = DELIVERY_DAYS / 7
 # origin/HEAD comes first and is read separately; these are tried in order when it is missing.
 MAIN_REFS = ("refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master")
@@ -108,6 +109,11 @@ def read_releases(repo: str, ref: str, since: int, until: int, runner: Runner) -
     return releases
 
 
+def shows_start(release: Release) -> bool:
+    """Whether a release shows when its work began: it is a merge, or it was written well before it reached main."""
+    return len(release.parents) >= 2 or release.committed - release.authored >= SAME_TIME_SECONDS
+
+
 def lead_seconds(release: Release, repo: str, runner: Runner) -> int:
     """Commit time minus when the work it brought to main was first written. Never negative."""
     start = release.authored
@@ -150,7 +156,10 @@ def _read_repo(repo: str, since: int, until: int, runner: Runner) -> dict[str, A
     if ref is None:
         raise _GitFailed(NO_MAIN)
     releases = read_releases(repo, ref, since, until, runner)
-    leads = [lead_seconds(release, repo, runner) for release in releases]
+    # Lead time needs to know when the work began: a merge shows it by its branch's first commit, and a squashed or
+    # rebased commit by the time it was written. A commit written and committed at once, straight on main, doesn't
+    # show it and would always give 0 hours, so it is left out of lead time; it still counts as a release.
+    leads = [lead_seconds(release, repo, runner) for release in releases if shows_start(release)]
     failed, restores = failures(releases)
     return {"name": os.path.basename(repo.rstrip("/\\")) or repo, "branch": _short(ref), "releases": len(releases),
             "perWeek": round(len(releases) / WEEKS, 2), "leadHours": _hours(leads), "failed": failed,
@@ -252,8 +261,8 @@ def delivery_metrics(data: dict[str, Any]) -> dict[str, tuple[int, float | None,
 
     lead = statistics.median(leads) if leads else None
     lead_why = (f"The typical change reached main {duration(lead)} after its first commit "
-                f"(the middle of {_plural(len(leads), 'release')} in {period})." if lead is not None
-                else f"No lead times could be measured in {period}.")
+                f"(the middle of {_plural(len(leads), 'change')} in {period})." if lead is not None
+                else f"No change in {period} shows when its work began: each was written and committed straight on main at once.")
 
     failure = failed * 100 / releases
     failure_why = (f"{failed} of {_plural(releases, 'release')} {'was' if failed == 1 or releases == 1 else 'were'} followed "
