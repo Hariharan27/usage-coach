@@ -6,9 +6,39 @@ from typing import Any
 
 BREAK_MS = 60 * 60 * 1000
 COACH = "usage-coach"
+_COMMAND = re.compile(r"<command-name>/?([^<\s]+)</command-name>")
+SKILL_LOADED = "Base directory for this skill"  # Claude Code's own note that loads a skill the person typed
+
+
+def _text(record: dict[str, Any]) -> str:
+    message = record.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, list):
+        return " ".join(part["text"] for part in content if isinstance(part, dict) and isinstance(part.get("text"), str))
+    return content if isinstance(content, str) else ""
+
+
+class TypedSkills:
+    """Finds the skills the person ran by typing /name. Claude Code logs the command, then a note of its own that loads
+    the skill; built-in commands such as /model have no such note. Keeps the skill's name only."""
+
+    def __init__(self) -> None:
+        self._command: str | None = None
+
+    def see(self, record: dict[str, Any]) -> str | None:
+        """The skill this record shows was typed, if any."""
+        if record.get("type") != "user":
+            return None
+        if record.get("isMeta"):
+            command, self._command = self._command, None
+            return command if command and SKILL_LOADED in _text(record) else None
+        found = _COMMAND.search(_text(record))
+        self._command = found[1] if found else None
+        return None
 PLAN, SKILLS, SUBAGENTS, WORKTREES, COMPACT, HEADLESS = "plan mode", "skills", "subagents", "worktrees", "/compact", "headless runs"
 # The model families that cost more than the everyday one, Sonnet. Checked against the Claude price list on 2026-12-14.
 TOP_MODELS = {"fable", "mythos", "opus"}
+SYNTHETIC = "<synthetic>"
 _EDITS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 _TOOLS = {"EnterPlanMode": PLAN, "ExitPlanMode": PLAN, "Agent": SUBAGENTS, "Task": SUBAGENTS, "EnterWorktree": WORKTREES}
 
@@ -49,7 +79,8 @@ class CacheWatch:
         if record.get("type") != "assistant" or record.get("isSidechain") or not isinstance(message, dict) or not isinstance(request, str):
             return
         usage, model = message.get("usage"), message.get("model")
-        if not isinstance(usage, dict) or not isinstance(model, str):
+        # Claude Code writes "<synthetic>" on its own error messages: no model answered, so they are left out.
+        if not isinstance(usage, dict) or not isinstance(model, str) or model == SYNTHETIC:
             return
         if request == self._own:  # one request is logged on several lines, with the same numbers on each
             self._last = (at, *self._last[1:]) if self._last else None
@@ -84,6 +115,7 @@ class ToolWatch:
         self.features: set[str] = set()
         self.servers: set[str] = set()
         self.changed: set[str] = set()
+        self._typed = TypedSkills()
 
     def see(self, record: dict[str, Any], at: int) -> None:
         if record.get("permissionMode") == "plan":
@@ -95,7 +127,8 @@ class ToolWatch:
             self.features.add(COMPACT)
         message = record.get("message")
         content = message.get("content") if isinstance(message, dict) else None
-        if record.get("type") == "user" and isinstance(content, str) and "<skill-format>true" in content and COACH not in content:
+        typed = self._typed.see(record)
+        if typed and COACH not in typed:
             self.features.add(SKILLS)
         for part in content if isinstance(content, list) else []:
             if isinstance(part, dict) and part.get("type") == "tool_use" and isinstance(part.get("name"), str):

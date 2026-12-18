@@ -9,7 +9,8 @@ import tempfile
 from functools import lru_cache
 from typing import Any
 
-COACH = "usage-coach"
+from .activity import COACH, TypedSkills
+
 _CHANGES = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 _IN_PLACE = {"Edit", "MultiEdit", "NotebookEdit"}  # these change a file that is already there; Write may make a new one
 _PLAN_TOOLS = {"EnterPlanMode", "ExitPlanMode"}
@@ -149,7 +150,9 @@ def _destructive(words: list[str]) -> list[str]:
 
 
 def _is_headless(words: list[str]) -> bool:
-    return bool(words) and words[0] == "claude" and any(word in {"-p", "--print"} or word.startswith("--print=") for word in words[1:])
+    """A claude -p run. The coach's own /insights refresh is left out: it is not a job the person set up."""
+    return (bool(words) and words[0] == "claude" and any(word in {"-p", "--print"} or word.startswith("--print=") for word in words[1:])
+            and "/insights" not in words)
 
 
 class WorkWatch:
@@ -164,6 +167,7 @@ class WorkWatch:
         self.last_edit_at: int | None = None
         self.checks: list[dict[str, Any]] = []
         self.tool_calls = self.tool_errors = self.searches = self.headless_runs = self.skills_run = 0
+        self.skills_used: list[str] = []  # skill names, so the report can tell the person's own skills from built-in ones
         self.delegated = False
         self.widest_search = 0  # the most searches one request of the person's needed
         self.widest_search_at: int | None = None  # when the person sent that request
@@ -174,8 +178,14 @@ class WorkWatch:
         self._read: set[str] = set()
         self._created: set[str] = set()  # files this chat wrote whole, which Claude knows and which didn't exist before
         self._cwd = ""  # the folder the chat runs in, for relative paths in shell commands
+        self._typed = TypedSkills()
         self._planned = False
         self._waiting: dict[str, dict[str, Any] | list[Any]] = {}  # tool call id -> the check or commit waiting for its result
+
+    def _skill(self, name: str | None) -> None:
+        self.skills_run += 1
+        if name and name.strip().lstrip("/") not in self.skills_used:
+            self.skills_used.append(name.strip().lstrip("/"))
 
     def typed(self, at: int) -> None:
         """The person sent a message: a new request starts, so its searches are counted from zero."""
@@ -197,8 +207,9 @@ class WorkWatch:
         message = record.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         kind = record.get("type")
-        if kind == "user" and isinstance(content, str) and "<skill-format>true" in content and COACH not in content:
-            self.skills_run += 1
+        typed = self._typed.see(record)
+        if typed and COACH not in typed:
+            self._skill(typed)
         for part in content if isinstance(content, list) else []:
             if not isinstance(part, dict):
                 continue
@@ -216,7 +227,7 @@ class WorkWatch:
         elif name in _SEARCH_TOOLS:
             self._searched()
         elif name == "Skill" and COACH not in str(given.get("skill")):  # running the coach itself is not a habit
-            self.skills_run += 1
+            self._skill(given.get("skill") if isinstance(given.get("skill"), str) else None)
         elif name == "Read" and isinstance(given.get("file_path"), str):
             self._read.add(os.path.normpath(given["file_path"]))
         elif name in _CHANGES and isinstance(given.get(_CHANGES[name]), str):
@@ -299,4 +310,5 @@ class WorkWatch:
             "destructive": [dict(entry) for entry in self.destructive],
             "headlessRuns": self.headless_runs,
             "skillsRun": self.skills_run,
+            "skillsUsed": list(self.skills_used),
         }

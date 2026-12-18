@@ -14,19 +14,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, request, tool, untagged, write_log
+from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, request, tool, typed_skill, untagged, write_log
 
 from usage_coach.activity import is_top_model
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
 from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_paste, is_real_project, memory_changed, points_to_source, project_for, read_sessions
-from usage_coach.metrics import analyse
+from usage_coach.metrics import analyse, is_custom_skill
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, helper_data, next_shown, parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
 from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name
-from usage_coach.setup import FEATURES, Setup, read_setup, repeated_lines, server_key
+from usage_coach.setup import FEATURES, Setup, read_custom_skills, read_setup, repeated_lines, server_key
 from usage_coach.store import CoachError, Store
 
 START = 1796115600000  # 1 December 2026
@@ -202,6 +202,12 @@ class Cache(SandboxCase):
                 [session] = self.read(human(START, "Start"), request(START, written=90), human(later, "Go on"), request(later, read, written))
                 self.assertEqual(session.cold_restarts, [session.turns[1].id] if expected else [])
 
+    def test_claude_codes_own_error_messages_are_no_model_change(self):
+        later = START + 90 * MINUTE
+        error = record("assistant", later, isApiErrorMessage=True, message={"model": "<synthetic>", "usage": {"input_tokens": 0}, "content": []})
+        [session] = self.read(human(START, "Start"), request(START, written=90, model="big"), human(later, "Go on"), error, request(later + 1, 0, 90, model="big"))
+        self.assertEqual((session.cache_breaks, session.models, session.requests), ([], ["big"], 2))
+
     def test_waiting_for_a_slow_tool_or_shortening_the_chat_is_not_a_break(self):
         later = START + 90 * MINUTE
         [session] = self.read(human(START, "Start"), request(START, written=90), request(later, 0, 90), compaction(later, "manual"), human(later + 90 * MINUTE, "Go on"), request(later + 90 * MINUTE, 0, 50, model="other"))
@@ -290,13 +296,13 @@ class SetUp(SandboxCase):
     def test_features_are_seen_in_the_logs(self):
         log = write_log(self.root / "logs", "a", [
             human(START, "Start", permissionMode="plan", entrypoint="sdk-cli"), *tool(START, "Agent", prompt="x", isolation="worktree"), *tool(START, "mcp__mail__send_it"),
-            *tool(START, "Skill", skill="usage-coach:usage-coach"), human(START, "<command-name>/usage-coach</command-name><skill-format>true</skill-format>"), human(START - 40 * DAY, "Old"), compaction(START - 40 * DAY, "manual")])
+            *tool(START, "Skill", skill="usage-coach:usage-coach"), *typed_skill(START, "usage-coach:usage-coach"), human(START - 40 * DAY, "Old"), compaction(START - 40 * DAY, "manual")])
         helper = log.with_suffix("") / "subagents" / "agent-1.jsonl"
         helper.parent.mkdir(parents=True)
         helper.write_text("\n".join(json.dumps(entry) for entry in tool(START, "mcp__files__read")), encoding="utf-8")
         [session] = read_sessions(self.root / "logs", START - DAY, START + DAY)[0]
         self.assertEqual((session.features, session.servers), (["headless runs", "plan mode", "subagents", "worktrees"], ["files", "mail"]), "running the coach is not using a skill")
-        for used in (tool(START, "Skill", skill="pdf"), [human(START, "<command-name>/pdf</command-name><skill-format>true</skill-format>")]):
+        for used in (tool(START, "Skill", skill="pdf"), typed_skill(START, "release-notes")):
             write_log(self.root / "logs2", "a", [human(START, "Start"), *used])
             self.assertEqual(read_sessions(self.root / "logs2", START - DAY, START + DAY)[0][0].features, ["skills"])
 
@@ -478,19 +484,20 @@ class Goals(unittest.TestCase):
 
 
 REPEAT_KINDS = ("rule", "routine", "mistake")
+OWN_SKILL = "release-notes"  # a skill the person wrote, set up in every sample month
 
 
 def work_summary(**changes):
     """What WorkWatch.summary gives for a chat in which Claude did nothing, with `changes` on top."""
     return {"edited": [], "editedExisting": [], "readFirst": [], "planBeforeEdit": False, "firstEditAt": None, "lastEditAt": None, "checks": [], "commits": [],
-            "toolCalls": 0, "toolErrors": 0, "searches": 0, "delegated": False, "destructive": [], "headlessRuns": 0, "skillsRun": 0, **changes}
+            "toolCalls": 0, "toolErrors": 0, "searches": 0, "delegated": False, "destructive": [], "headlessRuns": 0, "skillsRun": 0, "skillsUsed": [], **changes}
 
 
 def make_session(name, ids, minutes=2, compactions=0, project="/work/app", pointed=True, work=None):
     """A chat with nothing to fix: its first request names a file, a custom skill ran in it and so did claude -p once."""
     turns = [Turn(i, START, f"text {i}", active_ms=minutes * MINUTE, pointed=pointed) for i in ids]
     session = Session(name, project, project.rsplit("/", 1)[1], turns, compactions, START)
-    session.work = work_summary(skillsRun=1, headlessRuns=1) if work is None else work
+    session.work = work_summary(skillsRun=1, skillsUsed=[OWN_SKILL], headlessRuns=1) if work is None else work
     return session
 
 
@@ -511,7 +518,7 @@ class Numbers(unittest.TestCase):
         self.chats = chats_from(self.sessions)
 
     def analyse(self, *reviews, projects=({"folder": "/work/app", "name": "app", "covered": True},), previous=None, **setup):
-        setup = Setup(**{"features": list(FEATURES), **setup})
+        setup = Setup(**{"features": list(FEATURES), "skills": [OWN_SKILL], **setup})
         reviews = [*reviews, *[make_review()] * (len(self.chats) - len(reviews))]
         analysis = analyse(self.chats, {chat.key: review for chat, review in zip(self.chats, reviews)}, list(projects), previous, setup)
         return analysis, {result.metric.id: result for result in analysis.results}
@@ -701,7 +708,7 @@ class PromptingCard(SandboxCase):
 
     def results(self, sessions):
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES)))
+        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_context_given_counts_only_the_first_request_of_each_chat(self):
@@ -736,7 +743,7 @@ class PromptingJudged(unittest.TestCase):
     def results(self, reviews, sessions=None):
         sessions = sessions or [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(len(reviews))]
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, [], None, Setup(features=list(FEATURES)))
+        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_goal_stated_is_the_share_of_first_requests_with_a_goal(self):
@@ -774,7 +781,7 @@ class PlanningCard(unittest.TestCase):
         for session in sessions:
             session.turns[1].at = START + 10 * MINUTE
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES)))
+        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     @staticmethod
@@ -826,7 +833,7 @@ class SteeringCard(unittest.TestCase):
     def results(self, reviews):
         sessions = [make_session(f"s{i}", [f"s{i}{t}" for t in "abcd"]) for i in range(len(reviews))]
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, [], None, Setup(features=list(FEATURES)))
+        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_numbers_read_as_a_person_says_them(self):
@@ -880,7 +887,7 @@ class ContextCard(SandboxCase):
         for session in sessions:
             session.turns[1].at = START + MINUTE
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES)))
+        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_side_work_looks_at_requests_that_needed_5_or_more_searches(self):
@@ -916,7 +923,7 @@ class ProjectMemoryCard(SandboxCase):
         sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(count)]
         chats = chats_from(sessions)
         reviews = reviews or [make_review()] * count
-        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, list(projects), None, Setup(features=list(FEATURES)))
+        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, list(projects), None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_kept_up_to_date_looks_only_at_projects_with_a_claude_md(self):
@@ -942,6 +949,46 @@ class ProjectMemoryCard(SandboxCase):
         chats = chats_from([make_session("a", ["t1"])])
         text = print_page(chats, {"old": make_review(mistake=[("x", "Used npm instead of pnpm")])}, {})
         self.assertIn("Mistakes found so far: Used npm instead of pnpm", text)
+
+
+class AutomationCard(SandboxCase):
+    """A3 Skills and hooks in use: only skills the person added count. A1, A2, A4 and A5 have their own tests in SetUp and Numbers."""
+
+    def test_own_skills_come_from_skill_folders_and_installed_plugins(self):
+        claude, project = self.root / "claude", self.root / "app"
+        for folder, name in ((claude / "skills", "transcribe"), (project / ".claude" / "skills", "release-notes"), (claude / "skills", "usage-coach")):
+            (folder / name).mkdir(parents=True)
+            (folder / name / "SKILL.md").write_text("---\nname: x\n---\n", encoding="utf-8")
+        (claude / "skills" / "notes").mkdir()  # a folder with no SKILL.md is not a skill
+        (claude / "plugins").mkdir()
+        (claude / "plugins" / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"wrapped@market": [], "usage-coach@usage-coach-marketplace": []}}))
+        self.assertEqual(read_custom_skills(claude, [{"folder": str(project)}, {"folder": str(self.root / "gone")}]), ["transcribe", "release-notes", "wrapped"])
+        (claude / "plugins" / "installed_plugins.json").write_text("{broken")
+        self.assertEqual(read_custom_skills(claude, []), ["transcribe"], "a broken plugin list is skipped, not fatal")
+
+    def test_a_plugin_skill_is_named_after_its_plugin(self):
+        own = ["transcribe", "wrapped"]
+        self.assertEqual([is_custom_skill(name, own) for name in ("transcribe", "wrapped:wrapped", "wrapped:recap", "pdf", "anthropic-skills:pdf", "transcriber")],
+                         [True, True, True, False, False, False])
+
+    def results(self, used, hooks=False):
+        sessions = [make_session(f"s{i}", [f"s{i}a"], work=work_summary(skillsRun=len(used), skillsUsed=list(used))) for i in range(3)]
+        chats = chats_from(sessions)
+        features = [name for name in FEATURES if name != "hooks" or hooks]
+        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=features, skills=["transcribe"]))
+        return next(result for result in analysis.results if result.metric.id == "skillsAndHooks")
+
+    def test_built_in_skills_are_not_custom_skills(self):
+        result = self.results(["pdf", "anthropic-skills:xlsx", "claude-api"])
+        self.assertEqual((result.value, result.level["name"], result.why), (0, "Basic", "No custom skill ran in a chat, and no hook is set up."))
+        self.assertEqual((self.results(["transcribe"]).value, self.results(["transcribe"], hooks=True).value), (50, 100))
+
+    def test_no_headless_run_reads_as_a_sentence(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a"], work=work_summary()) for i in range(3)]
+        chats = chats_from(sessions)
+        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        result = next(result for result in analysis.results if result.metric.id == "headlessRuns")
+        self.assertEqual((result.goal["now"], result.level["name"], result.why), ("0 runs", "Basic", "claude -p did not run in this period."))
 
 
 class Reviews(unittest.TestCase):

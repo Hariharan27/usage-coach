@@ -37,6 +37,13 @@ def human(at, text, **fields):
     return record("user", at, **{"origin": {"kind": "human"}, "message": {"role": "user", "content": text}, **fields})
 
 
+def typed_skill(at, name, loaded=True):
+    """The person typing /name: Claude Code logs the command, then for a skill a note of its own that loads it."""
+    command = human(at, f"<command-message>{name}</command-message>\n<command-name>/{name}</command-name>")
+    note = record("user", at, isMeta=True, message={"role": "user", "content": [{"type": "text", "text": f"Base directory for this skill: /x/skills/{name}\n\n# Steps"}]})
+    return [command, note] if loaded else [command, record("user", at, isMeta=True, message={"role": "user", "content": "<local-command-stdout>Set model</local-command-stdout>"})]
+
+
 def untagged(at, content):
     """A user record from an older version, with no origin."""
     return record("user", at, message={"role": "user", "content": content})

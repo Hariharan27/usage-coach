@@ -165,6 +165,11 @@ def _file_names(paths: list[str]) -> str:
     return ", ".join(names[:MAX_FILES_SHOWN]) + (" and more" if len(names) > MAX_FILES_SHOWN else "")
 
 
+def is_custom_skill(name: str, custom: list[str]) -> bool:
+    """A skill the person added: one of their own skill folders, or from a plugin they installed ("plugin:skill")."""
+    return any(name == own or name.startswith(f"{own}:") for own in custom)
+
+
 def _item_at(session: Session, at: int | None, by_turn: dict[str, Item]) -> Item:
     """The message Claude was working on at that time, or the chat's first message."""
     turns = [turn for turn in session.turns if at is None or turn.at <= at] or session.turns[:1]
@@ -205,7 +210,7 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     failing = [session for session in sessions if work[session].get("toolErrors", 0) >= MANY_ERRORS]
     wide = [session for session in sessions if work[session].get("widestSearch", 0) >= WIDE_SEARCH]
     alone = [session for session in wide if not work[session].get("delegated")]
-    skill = any(work[session].get("skillsRun") for session in sessions)
+    skill = any(is_custom_skill(name, setup.skills) for session in sessions for name in work[session].get("skillsUsed", []))
     hooks = HOOKS in setup.features
     runs = sum(work[session].get("headlessRuns", 0) for session in sessions) + sum(HEADLESS in session.features for session in sessions)
     quick = [session for session in sessions if len(session.turns) <= QUICK_MESSAGES and session.files_changed <= QUICK_FILES]
@@ -260,7 +265,7 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
         "skillsAndHooks": (2, (skill + hooks) * 50.0, SETUP_SHARE,
                            f"{'A custom skill ran in a chat' if skill else 'No custom skill ran in a chat'}, and "
                            f"{'a hook is set up' if hooks else 'no hook is set up'}.", []),
-        "headlessRuns": (total, float(runs), SETUP_SHARE, f"claude -p ran {_plural(runs, 'time')} in this period.", []),
+        "headlessRuns": (total, float(runs), SETUP_SHARE, (f"claude -p ran {_plural(runs, 'time')} in this period." if runs else "claude -p did not run in this period."), []),
         "modelFit": (len(quick), _percent(len(oversized), len(quick)), share(oversized),
                      f"In {len(oversized)} of {len(quick)} short sessions, the work was quick and simple, but a top model did it.",
                      [Evidence(first(session), f'Quick, simple work, done by {" and ".join(session.models)}.') for session in oversized]),

@@ -1,6 +1,7 @@
 """Reads how Claude Code is set up: allow rules, MCP servers, CLAUDE.md files and features. Changes nothing."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections import Counter
@@ -8,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .activity import COMPACT, HEADLESS, PLAN, SKILLS, SUBAGENTS, WORKTREES
+from .activity import COACH, COMPACT, HEADLESS, PLAN, SKILLS, SUBAGENTS, WORKTREES
 from .logs import MEMORY_FILES, git_root
 from .redact import snippet
 from .safety import EVERYWHERE, NAME_LIMIT, read_rules
@@ -30,6 +31,7 @@ class Setup:
     memory_files: list[dict[str, Any]] = field(default_factory=list)
     features: list[str] = field(default_factory=list)  # the ones that are set up, not used in a chat
     applies: list[str] = field(default_factory=lambda: list(FEATURES))
+    skills: list[str] = field(default_factory=list)  # the person's own skills and installed plugins, not built-in ones
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -122,9 +124,27 @@ def _is_worktree(folder: str) -> bool:
         return False
 
 
+def read_custom_skills(claude: Path, projects: list[dict[str, Any]]) -> list[str]:
+    """Names of the skills the person added: skill folders of their own and of each project, and plugins they installed
+    (their skills are named "plugin:skill"). Skills that come with Claude or the app are not in these places."""
+    names: list[str] = []
+    for folder in (claude / "skills", *(Path(project["folder"]) / ".claude" / "skills" for project in projects)):
+        try:
+            names += [entry.name for entry in sorted(folder.iterdir()) if (entry / "SKILL.md").is_file()]
+        except OSError:
+            continue
+    try:
+        installed = json.loads((claude / "plugins" / "installed_plugins.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        installed = {}
+    names += [key.split("@")[0] for key in _dict(_dict(installed).get("plugins"))]
+    return [name for name in dict.fromkeys(names) if name and COACH not in name]
+
+
 def read_setup(claude: Path, projects: list[dict[str, Any]], everything: bool) -> Setup:
     rules, files = read_rules(claude, projects), read_memory_files(claude, projects)
     has = {MEMORY: bool(files), HOOKS: any(any(_dict(settings.get("hooks")).values()) for settings in _settings(claude, projects)), ALLOW: bool(rules),
            WORKTREES: any(_is_worktree(project["folder"]) for project in projects)}
     in_git = any(git_root(project["folder"]) for project in projects)
-    return Setup(rules, read_servers(claude, projects, everything), files, [name for name in FEATURES if has.get(name)], [name for name in FEATURES if in_git or name != WORKTREES])
+    return Setup(rules, read_servers(claude, projects, everything), files, [name for name in FEATURES if has.get(name)], [name for name in FEATURES if in_git or name != WORKTREES],
+                 read_custom_skills(claude, projects))

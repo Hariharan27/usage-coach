@@ -29,7 +29,7 @@ from usage_coach.setup import Setup, read_setup
 from usage_coach.store import CoachError, Store, claude_dir
 
 # Raise this when the first-run notice covers more, so people are asked again.
-NOTICE_VERSION = 6
+NOTICE_VERSION = 7  # 7: also reads the names of the skills and plugins the person added
 DAY_MS = 24 * 60 * 60 * 1000
 MINIMUM_SESSIONS = 5
 KEEP_CHARACTERS = 1000
