@@ -279,6 +279,9 @@ def _show(metric: Metric, value: float) -> str:
         return LEVELS[whole]
     if metric.kind == CHAT_SHARE:
         return f"{whole}% of chats"
+    if metric.kind == PERCENT and 0 < value < 1:
+        # Under 1% keeps one decimal, so it never reads "1%" next to a target of "Under 1%".
+        return f"{max(math.floor(value * 10 + 0.5) / 10, 0.1):g}%"
     return f"{whole}%" if metric.kind == PERCENT else f"{whole} chat{'' if whole == 1 else 's'}"
 
 

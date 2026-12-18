@@ -20,7 +20,7 @@ from usage_coach.activity import is_top_model
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
-from usage_coach.logs import Coverage, Session, Turn, classify, is_real_project, project_for, read_sessions
+from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_paste, is_real_project, points_to_source, project_for, read_sessions
 from usage_coach.metrics import analyse
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, helper_data, next_shown, parse_advice, render_page
@@ -334,7 +334,10 @@ class Goals(unittest.TestCase):
             "modelFit": "Claude's review of each chat, together with what your logs show", "timeToResult": "Counted exactly"})
         self.assertEqual(goal_for(METRIC["overlong"], 12.5, 50)["now"], "13%", "halves round up")
         self.assertEqual(goal_for(METRIC["cacheEfficiency"], 89.9, 50)["now"], "89%", "just below a target never looks like the target")
-        self.assertEqual(goal_for(METRIC["riskyRules"], 0.2, 500)["now"], "1%", "a problem is never shown as 0%")
+        self.assertEqual([goal_for(METRIC["riskyRules"], value, 5000)["now"] for value in (0.2, 0.04, 0.96, 1.4)], ["0.2%", "0.1%", "1%", "1%"],
+                         "under 1% keeps one decimal, and a problem is never shown as 0%")
+        self.assertEqual((goal_for(METRIC["longPastes"], 0.4, 1489)["now"], goal_for(METRIC["longPastes"], 0.4, 1489)["met"]), ("0.4%", True),
+                         "never '1%' next to a target of 'Under 1%'")
 
     def test_early_stops_show_chats_and_never_a_percentage(self):
         for stopped, total, now, next_month in ((0, 5, "In 0 of 5 chats", "Half or more"), (2, 5, "In 2 of 5 chats", "Half or more"), (3, 6, "In 3 of 6 chats", "Keep it")):
@@ -667,6 +670,156 @@ class Numbers(unittest.TestCase):
         self.assertEqual((results["overlong"].goal["next"], results["overlong"].progress["status"]), ("15% or less", "Improved"))
 
 
+class PromptingCard(SandboxCase):
+    """P2 Context given and P6 Long pastes: counted from the person's own messages."""
+
+    def test_a_message_points_to_its_source_with_a_mention_a_link_or_a_path(self):
+        for text in ("Fix @src/app.py", 'Read @"/Users/me/My Docs/plan"', "Use https://example.com/spec", "Look in /Users/me/project/api",
+                     "Open ~/Downloads/data", "fix app.py please", "see src/app.js:10", "Summarise report.pdf", "@README.md first"):
+            with self.subTest(text):
+                self.assertTrue(points_to_source(text))
+        for text in ("fix the bug", "and/or both", "PR/CI is red", "/clear", "</pasted_content>", "mail me@example", "1/2 done", "make it faster."):
+            with self.subTest(text):
+                self.assertFalse(points_to_source(text))
+
+    def test_a_long_paste_is_two_pages_of_text(self):
+        self.assertFalse(is_paste("x" * (PASTE_CHARACTERS - 1)))
+        self.assertTrue(is_paste("x" * PASTE_CHARACTERS))
+        self.assertFalse(is_paste("\n".join(["line"] * (PASTE_LINES - 1))))
+        self.assertTrue(is_paste("\n".join(["line"] * PASTE_LINES)))
+
+    def test_the_flags_come_from_the_whole_message_before_it_is_shortened(self):
+        write_log(self.root, "a", [human(START, "Check @logs/app.log"), reply(START + MINUTE, "ok"),
+                                   human(START + 2 * MINUTE, "here it is\n" + "error line\n" * PASTE_LINES), reply(START + 3 * MINUTE, "ok")])
+        [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
+        self.assertEqual([(turn.pointed, turn.pasted) for turn in session.turns], [(True, False), (False, True)])
+        self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).turns[1].pasted, True, "kept in the working file")
+        old = session.to_json()
+        for turn in old["turns"]:
+            del turn["pointed"], turn["pasted"]
+        self.assertFalse(Session.from_json(old).turns[0].pointed, "a working file from before has no flags")
+
+    def results(self, sessions):
+        chats = chats_from(sessions)
+        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES)))
+        return {result.metric.id: result for result in analysis.results}
+
+    def test_context_given_counts_only_the_first_request_of_each_chat(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"], pointed=i < 2) for i in range(10)]
+        for session in sessions[2:4]:
+            session.turns[1].pointed = True  # pointing later in the chat is too late for the first answer
+        result = self.results(sessions)["contextGiven"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (20, "20%", "Practicing"))
+        self.assertEqual(result.goal["target"], "50% or more")
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), sorted(f"s{i}a" for i in range(2, 10)))
+        self.assertIn("8 of 10 chats", result.why)
+
+    def test_long_pastes_are_counted_per_message(self):
+        sessions = [make_session(f"s{i}", [f"s{i}t{t}" for t in range(10)]) for i in range(5)]
+        sessions[0].turns[3].pasted = True
+        result = self.results(sessions)["longPastes"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (2, "2%", "Practicing"))
+        self.assertEqual(result.goal["target"], "Under 1%")
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s0t3"])
+        self.assertEqual(result.why, "1 message held a very long paste, which Claude reads again with every later answer.")
+        sessions[0].turns[3].pasted = False
+        self.assertEqual(self.results(sessions)["longPastes"].level["name"], "Advanced")
+
+    def test_both_are_counted_exactly(self):
+        for metric in ("contextGiven", "longPastes"):
+            self.assertTrue(next(m for m in METRICS if m.id == metric).exact)
+
+
+class PromptingJudged(unittest.TestCase):
+    """P1, P3, P4 and P5: what Claude's review marked, added up in code."""
+
+    def results(self, reviews, sessions=None):
+        sessions = sessions or [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(len(reviews))]
+        chats = chats_from(sessions)
+        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, [], None, Setup(features=list(FEATURES)))
+        return {result.metric.id: result for result in analysis.results}
+
+    def test_goal_stated_is_the_share_of_first_requests_with_a_goal(self):
+        result = self.results([make_review(goal="no")] * 4 + [make_review()] * 6)["goalStated"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"], result.goal["target"]), (60, "60%", "Practicing", "70% or more"))
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s0a", "s1a", "s2a", "s3a"], "the first message of each chat")
+        self.assertEqual(result.why, "In 4 of 10 chats, the first request said what to do but not what it was for.")
+        self.assertFalse(result.metric.exact)
+
+    def test_definition_of_done_counts_only_chats_that_were_asked(self):
+        reviews = [make_review(done="no")] * 4 + [make_review(done=None, goal=None)] * 2 + [make_review()] * 4
+        result = self.results(reviews)["definitionOfDone"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (50, "50%", "Advanced"), "4 of the 8 chats that were asked")
+
+    def test_example_shown_leaves_out_chats_that_asked_for_no_format(self):
+        reviews = [make_review(example="no")] * 2 + [make_review(example="yes")] * 3 + [make_review()] * 5
+        result = self.results(reviews)["exampleShown"]
+        self.assertEqual((result.value, result.level["name"]), (60, "Advanced"))
+        thin = self.results([make_review(example="yes")] * 2 + [make_review()] * 8)["exampleShown"]
+        self.assertEqual((thin.goal["now"], thin.level), ("Not enough data yet", None), "2 chats with a format request are too few")
+
+    def test_bundled_asks_are_a_share_of_all_messages(self):
+        reviews = [make_review(bundled=["s0a"]), make_review(bundled=["s1b"])] + [make_review()] * 8
+        result = self.results(reviews)["bundledAsks"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"], result.goal["target"]), (10, "10%", "Practicing", "Under 5%"))
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s0a", "s1b"])
+        self.assertEqual(self.results([make_review()] * 10)["bundledAsks"].level["name"], "Advanced")
+
+
+class PlanningCard(unittest.TestCase):
+    """C1 to C6: counted from what Claude did in each chat."""
+
+    def results(self, works):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"], work=work_summary(**work)) for i, work in enumerate(works)]
+        for session in sessions:
+            session.turns[1].at = START + 10 * MINUTE
+        chats = chats_from(sessions)
+        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES)))
+        return {result.metric.id: result for result in analysis.results}
+
+    @staticmethod
+    def edits(count, **more):
+        files = [f"/w/f{i}.py" for i in range(count)]
+        return {"edited": files, "editedExisting": files, "firstEditAt": START + MINUTE, "lastEditAt": START + 20 * MINUTE, **more}
+
+    def test_plan_before_big_changes_looks_only_at_chats_with_4_or_more_files(self):
+        works = [self.edits(4, planBeforeEdit=True)] * 2 + [self.edits(5)] * 3 + [self.edits(3)] * 5
+        result = self.results(works)["planFirst"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (40, "40%", "Practicing"))
+        self.assertEqual(len(result.evidence), 3)
+        self.assertEqual({found.item.turn.id for found in result.evidence}, {"s2a", "s3a", "s4a"}, "the message Claude was working on at its first change")
+        self.assertIn("In 3 of 5 sessions that changed 4 or more files", result.why)
+
+    def test_explore_before_edit_counts_existing_files(self):
+        works = [self.edits(2, readFirst=["/w/f0.py", "/w/f1.py"])] * 4 + [self.edits(2, readFirst=["/w/f0.py"])]
+        result = self.results(works)["exploreFirst"]
+        self.assertEqual((result.value, result.level["name"], result.evidence), (90, "Advanced", []), "examples only when the target is missed")
+        works = [self.edits(2, readFirst=["/w/f0.py"])] * 3 + [self.edits(2, readFirst=["/w/f0.py", "/w/f1.py"])] * 2
+        result = self.results(works)["exploreFirst"]
+        self.assertEqual((result.value, result.level["name"]), (70, "Practicing"))
+        self.assertEqual([found.happened for found in result.evidence], ["Claude changed 1 file it had not read first: f1.py."] * 3)
+
+    def test_change_size_and_checked_changes_look_at_chats_that_changed_something(self):
+        checked = {"checks": [{"at": START + 30 * MINUTE, "passed": True}]}
+        early = {"checks": [{"at": START, "passed": True}]}  # before the last change, so it checked nothing
+        works = [self.edits(15, **checked), self.edits(1, **checked), self.edits(1, **early)] + [self.edits(1)] * 2 + [{}] * 5
+        results = self.results(works)
+        self.assertEqual((results["changeSize"].value, results["changeSize"].level["name"]), (20, "Practicing"))
+        self.assertEqual((results["checkedChanges"].value, results["checkedChanges"].level["name"]), (40, "Practicing"))
+        self.assertEqual(len(results["checkedChanges"].evidence), 3)
+
+    def test_ended_green_uses_the_last_check_of_each_chat(self):
+        green, red = {"checks": [{"at": START, "passed": False}, {"at": START + MINUTE, "passed": True}]}, {"checks": [{"at": START, "passed": True}, {"at": START + MINUTE, "passed": False}]}
+        result = self.results([green] * 4 + [red] + [{}] * 5)["endedGreen"]
+        self.assertEqual((result.value, result.level["name"]), (80, "Practicing"))
+        self.assertEqual(result.evidence[0].happened, "The last check in this chat failed.")
+
+    def test_tool_errors_are_a_share_of_all_tool_calls(self):
+        result = self.results([{"toolCalls": 100, "toolErrors": 3}, {"toolCalls": 100, "toolErrors": 9}, {"toolCalls": 0}] + [{}] * 2)["toolErrors"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (6, "6%", "Practicing"))
+        self.assertEqual(len(result.evidence), 2, "only chats with 3 or more failed calls are shown")
+
+
 class Reviews(unittest.TestCase):
     GOOD = ["# 1", "about: Fix the total. password: hunter2", "prompting: Practicing", "steering: advanced", "work: Simple", "note 2 prompt: The page: not named", "rule #1: Keep it short",
             "routine 2: Build and install", "goal: yes", "done: No", "example: none", "restart: none", "correction 2: Clear", "bundled #1", "mistake 2: Edited the wrong file",
@@ -701,6 +854,30 @@ class Reviews(unittest.TestCase):
             self.assertIn(expected, str(caught.exception))
         with self.assertRaisesRegex(CoachError, "chat 1 is missing"):
             parse_reviews("", page)
+
+    def test_the_new_review_lines_are_checked(self):
+        [page] = pages(self.chats, {})
+        for index, line, expected in (
+            (8, "", "chat 1 needs a goal line"), (9, "", "chat 1 needs a done line"), (10, "", "chat 1 needs an example line"), (11, "", "chat 1 needs a restart line"),
+            (8, "goal: maybe", "goal must be yes, no"), (10, "example: lots", "example must be yes, no, none"), (12, "correction 2: wrong", "correction 2 must be clear or vague"),
+            (12, "correction: clear", 'such as "correction 12: clear"'), (13, "bundled", 'such as "bundled 12"'), (13, "bundled 7", "message 7 is not in chat 1"),
+            (13, "bundled 1\nbundled 1", "marks the same message as bundled twice"), (12, "correction 2: clear\ncorrection 2: vague", "marks the same message as correction twice"),
+        ):
+            with self.subTest(line or index), self.assertRaises(CoachError) as caught:
+                parse_reviews("\n".join([*self.GOOD[:index], line, *self.GOOD[index + 1:]]), page)
+            self.assertIn(expected, str(caught.exception))
+
+    def test_goal_and_done_belong_to_the_first_part_of_a_long_chat(self):
+        long = make_session("long", [f"l{i}" for i in range(40)])
+        for turn in long.turns:
+            turn.text = "x" * 700
+        first, second = chats_from([long])[:2]
+        self.assertEqual((first.part, second.part), (1, 2))
+        base = ["about: Long work", "prompting: advanced", "steering: advanced", "work: demanding", "example: none", "restart: none"]
+        with self.assertRaisesRegex(CoachError, "needs a goal line"):
+            parse_reviews("\n".join([f"# {first.number}", *base]), [first])
+        saved = parse_reviews("\n".join([f"# {second.number}", *base, "goal: no", "done: no"]), [second])
+        self.assertNotIn("goal", saved[second.key], "a later part has no first request, so its answer is dropped")
 
     def test_every_chat_is_shown_in_full_with_what_is_known(self):
         self.chats[1].items[0].turn.before, self.chats[1].items[0].turn.interrupted = "Which one?", True

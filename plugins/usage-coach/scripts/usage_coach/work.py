@@ -16,6 +16,8 @@ _PLAN_TOOLS = {"EnterPlanMode", "ExitPlanMode"}
 _DELEGATES = {"Agent", "Task"}
 _SEARCH_TOOLS = {"Grep", "Glob"}
 _SEARCHERS = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "find"}
+# Shell commands that show a file's content. Claude often reads a file this way instead of with the Read tool.
+_VIEWERS = {"cat", "head", "tail", "sed", "awk", "less", "more", "bat", "nl", "grep", "egrep", "fgrep", "rg", "diff"}
 _OPERATORS = "();<>|&\n"
 # Words that run the next word as the command, such as `sudo pytest` or `env CI=1 npm test`.
 _PREFIXES = {"sudo", "command", "time", "nohup", "nice", "env", "exec", "then", "do", "else", "{", "!"}
@@ -166,6 +168,8 @@ class WorkWatch:
         self.destructive: list[dict[str, Any]] = []
         self._commits: list[list[Any]] = []  # [when, passed], in call order
         self._read: set[str] = set()
+        self._created: set[str] = set()  # files this chat wrote whole, which Claude knows and which didn't exist before
+        self._cwd = ""  # the folder the chat runs in, for relative paths in shell commands
         self._planned = False
         self._waiting: dict[str, dict[str, Any] | list[Any]] = {}  # tool call id -> the check or commit waiting for its result
 
@@ -174,6 +178,8 @@ class WorkWatch:
             return
         if record.get("permissionMode") == "plan":
             self._planned = True
+        if isinstance(record.get("cwd"), str) and record["cwd"].startswith("/"):
+            self._cwd = record["cwd"]
         message = record.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         kind = record.get("type")
@@ -198,22 +204,31 @@ class WorkWatch:
         elif name == "Skill" and COACH not in str(given.get("skill")):  # running the coach itself is not a habit
             self.skills_run += 1
         elif name == "Read" and isinstance(given.get("file_path"), str):
-            self._read.add(given["file_path"])
+            self._read.add(os.path.normpath(given["file_path"]))
         elif name in _CHANGES and isinstance(given.get(_CHANGES[name]), str):
             self._changed(name, given[_CHANGES[name]], at)
         elif name == "Bash" and isinstance(given.get("command"), str):
             self._bash(given["command"], call if isinstance(call, str) else None, at)
 
     def _changed(self, name: str, path: str, at: int) -> None:
+        path = os.path.normpath(path)  # one file, however the path is written
         if self.first_edit_at is None:
             self.first_edit_at, self.plan_before_edit = at, self._planned
         self.last_edit_at = at
         if path not in self.edited:
             self.edited.append(path)
-        if name in _IN_PLACE and path not in self.edited_existing:
+        if name not in _IN_PLACE:
+            self._created.add(path)
+        elif path not in self.edited_existing and path not in self._created:
             self.edited_existing.append(path)
             if path in self._read:
                 self.read_first.append(path)
+
+    def _path(self, word: str) -> str:
+        """A path from a shell command, made absolute with the chat's folder, as the Edit tool gives it."""
+        if os.path.isabs(word) or not self._cwd:
+            return os.path.normpath(word)
+        return os.path.normpath(os.path.join(self._cwd, word))
 
     def _bash(self, command: str, call: str | None, at: int) -> None:
         segments = _segments(command)
@@ -229,6 +244,9 @@ class WorkWatch:
                 self._waiting[f"commit:{call}"] = commit
         if any(words[0] in _SEARCHERS for words in segments):
             self.searches += 1
+        for words in segments:
+            if words[0] in _VIEWERS:
+                self._read.update(self._path(word) for word in words[1:] if not word.startswith("-") and "$" not in word and "`" not in word)
         if any(_is_headless(words) for words in segments):
             self.headless_runs += 1
         kinds = [kind for words in segments for kind in _destructive(words)]

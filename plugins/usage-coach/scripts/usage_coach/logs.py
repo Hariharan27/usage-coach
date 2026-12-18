@@ -22,10 +22,13 @@ _WRAPPERS = re.compile(
     r"<(system-reminder|artifact-view-context|recent-project-folders|local-command-caveat|ide_[a-z_]+)(?:\s[^>]*)?>.*?</\1>", re.DOTALL)
 _COMMAND = re.compile(
     r"\s*(?:<(?:command-(?:name|message)|bash-input|bash-stdout|local-command-stdout)>|/[a-z][\w:-]*(?:\s|\Z))", re.IGNORECASE | re.ASCII)
-# A message points Claude to its source: an @ mention, a path with a folder and a file type, or a file name with a known type.
+# A message points Claude to its source: an @ mention (the app quotes paths with spaces), a link, a full or home path with
+# at least two parts, a path with a folder and a file type, or a file name with a known type. Short relative pairs such
+# as "and/or" are not paths.
 _POINTED = re.compile(
-    r"(?:^|[\s(\"'`])(?:@[\w~./-]+|[\w~.-]*/[\w./-]*\.[A-Za-z0-9]{1,8}\b|[\w-]+\.(?:py|js|jsx|ts|tsx|md|json|ya?ml|toml|html|css|scss|go|rs|"
-    r"java|kt|swift|rb|php|c|h|cpp|cs|sh|sql|txt|csv|ipynb|xml|gradle|env)\b)")
+    r"(?:^|[\s(\"'`])(?:@[\"']?[\w~./-]+|https?://\S+|~?/[\w.-]+/[\w./-]+|[\w~.-]*/[\w./-]*\.[A-Za-z0-9]{1,8}\b|"
+    r"[\w-]+\.(?:py|js|jsx|ts|tsx|md|json|ya?ml|toml|html|css|scss|go|rs|java|kt|swift|rb|php|c|h|cpp|cs|sh|sql|txt|csv|"
+    r"ipynb|xml|gradle|env|pdf|docx|xlsx|pptx)\b)")
 # A very large paste: about two pages of text. Measured on the whole message, before it is shortened.
 PASTE_CHARACTERS = 4000
 PASTE_LINES = 60
@@ -119,6 +122,10 @@ def classify(record: dict[str, Any]) -> tuple[str, str]:
     if not typed or not text:
         return other
     return ("command" if _COMMAND.match(text) else "turn"), text
+
+
+def points_to_source(text: str) -> bool:
+    return bool(_POINTED.search(text))
 
 
 def is_paste(text: str) -> bool:
@@ -279,7 +286,7 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
             if kind == "turn":
                 # Reading and typing time before a message belongs to that message.
                 current = Turn(uuid if isinstance(uuid, str) and uuid else f"{session.id}:{at}", at, text, before, interrupted, gap,
-                               pointed=bool(_POINTED.search(text)), pasted=is_paste(text))
+                               pointed=points_to_source(text), pasted=is_paste(text))
                 interrupted, before = False, ""
                 if in_period:
                     session.turns.append(current)
