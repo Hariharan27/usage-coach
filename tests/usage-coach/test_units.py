@@ -312,8 +312,12 @@ class Cache(SandboxCase):
         self.read(*old, *shared)
         time.sleep(0.02)
         first, copy = self.read(human(START + MINUTE, "Copy"), request(START, 80, 10, 10, name="r1"), request(START + MINUTE, 5, 5), name="b")
-        self.assertEqual((first.requests, first.tokens_sent, first.tokens_cached), (2, 100, 80))
-        self.assertEqual((copy.requests, copy.tokens_sent, copy.tokens_cached), (1, 10, 5))
+        self.assertEqual((first.requests, copy.requests), (2, 1))
+
+    def test_a_run_saved_before_an_upgrade_still_loads(self):
+        [session] = self.read(human(START, "Start"), request(START))
+        saved = {**session.to_json(), "tokens_sent": 100, "tokens_cached": 80}
+        self.assertEqual(Session.from_json(json.loads(json.dumps(saved))).to_json(), json.loads(json.dumps(session.to_json())), "fields since removed are left out")
 
     def test_models_and_changed_files_are_seen(self):
         records = [human(START - 2 * DAY, "Old"), request(START - 2 * DAY, model="too-old"), human(START, "Start"), request(START, model="claude-opus-5-5"), request(START + 1, model="helper", isSidechain=True),
@@ -421,7 +425,7 @@ class Goals(unittest.TestCase):
             "goalStated": "Claude's review of each chat", "correctionsPerSession": "Claude's review of each chat",
             "modelFit": "Claude's review of each chat, together with what your logs show", "timeToResult": "Counted exactly"})
         self.assertEqual(goal_for(METRIC["overlong"], 12.5, 50)["now"], "13%", "halves round up")
-        self.assertEqual(goal_for(METRIC["cacheEfficiency"], 89.9, 50)["now"], "89%", "just below a target never looks like the target")
+        self.assertEqual(goal_for(METRIC["checkedChanges"], 59.9, 50)["now"], "59%", "just below a target never looks like the target")
         self.assertEqual([goal_for(METRIC["riskyRules"], value, 5000)["now"] for value in (0.2, 0.04, 0.96, 1.4)], ["0.2%", "0.1%", "1%", "1%"],
                          "under 1% keeps one decimal, and a problem is never shown as 0%")
         self.assertEqual((goal_for(METRIC["longPastes"], 0.4, 1489)["now"], goal_for(METRIC["longPastes"], 0.4, 1489)["met"]), ("0.4%", True),
@@ -476,7 +480,6 @@ class Goals(unittest.TestCase):
             "overlong": ((30.1, "Basic"), (30, "Practicing"), (10, "Practicing"), (9.9, "Advanced")),
             "coldRestarts": ((25.1, "Basic"), (25, "Practicing"), (5, "Practicing"), (4.9, "Advanced")),
             "cacheBreaks": ((10.1, "Basic"), (10, "Practicing"), (0.5, "Practicing"), (0, "Advanced")),
-            "cacheEfficiency": ((69.9, "Basic"), (70, "Practicing"), (89.9, "Practicing"), (90, "Advanced")),
             "unusedServers": ((51, "Basic"), (50, "Practicing"), (0, "Advanced")),
             "sideWork": ((9.9, "Basic"), (10, "Practicing"), (39.9, "Practicing"), (40, "Advanced")),
             "memoryCoverage": ((49, "Basic"), (50, "Practicing"), (99, "Practicing"), (100, "Advanced")),
@@ -500,7 +503,7 @@ class Goals(unittest.TestCase):
             "changeFailure": ((30.1, "Basic"), (30, "Practicing"), (15.1, "Practicing"), (15, "Advanced")),
             "timeToRestore": ((24.1, "Basic"), (24, "Practicing"), (1, "Practicing"), (0.9, "Advanced")),
         }
-        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 41 metrics, in order")
+        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 40 metrics, in order")
         for metric, pairs in cases.items():
             for value, expected in pairs:
                 with self.subTest(metric=metric, value=value):
@@ -704,10 +707,8 @@ class Numbers(unittest.TestCase):
     def test_cache_problems_show_their_own_examples(self):
         self.sessions[1].cold_restarts = ["s1t1"]
         self.sessions[2].cache_breaks = [{"turn": "s2t2", "before": "big", "after": "small"}]
-        for session in self.sessions:
-            session.requests, session.tokens_sent, session.tokens_cached = 3, 1000, 899
         analysis, results = self.analyse()
-        self.assertEqual([(results[name].goal["now"], results[name].goal["next"]) for name in ("coldRestarts", "cacheBreaks", "cacheEfficiency")], [("17%", "11% or less"), ("17%", "8% or less"), ("89%", "90% or more")])
+        self.assertEqual([(results[name].goal["now"], results[name].goal["next"]) for name in ("coldRestarts", "cacheBreaks")], [("17%", "11% or less"), ("17%", "8% or less")])
         self.assertEqual(results["cacheBreaks"].evidence[0].happened, "The model changed from big to small here, and Claude read the whole chat again. "
                                                                       "Pick the model when you start; for a quick job on another model, open a new chat.",
                          "older data has no tokens, and names that aren't Claude models are shown as written")
@@ -717,8 +718,6 @@ class Numbers(unittest.TestCase):
                          "older data has no break or tokens")
         self.assertEqual(results["coldRestarts"].why, "You picked up 1 of your 6 chats after a break of more than an hour, 1 time in all. "
                                                       "Each time Claude read the whole chat again.")
-        self.assertTrue(results["cacheEfficiency"].needs_work)
-        self.assertNotIn("cacheEfficiency", [result.metric.id for result in analysis.ranked], "it only supports the other two")
 
     def test_cache_breaks_show_readable_models_and_the_tokens_costliest_first(self):
         self.sessions[1].cache_breaks = [{"turn": "s1t1", "before": "claude-opus-5-5", "after": "claude-sonnet-5-5", "tokens": 240_000},
@@ -1839,11 +1838,11 @@ class GuidePage(unittest.TestCase):
         by_card = {group: [metric.id for metric in METRICS if metric.group == group] for group in GROUPS}
         self.assertEqual(sum(map(len, by_card.values())), len(METRICS), "no metric is outside the nine cards")
         self.assertEqual({group: len(ids) for group, ids in by_card.items()}, {
-            "Prompting": 6, "Steering": 5, "Planning and checking": 4, "Context": 6, "Project memory": 5, "Automation and model": 5,
-            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 41 sub-parameters of the parameters doc")
-        self.assertEqual(len({metric.id for metric in METRICS}), 41, "metric ids are unique")
+            "Prompting": 6, "Steering": 5, "Planning and checking": 4, "Context": 5, "Project memory": 5, "Automation and model": 5,
+            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 40 sub-parameters of the parameters doc")
+        self.assertEqual(len({metric.id for metric in METRICS}), 40, "metric ids are unique")
         self.assertEqual(by_card["Safety"], ["skipPermissions", "riskyRules", "secretFiles", "destructiveCommands"])
-        self.assertEqual(by_card["Context"], ["overlong", "coldRestarts", "cacheBreaks", "cacheEfficiency", "unusedServers", "sideWork"])
+        self.assertEqual(by_card["Context"], ["overlong", "coldRestarts", "cacheBreaks", "unusedServers", "sideWork"])
         self.assertFalse({"messagesPerChat", "clearPrompts", "corrections", "pastedBulk", "planning", "checking", "subagentUse"} & {metric.id for metric in METRICS},
                          "only the agreed parameters are tracked")
         self.assertEqual([metric.id for metric in METRICS], [id for ids in by_card.values() for id in ids], "metrics are listed in card order")

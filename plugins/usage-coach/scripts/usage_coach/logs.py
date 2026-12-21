@@ -65,8 +65,6 @@ class Session:
     cold_restarts: list[str] = field(default_factory=list)  # sent after a long break, when the cache was gone
     cache_breaks: list[dict[str, str]] = field(default_factory=list)  # the turn, and the models before and after
     requests: int = 0
-    tokens_sent: int = 0
-    tokens_cached: int = 0
     features: list[str] = field(default_factory=list)
     servers: list[str] = field(default_factory=list)
     models: list[str] = field(default_factory=list)  # that answered in the main chat
@@ -81,7 +79,9 @@ class Session:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Session:
-        return cls(**{**data, "turns": [Turn(**turn) for turn in data["turns"]]})
+        # A run collected before an upgrade may still hold fields that were since removed, such as tokens_sent and tokens_cached.
+        known = {name for name in cls.__dataclass_fields__}
+        return cls(**{**{key: value for key, value in data.items() if key in known}, "turns": [Turn(**turn) for turn in data["turns"]]})
 
 
 @dataclass
@@ -258,7 +258,7 @@ class _Watches:
         session.cold_details = list(details.values())
         session.cache_breaks = [{"turn": _turn_at(session, at), "before": before, "after": after, "tokens": tokens}
                                 for at, before, after, tokens in self.cache.breaks]
-        session.requests, session.tokens_sent, session.tokens_cached = self.cache.requests, self.cache.sent, self.cache.read
+        session.requests = self.cache.requests
         session.models, session.files_changed = sorted(self.cache.models), len(self.tools.changed)
         session.features, session.servers = sorted(self.tools.features), sorted(self.tools.servers)
         session.work = self.work.summary()

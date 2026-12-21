@@ -1,4 +1,4 @@
-# Claude Usage Coach: parameters (9 main, 41 sub)
+# Claude Usage Coach: parameters (9 main, 40 sub)
 
 17 Dec 2026, updated 21 Dec as each metric is tightened (see [metric-tightening-plan.md](metric-tightening-plan.md)). Draft agreed in discussion; bars marked *proposed* are new and are checked in discovery.
 
@@ -20,7 +20,7 @@
 | 7 | Results | 2 |
 | 8 | Safety (gate) | 4 |
 | 9 | Delivery (DORA) | 4 |
-| | **Total** | **41** (C2 retired on 21 Dec, C6 on 22 Dec) |
+| | **Total** | **40** (C2 retired on 21 Dec, C6 and X4 on 22 Dec) |
 
 ---
 
@@ -71,7 +71,9 @@
 
 C2 *Explore before edit* (edited files that Claude read first) was retired on 21 Dec 2026: Claude Code's Edit tool already refuses to change a file it hasn't read, so it measured a built-in guard, not a habit. Looking before building is covered by C1 and P2.
 
-C6 *Tool errors* (tool calls that failed) was retired on 22 Dec 2026: most failed calls were not about the project's setup (failing tests, which C5 counts, the person saying no, and app tools), and the setup errors a CLAUDE.md line would prevent cost one quick retry. Keeping CLAUDE.md useful is covered by M1 to M5. The other IDs are not renumbered.
+C6 *Tool errors* (tool calls that failed) was retired on 22 Dec 2026: most failed calls were not about the project's setup (failing tests, which C5 counts, the person saying no, and app tools), and the setup errors a CLAUDE.md line would prevent cost one quick retry. Keeping CLAUDE.md useful is covered by M1 to M5.
+
+X4 *Cache efficiency* (input read from the cache) was retired on 22 Dec 2026: every message reads the whole chat again from the cache, so the share mostly shows how long chats run. Long chats score Advanced whatever happens, short chats (a new chat per task, as X1 asks) score low, and the real waste is too small to move it (a month with 15.6M tokens of cold restarts read 98.6% instead of 99.2%). That waste is counted, with its tokens and examples, by X2 and X3. The other IDs are not renumbered.
 
 ## 4. Context: what Claude carries in the chat
 
@@ -80,7 +82,6 @@ C6 *Tool errors* (tool calls that failed) was retired on 22 Dec 2026: most faile
 | X1 | Overlong sessions | Sessions that hit automatic compaction (examples show the tasks carried and the size reached) | Logs · E (+ J) | Over 30% | 10% to 30% | Under 10% | `/clear` between tasks; `/compact` at a natural stop |
 | X2 | Cold restarts | Sessions picked up again after the cache expired (examples show the break and the tokens read again) | Logs · E | Over 25% | 5% to 25% | Under 5% *(proposed)* | `/compact` before a long break, or start fresh after it |
 | X3 | Cache breaks | Sessions where the model was switched mid-way, including by `opusplan` (not Claude Code's own fallback) | Logs · E | Over 10% | Over 0% to 10% | 0% | Choose the model at the start, not mid-task |
-| X4 | Cache efficiency | Input read from the cache | Logs · E | Under 70% | 70% to under 90% | 90% or more *(proposed)* | Keep one model per session; avoid long idle gaps |
 | X5 | Unused MCP servers | Connected servers never called in the period | Config + Logs · E | Over 50% | Over 0% to 50% | 0% | Turn off unused servers with `/mcp` |
 | X6 | Side work delegated | Sessions with wide searches that handed them to a subagent (a wide search: one request that needs 5 or more searches) | Logs · E | Under 10% | 10% to under 40% | 40% or more *(proposed)* | "Use a subagent to find where X is handled" |
 

@@ -79,7 +79,7 @@ class CacheWatch:
     """Finds where Claude had to read a whole chat again instead of using its cache. Covers the main chat, not subagents."""
 
     def __init__(self, seen: set[str]) -> None:
-        self.read = self.sent = self.requests = 0
+        self.requests = 0
         self.cold: list[tuple[int, int, int]] = []  # when a chat went on after a long break, how long the break was, and the tokens written again
         self.breaks: list[tuple[int, str, str, int]] = []  # when the model changed, from which, to which, and the tokens written again
         self.models: set[str] = set()
@@ -118,8 +118,6 @@ class CacheWatch:
             return
         self.requests += 1
         self.models.add(model)
-        self.read += read
-        self.sent += read + written + _number(usage, "input_tokens")
         if last is None or written <= read:
             return
         if model != last[1]:

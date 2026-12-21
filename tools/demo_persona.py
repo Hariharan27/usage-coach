@@ -3,7 +3,7 @@
 For development and demos only; it is not part of the plugin. All names, code and logs are made up.
 
 The developer works in three projects (two Node services and a Python service) over the last 30 days, in 18 sessions.
-The sessions are written so that each of the 41 metrics has enough data, and the 9 cards land on a mix of levels:
+The sessions are written so that each of the 40 metrics has enough data, and the 9 cards land on a mix of levels:
 
     Prompting Practicing · Steering Basic · Planning and checking Practicing · Context Practicing
     Project memory Basic · Automation and model Practicing · Results Advanced · Safety Practicing (with a skip-permissions
@@ -495,10 +495,6 @@ ADVICE: dict[str, dict[str, object]] = {
         "tip": "Choose the model at the start of a chat, not partway.",
         "detail": "In the release notes chat you switched models partway, so Claude had to read the whole chat again.",
         "steps": ["Pick the model with /model before your first message.", "If you need another model, start a new chat."]},
-    "cacheEfficiency": {
-        "tip": "Keep one model per chat and avoid long idle gaps.",
-        "detail": "Some of your chats had to be read again from scratch.",
-        "steps": ["Pick the model at the start.", "Use /compact before a break."]},
     "unusedServers": {
         "tip": "Turn off the MCP servers you don't use.",
         "detail": "The figma server was connected all month and never used. Every connected server adds its tools to every chat, which uses up context.",

@@ -1,4 +1,4 @@
-# Metric tightening plan (43 sub-parameters, now 41: C2 and C6 retired)
+# Metric tightening plan (43 sub-parameters, now 40: C2, C6 and X4 retired)
 
 21 Dec 2026. The working plan for tightening every sub-parameter in
 [parameters-9-main-43-sub.md](parameters-9-main-43-sub.md), one at a time, before and while refactoring the `usage-coach` skill.
@@ -82,7 +82,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | X1 | Overlong sessions | E (+ J for the task count) | Done (22 Dec) |
 | X2 | Cold restarts | E | Done (22 Dec) |
 | X3 | Cache breaks | E | Done (22 Dec) |
-| X4 | Cache efficiency | E | Not started |
+| X4 | Cache efficiency | — | Retired (22 Dec) |
 | X5 | Unused MCP servers | E | Not started |
 | X6 | Side work delegated | E | Not started |
 | M1 | CLAUDE.md coverage | E | Not started |
@@ -409,6 +409,15 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### X4 · Cache efficiency (retired 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| What it was | Tokens read from the cache ÷ all tokens sent in the main chat. Bands under 70% / 70% to under 90% / 90% or more. Never ranked: it only "supported" X2 and X3, with no examples |
+| Real-log check (22 Dec, code only) | Month: 2,674M tokens sent in 89 chats, **98.6% read from the cache**, Advanced. The rest: new part of each message 18.2M (normal), breaks over an hour 15.6M (X2), chat starts 2.1M, after a compaction 1.1M (X1), model change or no clear cause 0.1M (X3). With every cold restart and model change at no cost it would read 99.2%. Median chat 98%; the one small chat 79% (`verify-data/scripts/x4_probe.py`) |
+| Why retired | Every message reads the whole chat again from the cache, so the share mostly shows how long chats run, for anyone: about 50 to 70% for 2 or 3 messages, 85 to 90% for 10, 97 to 99% for 30 or more. Long chats score Advanced whatever happens, short chats (a new chat per task, as X1 asks) score low, and the waste a person can fix is too small to move it. X2 and X3 count that waste with its tokens and examples |
+| Removed | The metric, its guide entry and demo text, and the log reader's sent and cached token totals, which nothing else used. A run saved before the upgrade still loads (fields since removed are left out). Metric version 26. The other IDs are not renumbered |
 
 ### C6 · Tool errors (retired 22 Dec 2026)
 

@@ -307,23 +307,6 @@
         "after": "Starting a new chat on the top model with a short summary"
       }
     },
-    "cacheEfficiency": {
-      "feature": "Fewer mid-task changes",
-      "how": "Keep one model and effort level; compact between tasks",
-      "related": "/usage",
-      "docs": "https://code.claude.com/docs/en/prompt-caching",
-      "why": "Reusing the cache makes long chats much cheaper, and changes partway through a task break it.",
-      "about": "Prompt caching reuses the part of the chat Claude has already read. Keeping one model and effort level in a chat, and compacting between tasks, keeps it working.",
-      "pros": [
-        "Lower usage on long chats",
-        "Faster replies",
-        "No change to how you work"
-      ],
-      "example": {
-        "before": "Changing the effort level several times in one chat",
-        "after": "Setting it once at the start"
-      }
-    },
     "unusedServers": {
       "feature": "/mcp",
       "how": "Turn off servers you don't use",

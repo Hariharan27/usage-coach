@@ -145,11 +145,9 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     tried, untried = [x for x in setup.applies if x in features], [x for x in setup.applies if x not in features]
 
     uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
-    sent, cached = sum(session.tokens_sent for session in sessions), sum(session.tokens_cached for session in sessions)
     return {
         "coldRestarts": _cold_restarts(sessions, total),
         "cacheBreaks": _cache_breaks(sessions, total),
-        "cacheEfficiency": (sum(session.requests for session in sessions), percent(cached, sent), 0, "Claude had to read more of your chats again than it should."),
         "unusedServers": (len(setup.servers), percent(len(unused), len(setup.servers)) or 0, SETUP_SHARE,
                           f"No chat in this period used: {_listed([server['name'] + ' (' + server['where'] + ')' for server in unused])}."),
         "memoryCoverage": (len(projects), percent(len(projects) - len(uncovered), len(projects)),

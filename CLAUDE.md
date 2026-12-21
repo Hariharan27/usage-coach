@@ -1,6 +1,6 @@
 when ever you write a code it should be production grade with tests
 
-## Current work: tightening the 41 metrics (C2 and C6 retired)
+## Current work: tightening the 40 metrics (C2, C6 and X4 retired)
 
 Follow [docs/metric-tightening-plan.md](docs/metric-tightening-plan.md).
 - One metric at a time: discuss → agree the spec (source, method, rule or rubric, bands, evidence) → write it into the plan → implement with tests → verify on real logs → commit → next.
