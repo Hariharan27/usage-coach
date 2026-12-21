@@ -53,7 +53,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | P3 | Definition of done | J | Done (21 Dec) |
 | P4 | Example shown | J | Done (21 Dec) |
 | P5 | Bundled asks | J + E | Done (21 Dec) |
-| P6 | Long pastes | E | Not started |
+| P6 | Long pastes | E | Done (21 Dec) — Prompting card complete |
 | S1 | Corrections per session | H | Not started |
 | S2 | Long loops | H | Not started |
 | S3 | Early stops | E | Not started |
@@ -174,4 +174,19 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Evidence | The bundled message, and whether Claude missed part of it; the report adds a rewrite as a numbered list or separate messages |
 | Versions | Metric version raised; review version stays 4 |
 | Real-log check (21 Dec) | Code only on the saved sample: no message was marked bundled, so no re-review was needed. 33 work requests, 0 bundled: **0%, Advanced**. The divisor dropped from 191 messages to 33. None of the 30 days of messages was written as a list |
+
+### P6 · Long pastes (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: every typed message, measured on its full text when the log is read |
+| Method | E, all in code; no review cost |
+| Unit and denominator | Messages with a very large paste (4,000 characters or 60 lines or more), out of all typed messages. Unchanged |
+| Kept per paste | Its size in characters, and its kind: **log** (timestamps, log levels, stack traces), **code** (code or JSON/CSV-like data), or **document** (everything else: web pages, forms, write-ups) |
+| Bands | Basic over 5% · Practicing 1% to 5% · Advanced under 1% (*proposed*) |
+| Minimum data | 5 messages |
+| Impact link | Tokens re-read: the paste's size (about 4 characters a token) times the typed messages that came after it in the chat. The finding gives the total; each example gives its own |
+| Evidence | Each paste with its kind, size and re-read cost, the costliest first. Advice by kind: log or code → point to the file with @; document → save it as a file and use @, or give the link; many later messages → start a fresh chat once the pasted part is done |
+| Versions | Metric version raised; review version stays 4 |
+| Real-log check (21 Dec) | Code only, no tokens. 1,607 messages, 7 long pastes: **0.4%, Advanced**. Re-read cost about **154k tokens** in all; the requirements document alone about 104k (1,330 tokens × 78 later messages). Kinds: 6 documents (web pages, forms, write-ups), 1 log, all detected right. Some pastes are short in characters but count by their 60+ lines |
 

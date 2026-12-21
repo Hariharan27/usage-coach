@@ -19,6 +19,8 @@ HABIT_CHATS = 2
 SETUP_SHARE = 0.1  # no chat shows what a setup problem costs, so it gets a small fixed weight
 MAX_NAMES = 5
 QUICK_MESSAGES = 3
+CHARACTERS_PER_TOKEN = 4  # a rough rule for English text and code
+PASTE_KINDS = {"log": "log", "code": "piece of code", "document": "text"}
 QUICK_FILES = 2
 WRONG_TURNS = ("steering", "loop", "plan")  # notes about work that went the wrong way while the person could still stop it
 BIG_CHANGE = 4  # files: a change this size deserves a plan first
@@ -36,7 +38,7 @@ Counted = "tuple[int, float | None, float, str, list[Evidence]]"  # instances, v
 class Evidence:
     item: Item
     happened: str
-
+    cost: float = 0  # what it cost, where that is known: examples that cost more come first
 
 @dataclass
 class Result:
@@ -72,10 +74,10 @@ class Analysis:
 
 
 def _one_for_each_chat_first(evidence: list[Evidence]) -> list[Evidence]:
-    """The newest first, but a second example from the same chat only after one from every chat."""
+    """The costliest first, then the newest, but a second example from the same chat only after one from every chat."""
     seen: dict[Session, int] = defaultdict(int)
     order = []
-    for found in sorted(evidence, key=lambda x: -x.item.turn.at):
+    for found in sorted(evidence, key=lambda x: (-x.cost, -x.item.turn.at)):
         order.append((seen[found.item.session], found))
         seen[found.item.session] += 1
     return [found for _, found in sorted(order, key=lambda x: x[0])]
@@ -190,6 +192,19 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
 
     messages = [turn for session in sessions for turn in session.turns]
     pasted = [(session, turn) for session in sessions for turn in session.turns if turn.pasted]
+
+    def reread(session: Session, turn: Any) -> tuple[int, int]:
+        """A paste's size in tokens, and how many of the person's later messages in the chat sent it to Claude again."""
+        return round(turn.paste_chars / CHARACTERS_PER_TOKEN), len(session.turns) - session.turns.index(turn) - 1
+
+    def paste_found(session: Session, turn: Any) -> Evidence:
+        tokens, later = reread(session, turn)
+        what = PASTE_KINDS.get(turn.paste_kind, "text")
+        happened = (f"A long {what} (about {tokens:,} tokens) was pasted here" +
+                    (f", and Claude read it again with {_plural(later, 'later message')}: about {tokens * later:,} tokens." if later else "."))
+        return Evidence(by_turn[turn.id], happened, tokens * later)
+
+    reread_total = sum(tokens * later for tokens, later in (reread(session, turn) for session, turn in pasted))
     edited = [session for session in sessions if work[session].get("edited")]
     big = [session for session in edited if len(work[session]["edited"]) >= BIG_CHANGE]
     unplanned = [session for session in big if not work[session].get("planBeforeEdit")]
@@ -233,8 +248,9 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
 
     return {
         "longPastes": (len(messages), _percent(len(pasted), len(messages)), share({session for session, _ in pasted}),
-                       f"{_plural(len(pasted), 'message')} held a very long paste, which Claude reads again with every later answer.",
-                       [Evidence(by_turn[turn.id], "A very long text was pasted here instead of pointing to the file.") for _, turn in pasted]),
+                       f"{_plural(len(pasted), 'message')} held a very long paste, which Claude reads again with every later message in the chat"
+                       + (f": about {reread_total:,} tokens in all." if reread_total else "."),
+                       [paste_found(session, turn) for session, turn in pasted]),
         "planFirst": (len(big), _percent(len(big) - len(unplanned), len(big)), share(unplanned),
                       f"In {len(unplanned)} of {len(big)} sessions that changed {BIG_CHANGE} or more files, Claude started changing them without a plan.",
                       [Evidence(_item_at(session, work[session].get("firstEditAt"), by_turn),

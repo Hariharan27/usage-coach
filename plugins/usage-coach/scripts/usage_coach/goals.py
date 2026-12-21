@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 10  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests (2026-12-21)
+METRIC_VERSION = 11  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost (2026-12-21)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -134,7 +134,8 @@ METRICS = (
             "start a task, and the bundled ones). A numbered or bulleted list is never a bundle. Decided in Claude's review.",
             5, 15, strict=True),
     _percent("longPastes", "Long pastes", PROMPTING, "Messages with a very large paste",
-             "Messages of 4,000 characters or 60 lines or more, out of all your messages.", "Saves usage", 1, 5, strict=True),
+             "Messages of 4,000 characters or 60 lines or more, out of all your messages. Each one's cost is its size in tokens times "
+             "the later messages in its chat, which send it to Claude again.", "Saves usage", 1, 5, strict=True),
     # Steering
     _number("correctionsPerSession", "Corrections per session", STEERING, "Messages that redirect Claude after it acted",
             "Corrections in Claude's review, divided by all chats.", "Saves time", "per chat", 1.5, 3, strict=True, judged=True, ease=0.7),

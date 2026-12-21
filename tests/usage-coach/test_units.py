@@ -20,7 +20,7 @@ from usage_coach.activity import is_top_model
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
-from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, is_real_project, memory_changed, points_to_source, project_for, read_sessions
+from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, memory_changed, points_to_source, project_for, read_sessions
 from usage_coach.metrics import analyse, is_custom_skill
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
@@ -748,6 +748,7 @@ class PromptingCard(SandboxCase):
                                    human(START + 2 * MINUTE, "here it is\n" + "error line\n" * PASTE_LINES), reply(START + 3 * MINUTE, "ok")])
         [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
         self.assertEqual([(turn.pointed, turn.pasted) for turn in session.turns], [(True, False), (False, True)])
+        self.assertEqual((session.turns[1].paste_chars, session.turns[1].paste_kind), (len(("here it is\n" + "error line\n" * PASTE_LINES).strip()), "document"), "measured on the message as typed")
         self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).turns[1].pasted, True, "kept in the working file")
         old = session.to_json()
         for turn in old["turns"]:
@@ -801,6 +802,27 @@ class PromptingCard(SandboxCase):
         result = self.judged(sessions, [make_review()] * 6)["contextGiven"]
         self.assertEqual({found.happened for found in result.evidence}, {"This request didn't name a file or source."}, "no search, no cost in the example")
 
+    def test_long_pastes_show_what_they_cost_the_costliest_first(self):
+        sessions = [make_session(f"s{i}", [f"s{i}t{t}" for t in range(10)]) for i in range(5)]
+        for turn, chars, kind in ((sessions[0].turns[8], 8000, "log"), (sessions[1].turns[2], 4000, "document"), (sessions[2].turns[9], 12000, "code")):
+            turn.pasted, turn.paste_chars, turn.paste_kind = True, chars, kind
+        result = self.results(sessions)["longPastes"]
+        self.assertEqual([(found.item.turn.id, found.happened) for found in result.evidence], [
+            ("s1t2", "A long text (about 1,000 tokens) was pasted here, and Claude read it again with 7 later messages: about 7,000 tokens."),
+            ("s0t8", "A long log (about 2,000 tokens) was pasted here, and Claude read it again with 1 later message: about 2,000 tokens."),
+            ("s2t9", "A long piece of code (about 3,000 tokens) was pasted here.")])
+        self.assertEqual(result.why, "3 messages held a very long paste, which Claude reads again with every later message in the chat: about 9,000 tokens in all.")
+
+    def test_a_long_paste_is_a_log_code_or_a_document(self):
+        log = "\n".join(f"16:12:{i:02d} [INFO] step {i}" for i in range(30)) + "\nTraceback (most recent call last):\n  File \"a.py\", line 3, in x"
+        java = "Exception in thread main\n" + "\n".join("    at com.app.Main.run(Main.java:12)" for _ in range(10))
+        code = "import os\n\ndef main():\n    x = {\n        \"a\": 1,\n    }\n    return x\n\nclass A:\n    pass\n"
+        data = "{\n" + "\n".join(f'  "key{i}": {i},' for i in range(20)) + "\n}"
+        page = "Skip to main content\nE Filing\nCall us\nYour return is due on 31 July.\nFill in each field below.\n" * 5
+        for text, kind in ((log, "log"), (java, "log"), (code, "code"), (data, "code"), (page, "document"), ("one line of prose " * 300, "document")):
+            with self.subTest(kind=kind, start=text[:20]):
+                self.assertEqual(paste_kind(text), kind)
+
     def test_long_pastes_are_counted_per_message(self):
         sessions = [make_session(f"s{i}", [f"s{i}t{t}" for t in range(10)]) for i in range(5)]
         sessions[0].turns[3].pasted = True
@@ -808,7 +830,8 @@ class PromptingCard(SandboxCase):
         self.assertEqual((result.value, result.goal["now"], result.level["name"]), (2, "2%", "Practicing"))
         self.assertEqual(result.goal["target"], "Under 1%")
         self.assertEqual([found.item.turn.id for found in result.evidence], ["s0t3"])
-        self.assertEqual(result.why, "1 message held a very long paste, which Claude reads again with every later answer.")
+        self.assertEqual(result.why, "1 message held a very long paste, which Claude reads again with every later message in the chat.",
+                         "a paste from a working file saved before sizes were kept has no cost")
         sessions[0].turns[3].pasted = False
         self.assertEqual(self.results(sessions)["longPastes"].level["name"], "Advanced")
 

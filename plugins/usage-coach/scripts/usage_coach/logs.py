@@ -47,6 +47,8 @@ class Turn:
     active_ms: int = 0
     pointed: bool = False  # points to a file or source
     pasted: bool = False  # holds a very large paste
+    paste_chars: int = 0  # for a very large paste: the whole message's length, measured before the text is shortened
+    paste_kind: str = ""  # for a very large paste: "log", "code" or "document", see paste_kind()
     work: dict[str, Any] = field(default_factory=dict)  # what Claude did for it: see WorkWatch.request
 
 
@@ -151,6 +153,24 @@ def points_to_source(text: str) -> bool:
 
 def is_paste(text: str) -> bool:
     return len(text) >= PASTE_CHARACTERS or text.count("\n") + 1 >= PASTE_LINES
+
+
+# What a long paste looks like: tool output that exists somewhere as a file, or text copied from a page or a document.
+_LOG_LINE = re.compile(r"^\W{0,3}(?:\[?\d{1,4}[-/:.]\d{1,2}[-/:.]\d{1,4}|\[?(?:DEBUG|INFO|WARN|WARNING|ERROR|FATAL|TRACE)\b)|"
+                       r"^\s+at [\w.$<>]+\(|^Traceback \(most recent call last\)|^\s+File \"[^\"]+\", line \d+", re.MULTILINE)
+_CODE_LINE = re.compile(r"^\s*(?:def |class |import |from \S+ import |function |const |let |var |public |private |#include|package |"
+                        r"return\b|if \(|for \(|\}|\{|\]|\[|\"[\w-]+\"\s*:)|[;{]\s*$", re.MULTILINE)
+KIND_SHARE = 0.2  # a paste is a log, or code, when at least this share of its lines looks like one
+
+
+def paste_kind(text: str) -> str:
+    """"log", "code" or "document": what a long paste most likely is, so the advice fits it."""
+    lines = max(text.count("\n") + 1, 1)
+    if len(_LOG_LINE.findall(text)) >= max(3, lines * KIND_SHARE):
+        return "log"
+    if len(_CODE_LINE.findall(text)) >= max(3, lines * KIND_SHARE):
+        return "code"
+    return "document"
 
 
 def memory_changed(folder: str) -> int | None:
@@ -313,6 +333,8 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
                 # Reading and typing time before a message belongs to that message.
                 current = Turn(uuid if isinstance(uuid, str) and uuid else f"{session.id}:{at}", at, text, before, interrupted, gap,
                                pointed=points_to_source(text), pasted=is_paste(text), work=request)
+                if current.pasted:
+                    current.paste_chars, current.paste_kind = len(text), paste_kind(text)
                 interrupted, before = False, ""
                 if in_period:
                     session.turns.append(current)
