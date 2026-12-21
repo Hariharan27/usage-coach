@@ -20,7 +20,7 @@ from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import METRIC_VERSION
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights
 from usage_coach.delivery import read_delivery
-from usage_coach.logs import Session, git_checkout, git_root, has_claude_md, is_real_project, read_sessions
+from usage_coach.logs import Session, git_root, has_claude_md, is_real_project, read_sessions
 from usage_coach.metrics import Analysis, analyse
 from usage_coach.redact import snippet
 from usage_coach.report import HELPER, findings_for, helper_data, open_page, parse_advice, render_page, report_data
@@ -110,8 +110,6 @@ class Coach:
         # Working files never hold a secret, or more of a message than the coach needs.
         for turn in (turn for session in sessions for turn in session.turns):
             turn.text, turn.before = snippet(turn.text, KEEP_CHARACTERS), snippet(turn.before, KEEP_CHARACTERS)
-        for session in sessions:
-            session.checkout, session.repo = git_checkout(session.project) if session.project else (None, None)
         folders = dict.fromkeys(session.project for session in sessions if is_real_project(session.project))
         projects = [{"folder": folder, "name": Path(folder).name.strip(), "covered": has_claude_md(folder)}
                     for folder in folders]

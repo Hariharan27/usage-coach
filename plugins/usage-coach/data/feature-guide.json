@@ -393,20 +393,20 @@
       }
     },
     "powerFeatures": {
-      "feature": "A worktree for each chat that changes files",
-      "how": "Start the second chat with claude --worktree",
-      "related": "Git worktrees, the feature that fits each task",
-      "docs": "https://code.claude.com/docs/en/common-workflows",
-      "why": "Two chats changing the same copy of a project at once can overwrite each other's edits, and a test run in one picks up the other's half-done work.",
-      "about": "A worktree is a separate checkout of the same repository on its own branch, so each chat works in its own folder. This card also shows which feature fits each kind of task in your chats, and features worth knowing that none of your tasks needed yet.",
+      "feature": "The feature that fits work already done",
+      "how": "Try one, chosen from the person's own tasks",
+      "related": "/powerup",
+      "docs": "https://code.claude.com/docs/en/features-overview#match-features-to-your-goal",
+      "why": "Features such as plan mode, hooks, skills and worktrees remove whole kinds of repeated work, but only once you use them.",
+      "about": "Each power feature fits one kind of work: plan mode for bigger changes, skills for repeated steps, hooks for checks that must always run, and worktrees for several branches at once. Pick one that fits work you already do and use it for a week.",
       "pros": [
-        "Edits from one chat can't land in the other",
-        "Each chat's tests see only its own changes",
-        "Each piece of work ends on its own branch, ready to review"
+        "Each one removes a whole kind of repeated work",
+        "Small to start: one feature at a time",
+        "Builds a setup that keeps paying off"
       ],
       "example": {
-        "before": "Two chats editing the shop's files in one folder at the same time",
-        "after": "The second chat started with claude --worktree, in its own copy"
+        "before": "Switching one checkout between three branches",
+        "after": "A worktree for each branch, each in its own folder"
       }
     },
     "pastedProcedures": {

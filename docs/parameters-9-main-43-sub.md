@@ -101,7 +101,7 @@ M3 *Kept up to date* (projects whose CLAUDE.md changed in the last 90 days) was 
 
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
-| A1 | Right feature for the job | Times two chats in one repository changed files at the same time and ran in separate worktrees; shown with it, not scored: the feature that fits each kind of task, and features never chosen | Logs · E | Under 40% | 40% to under 80% | 80% or more | Start a second chat on the same project with `claude --worktree` |
+| A1 | Power features used | Of the 10 that leave a trace: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP, allow rules, `/compact`, headless runs | Logs + Config · E | 0–3 | 4–7 | 8 or more | Try the one feature the report picks from your own work |
 | A2 | Repeated steps | Chats where you asked for the same steps as in another chat | Logs · H | 3 or more chats | 2 chats | 1 chat or fewer | Turn the steps into a skill, such as `/release-notes` |
 | A3 | Skills and hooks in use | Custom skills run, and hooks set up, in the period | Logs + Config · E | Neither | One of them | Both *(proposed)* | A skill for repeated steps; a hook for checks that must always run |
 | A4 | Headless runs | Repeatable jobs run with `claude -p` | Logs · E | None | Used at least once | Used 4 or more times *(proposed)* | Run a weekly report with `claude -p "…"` or a scheduled task |

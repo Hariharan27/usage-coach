@@ -140,9 +140,6 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
     if (m.examples.length) parts.push(part("Examples from your logs", el("ul", {className: "logs"}, ...m.examples.map(x => el("li", {}, el("div", {className: "soft small"}, `${x.when} · ${x.where}`), el("q", {}, x.said), el("div", {}, x.happened))))));
     if (!m.enough) parts.push(p("There is too little evidence in this period to give a number or a monthly target."));
     else if (m.met) parts.push(p("Target met, so there is nothing to fix here."));
-    if (m.featureMap.length) parts.push(part("The feature that fits your work", p("Tasks in your chats that a feature fits, and that went without it. Each is counted, with examples, in the metric named.", "soft small"),
-      el("ul", {}, ...m.featureMap.map(line => el("li", {}, line)))));
-    if (m.worthKnowing.length) parts.push(part("Worth knowing", p(`You didn't use these in this period, and none of your chats showed a task that needed them, so they don't count against you: ${m.worthKnowing.join(", ")}.`)));
     parts.push(...coaching(m));
     for (const x of m.better) parts.push(part("Prompt and loop coach: ask it this way", facts([["You asked", el("q", {}, x.asked)], ["Better", el("q", {}, x.text)]])));
     if (m.guide) parts.push(...feature(m));
