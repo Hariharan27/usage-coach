@@ -443,10 +443,11 @@ class Robustness(unittest.TestCase):
                            (START + 2 * MINUTE, tool(START, "Edit", file_path="a.py")), (START + 3 * MINUTE, bash(START, "pytest && git commit -m x")))
         self.assertEqual(set(summary), {"edited", "firstEditAt", "lastEditAt", "checks",
                                         "editedAt", "commits", "searches", "destructive",
-                                        "skillsRun", "skillsUsed"})
+                                        "skillsRun", "skillsUsed", "commandNames"})
         self.assertEqual(json.loads(json.dumps(summary)), summary)
         self.assertEqual(summary["commits"], [START + 3 * MINUTE])
-        self.assertNotIn("pytest", json.dumps(summary))
+        self.assertEqual(summary["commandNames"], {"pytest": 1, "git commit": 1}, "program names only (F2)")
+        self.assertNotIn("-m x", json.dumps(summary), "no arguments or messages")
 
     def test_summary_is_a_copy(self):
         watcher = WorkWatch()

@@ -16,7 +16,10 @@ EVERYWHERE = "all your projects"
 # With only a wildcard after them, these run any command at all.
 _RUNS_ANYTHING = re.compile(
     r"(?:sudo|doas|env|eval|exec|xargs|nohup|ssh|(?:ba|z|da|k|fi)?sh|pwsh|powershell|cmd|invoke-expression|iex"
-    r"|python[\d.]*|node|deno|bun|ruby|perl|php|osascript|npx|bunx|pnpx|uvx)(?:\.exe)?", re.IGNORECASE)
+    r"|python[\d.]*|node|deno|bun|ruby|perl|php|osascript|npx|bunx|pnpx|uvx|timeout|nice|watch|stdbuf)(?:\.exe)?", re.IGNORECASE)
+# Runners whose next word is any program: `Bash(uv run *)` runs anything, like `Bash(npx *)`.
+_RUNNERS = {"uv": {"run"}, "poetry": {"run"}, "pipenv": {"run"}, "bundle": {"exec"}, "npm": {"exec"}, "pnpm": {"exec", "dlx"},
+            "yarn": {"dlx", "exec"}, "docker": {"run", "exec"}, "podman": {"run", "exec"}, "kubectl": {"exec"}}
 _SHELL_RULE = re.compile(r"(?:Bash|PowerShell)(?:\((.*)\))?", re.DOTALL)
 
 _SECRET = re.compile(
@@ -35,6 +38,11 @@ _OPERATORS = "();<>|&\n"
 _HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?^[ \t]*\2[ \t]*$", re.DOTALL | re.MULTILINE)
 
 
+def without_heredocs(command: str) -> str:
+    """A shell line without the text of its heredocs: text written to a file or fed to a program is not a command."""
+    return _HEREDOC.sub(r"\3", command)
+
+
 def is_too_wide(rule: str) -> bool:
     """Whether an allow rule lets Claude run any shell command without asking. `Bash(npm run *)` is fine."""
     match = _SHELL_RULE.fullmatch(rule.strip())
@@ -48,7 +56,12 @@ def is_too_wide(rule: str) -> bool:
     words = pattern[:pattern.index("*")].split()
     if not words:
         return True
-    return bool(_RUNS_ANYTHING.fullmatch(re.split(r"[/\\]", words[0])[-1])) and all(word.startswith("-") for word in words[1:])
+    program = re.split(r"[/\\]", words[0])[-1].lower()
+    if program in _RUNNERS and len(words) > 1 and words[1] in _RUNNERS[program]:
+        words = words[1:]  # `uv run --with x *` runs anything, as `python *` does
+    elif not _RUNS_ANYTHING.fullmatch(program):
+        return False
+    return all(word.startswith("-") for word in words[1:])
 
 
 def _allow_rules(path: Path) -> list[str]:
@@ -73,7 +86,7 @@ def secret_name(path: Any) -> str | None:
 
 
 def _tokens(command: str) -> list[str]:
-    command = _HEREDOC.sub(r"\3", command.replace("\\\n", " "))  # text written to a file is not a command
+    command = without_heredocs(command.replace("\\\n", " "))
     command = re.sub(r"^[ \t]*#.*$", "", command, flags=re.MULTILINE)
     command = re.sub(r"\bexport\s+\$\([^()]*\)", "", command)  # loads the values without showing them
     lexer = shlex.shlex(command, posix=True, punctuation_chars=_OPERATORS)

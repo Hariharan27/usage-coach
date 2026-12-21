@@ -21,6 +21,7 @@ from usage_coach.commits import git_work
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
+from usage_coach.work import command_name
 from usage_coach.logs import PASTE_CHARACTERS, git_checkout, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, has_claude_md, points_to_source, project_for, read_sessions
 from usage_coach.metrics import SETUP_SHARE, _memory_health, analyse, chosen_features, is_custom_skill
 from usage_coach.redact import redact, snippet
@@ -158,10 +159,13 @@ class Logs(SandboxCase):
 class Safety(SandboxCase):
     def test_only_rules_that_run_anything_are_too_wide(self):
         for rule in ("Bash", "Bash(*)", "Bash(:*)", " Bash( * ) ", "PowerShell(*)", "Bash(* --version)", "Bash(sudo *)", "Bash(sudo:*)", "Bash(bash -c *)", "Bash(python3 *)",
-                     "Bash(/usr/bin/python3.12 -c:*)", "Bash(node*)", "Bash(npx -y *)", "PowerShell(pwsh.exe *)"):
+                     "Bash(/usr/bin/python3.12 -c:*)", "Bash(node*)", "Bash(npx -y *)", "PowerShell(pwsh.exe *)",
+                     "Bash(uv run *)", "Bash(uv run:*)", "Bash(npm exec *)", "Bash(pnpm dlx *)", "Bash(docker run --rm *)", "Bash(kubectl exec *)",
+                     "Bash(bundle exec *)", "Bash(timeout *)", "Bash(watch *)"):
             with self.subTest(rule):
                 self.assertTrue(is_too_wide(rule))
         for rule in ("Bash(npm run *)", "Bash(npm run:*)", "Bash(git *)", "Bash(ls)", "Bash(python3 -m pytest *)", "Bash(python3 tools/check.py:*)", "Bash(npx tsc *)", "Bash(sudo reboot)",
+                     "Bash(uv run pytest *)", "Bash(docker ps *)", "Bash(npm exec tsc *)", "Bash(uv sync *)", "Bash(npm test *)",
                      "Read(*)", "WebFetch", "mcp__mail__*", "BashOutput", "", "Bash(*"):
             with self.subTest(rule):
                 self.assertFalse(is_too_wide(rule))
@@ -460,7 +464,7 @@ class Goals(unittest.TestCase):
             "modelFit": "Claude's review of each chat, together with what your logs show", "timeToResult": "Counted exactly"})
         self.assertEqual(goal_for(METRIC["overlong"], 12.5, 50)["now"], "13%", "halves round up")
         self.assertEqual(goal_for(METRIC["checkedChanges"], 59.9, 50)["now"], "59%", "just below a target never looks like the target")
-        self.assertEqual([goal_for(METRIC["riskyRules"], value, 5000)["now"] for value in (0.2, 0.04, 0.96, 1.4)], ["0.2%", "0.1%", "1%", "1%"],
+        self.assertEqual([goal_for(METRIC["secretFiles"], value, 5000)["now"] for value in (0.2, 0.04, 0.96, 1.4)], ["0.2%", "0.1%", "1%", "1%"],
                          "under 1% keeps one decimal, and a problem is never shown as 0%")
         self.assertEqual((goal_for(METRIC["longPastes"], 0.4, 1489)["now"], goal_for(METRIC["longPastes"], 0.4, 1489)["met"]), ("0.4%", True),
                          "never '1%' next to a target of 'Under 1%'")
@@ -786,9 +790,9 @@ class Numbers(unittest.TestCase):
         rules = [{"rule": "Bash(*)", "file": "settings.json", "where": "all your projects", "tooWide": True}, {"rule": "Bash(npm test)", "file": "settings.local.json", "where": "app", "tooWide": False}]
         analysis, results = self.analyse(*[make_review(goal="no") for s in range(6)], rules=rules)
         self.assertEqual([result.metric.id for result in analysis.ranked], ["skipPermissions", "riskyRules", "secretFiles", "goalStated", "overlong"])
-        self.assertEqual([results[name].goal["now"] for name in ("skipPermissions", "riskyRules", "secretFiles")], ["17%", "50%", "17%"])
-        self.assertEqual({results[name].goal["next"] for name in ("skipPermissions", "riskyRules", "secretFiles")}, {"0%"})
-        self.assertEqual(results["riskyRules"].why, "These rules let Claude run any command without asking: Bash(*) in settings.json for all your projects.")
+        self.assertEqual([results[name].goal["now"] for name in ("skipPermissions", "riskyRules", "secretFiles")], ["17%", "1 rule", "17%"])
+        self.assertEqual([results[name].goal["next"] for name in ("skipPermissions", "riskyRules", "secretFiles")], ["0%", "0 rules", "0%"])
+        self.assertTrue(results["riskyRules"].why.startswith("Bash(*) in settings.json in your own settings: Claude ran no commands there this month."))
         self.assertEqual(results["secretFiles"].why, "In 1 of 6 sessions, Claude opened or changed a file that usually holds secrets: .env.")
         self.assertEqual({found.happened for found in results["secretFiles"].evidence}, {"Claude opened .env.", "Claude changed .env."})
         self.assertEqual([found.item.turn.id for found in results["skipPermissions"].evidence], ["s2t0"])
@@ -796,8 +800,8 @@ class Numbers(unittest.TestCase):
     def test_safe_settings_need_nothing(self):
         for rules in ([], [{"rule": "Bash(ls)", "file": "settings.json", "where": "app", "tooWide": False}]):
             _, results = self.analyse(rules=rules)
-            for name in ("skipPermissions", "riskyRules", "secretFiles"):
-                self.assertEqual((results[name].goal["now"], results[name].goal["next"], results[name].why), ("0%", "Keep it", ""))
+            for name, now in (("skipPermissions", "0%"), ("riskyRules", "0 rules"), ("secretFiles", "0%")):
+                self.assertEqual((results[name].goal["now"], results[name].goal["next"], results[name].why), (now, "Keep it", ""))
 
     def test_cache_problems_show_their_own_examples(self):
         self.sessions[1].cold_restarts = ["s1t1"]
@@ -1745,6 +1749,60 @@ class ManagedModel(SandboxCase):
                                    request(START + 1, read=1000, written=200, fresh=30, name="r1"), request(START + 2, read=1200, written=50, fresh=5, name="r2")])
         [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
         self.assertEqual((session.requests, session.tokens), (2, 2485), "each model call once, however many lines it takes")
+
+
+class RiskyRules(SandboxCase):
+    """F2 Risky allow rules: a count, what each wide rule let through, and narrow rules to use instead."""
+
+    def results(self, rules):
+        sessions = [make_session(f"s{i}", [f"s{i}t0"], project="/work/app" if i < 3 else "/work/web") for i in range(5)]
+        sessions[1].work = work_summary(commandNames={"npm test": 30, "git status": 9, "python3": 4, "ls": 20, "git commit": 6, "npm run": 3,
+                                                      "rm": 50, "curl": 40, "docker compose": 30, "git show": 20, "git": 15})
+        sessions[2].work = work_summary(commandNames={"npm test": 2, "pytest": 7})
+        sessions[4].work = work_summary(commandNames={"cargo build": 5})
+        chats = chats_from(sessions)
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(rules=rules))
+        return {result.metric.id: result for result in analysis.results}["riskyRules"]
+
+    def test_each_wide_rule_shows_what_it_let_through_and_what_to_allow_instead(self):
+        rules = [{"rule": "Bash(*)", "file": "settings.local.json", "where": "app", "tooWide": True},
+                 {"rule": "Bash(uv run *)", "file": "settings.local.json", "where": "app", "tooWide": True},
+                 {"rule": "Bash(npm test)", "file": "settings.json", "where": "app", "tooWide": False},
+                 {"rule": "Bash", "file": "settings.json", "where": "web", "tooWide": True}]
+        result = self.results(rules)
+        self.assertEqual((result.value, result.goal["now"], result.goal["next"], result.level["name"]), (3, "3 rules", "0 rules", "Practicing"))
+        self.assertEqual([found.happened for found in result.evidence], [
+            "Bash(*), Bash(uv run *) in settings.local.json for app: Claude ran 236 commands there this month, and none of them had to ask. "
+            "Replace it with Bash(npm test *), Bash(pytest *), Bash(git commit *).",
+            "Bash in settings.json for web: Claude ran 5 commands there this month, and none of them had to ask. Replace it with Bash(cargo build *)."],
+            "most commands first; read-only commands, runners, and commands that delete or reach the network are never suggested")
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s1t0", "s4t0"], "the chat there that ran the most commands")
+        self.assertTrue(result.why.endswith("Auto mode drops rules like these while it is on and brings them back when you leave it. "
+                                            "A team can allow only its own rules with allowManagedPermissionRulesOnly in managed settings."))
+
+    def test_a_rule_in_your_own_settings_covers_every_chat(self):
+        result = self.results([{"rule": "Bash(sudo *)", "file": "settings.json", "where": "all your projects", "tooWide": True}])
+        self.assertEqual(result.evidence[0].happened, "Bash(sudo *) in settings.json in your own settings: Claude ran 241 commands there this month, "
+                                                      "and none of them had to ask. Replace it with Bash(npm test *), Bash(pytest *), Bash(git commit *).")
+        result = self.results([{"rule": "Bash(*)", "file": "settings.json", "where": "gone", "tooWide": True}])
+        self.assertEqual((result.goal["now"], result.evidence), ("1 rule", []), "no chat in that project: the rule is in the finding, with no example")
+        self.assertEqual(result.why.split(" Auto mode")[0], "Bash(*) in settings.json for gone: Claude ran no commands there this month. "
+                                                             "Remove it, and allow the exact commands you use when Claude asks.")
+
+    def test_command_names_keep_no_arguments_or_paths(self):
+        for words, expected in ((["npm", "test", "--", "src/a.test.ts"], "npm test"), (["git", "status"], "git status"), (["pytest", "tests/x.py"], "pytest"),
+                                (["python3", "script.py"], "python3"), (["git", "-C", "/w", "log"], "git"), (["docker", "run", "--rm", "img"], "docker run"),
+                                (["Hello,", "world"], None), (["./run.sh"], None), (["cd", "secret-folder"], "cd"), ([], None)):
+            with self.subTest(words):
+                self.assertEqual(command_name(words), expected)
+        write_log(self.root, "a", [human(START, "Test it"), *tool(START + 1, "Bash", command="cd /w && npm test -- a.ts; npm test | tail -5 && git status")])
+        [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
+        self.assertEqual(session.work["commandNames"], {"cd": 1, "npm test": 2, "tail": 1, "git status": 1})
+        script = "cat > a.py <<'EOF'\nfrom x import y\nprint(1)\nEOF\nfor f in a b; do python3 $f; done\nif true; then make test; fi"
+        write_log(self.root / "two", "b", [human(START, "Run it"), *tool(START + 1, "Bash", command=script)])
+        [session] = read_sessions(self.root / "two", START - DAY, START + DAY)[0]
+        self.assertEqual(session.work["commandNames"], {"cat": 1, "python3": 1, "make test": 1},
+                         "heredoc text and shell words such as for and if are no commands")
 
 
 class SkipPermissions(SandboxCase):

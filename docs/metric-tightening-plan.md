@@ -99,7 +99,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | R1 | Work committed | E | Done (22 Dec) |
 | R2 | Time to result | E | Done (22 Dec) |
 | F1 | Skip-permissions mode | E | Done (22 Dec) |
-| F2 | Risky allow rules | E | Not started |
+| F2 | Risky allow rules | E | Done (22 Dec) |
 | F3 | Secret files touched | E | Not started |
 | F4 | Destructive commands | E | Not started |
 | D1 | Deployment frequency | E | Not started |
@@ -410,6 +410,23 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### F2 · Risky allow rules (agreed 22 Dec 2026)
+
+Judged by kind of user and kept. A share of all rules made one `Bash(*)` among 50 narrow rules read "2%"; runners that start any program (`uv run`, `npm exec`, `docker run`…) were missed; and the finding gave no way forward.
+
+| Field | Decision |
+|---|---|
+| Source, method | Config + Logs · E (was Config · E): the rules, plus the names of the commands Claude ran, for the advice |
+| Unit | The **number** of too-wide allow rules ("1 rule"; was a share of all rules). Places unchanged: your own settings.json, each project's `.claude/settings.json` and `settings.local.json` |
+| Too wide | `Bash`, `Bash(*)`, or a wildcard after a shell, an interpreter, `sudo`, `npx`… as before, plus `timeout`, `nice`, `watch`, `stdbuf`, and runners whose next word is any program: `uv run`, `poetry run`, `pipenv run`, `bundle exec`, `npm exec`, `pnpm exec/dlx`, `yarn dlx/exec`, `docker`/`podman run/exec`, `kubectl exec`. Only flags may sit between the runner and the `*` (`Bash(watch -n 1 *)` is not caught) |
+| Bands, minimum | Unchanged: 0 Advanced, any is Practicing and keeps the report from Advanced; no minimum. No rules reads "0 rules", Advanced |
+| Cost | What each rule let through: "Bash(*) in settings.local.json for app: Claude ran 236 commands there this month, and none of them had to ask." A rule in your own settings covers every chat |
+| Evidence | One per settings file, most commands first, on the chat there that ran the most commands. A rule for a project with no chat this month is in the finding, with no example |
+| Advice | Narrow rules from the commands Claude ran there most: "Replace it with Bash(npm test *), Bash(pytest *), Bash(git commit *)." Never suggested: read-only commands (no rule needed), runners, commands that delete, overwrite, reach the network or another machine (`rm`, `curl`, `git push`, `docker compose`, `claude`…), and a bare program with subcommands (`Bash(git *)` would allow `git push`). With nothing to suggest: remove it and allow commands as Claude asks. Then: auto mode drops rules like these while it is on and brings them back when you leave it (docs, permission modes); a team can use `allowManagedPermissionRulesOnly` in managed settings (docs, settings; checked 22 Dec) |
+| Collect | Each chat keeps the names of the commands Claude ran (`commandNames`): the program, and the subcommand for programs like git and npm. No arguments, paths or values. Heredoc text and shell words are not commands (a heredoc-free copy of the line is named; the other metrics still read the line as before) |
+| Version | Metric version 44; review version stays 4 |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/f2_v44_after.py`). No allow rules anywhere: **0 rules, Advanced** (was 0%). 33,446 commands named in the month (85,450 before heredoc text and shell words were dropped). With a made-up `Bash(*)` per project, the suggestions read: Ascend `gh pr`, `seq`, `git fetch`; usage-coach `git add`, `git commit`, `cp`; Project IQ `mkdir`, `cp`, `gh auth`. Every other metric gives the same result |
 
 ### F1 · Skip-permissions mode (agreed 22 Dec 2026)
 

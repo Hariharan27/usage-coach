@@ -6,10 +6,12 @@ import os
 import re
 import shlex
 import tempfile
+from collections import Counter
 from functools import lru_cache
 from typing import Any
 
 from .activity import COACH, TypedSkills
+from .safety import without_heredocs
 
 _CHANGES = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 _PLAN_TOOLS = {"EnterPlanMode", "ExitPlanMode"}
@@ -68,6 +70,28 @@ def _is_temporary(path: str) -> bool:
         return False
     path = os.path.normpath(path)  # so /tmp/../etc is not taken for a temp path
     return any(path.startswith(root.rstrip("/") + "/") for root in _temp_roots())
+
+
+# Programs whose next word names what they do (`npm test`, `git status`): F2 suggests narrow rules from these names.
+SUBCOMMAND_PROGRAMS = frozenset({"git", "npm", "pnpm", "yarn", "bun", "uv", "poetry", "pipenv", "pip", "pip3", "cargo", "go", "docker", "podman",
+                          "kubectl", "gh", "make", "dotnet", "mvn", "gradle", "brew", "terraform", "bundle", "rails", "rake", "deno", "swift", "npx"})
+_NAME = re.compile(r"[a-z0-9][a-z0-9._+-]{0,39}")  # a program's name; paths and most prose don't fit
+# Shell words and builtins: they are part of the shell, not programs an allow rule would name.
+_SHELL_WORDS = frozenset({"for", "if", "elif", "while", "until", "case", "select", "function", "fi", "done", "esac", "in", "then", "do", "else",
+                          "break", "continue", "return", "exit", "local", "export", "set", "unset", "shift", "source", "read", "wait", "trap",
+                          "declare", "readonly", "let", "alias"})
+
+
+def command_name(words: list[str]) -> str | None:
+    """A command's program, and its subcommand for programs like git and npm: "npm test", "git status", "pytest".
+    Never an argument, a path or a value."""
+    program = words[0].lower() if words else ""
+    if not _NAME.fullmatch(program) or program in _SHELL_WORDS:
+        return None
+    second = words[1] if len(words) > 1 else ""
+    if program in SUBCOMMAND_PROGRAMS and re.fullmatch(r"[a-z][a-z0-9:_-]{0,29}", second):
+        return f"{program} {second}"
+    return program
 
 
 def _segments(command: str) -> list[list[str]]:
@@ -289,6 +313,7 @@ class WorkWatch:
         # it first opened or changed one. Shared with that message's Turn, so it fills in as the log is read.
         self.request: dict[str, Any] = new_request()
         self.destructive: list[dict[str, Any]] = []
+        self.command_names: Counter[str] = Counter()  # how often Claude ran each program (F2's narrow rules)
         self._commits: list[list[Any]] = []  # [when, passed], in call order
         self._cwd = ""  # the folder the chat runs in, for relative paths in shell commands
         self._typed = TypedSkills()
@@ -394,6 +419,8 @@ class WorkWatch:
 
     def _bash(self, command: str, call: str | None, at: int) -> None:
         segments = _segments(command)
+        # Named from the line without its heredocs, so text written to a file isn't counted as commands.
+        self.command_names.update(name for name in map(command_name, _segments(without_heredocs(command))) if name)
         if any(CHECK.match(" ".join(words)) for words in segments):
             check = {"at": at, "passed": False}  # until its result comes back
             self.checks.append(check)
@@ -453,6 +480,7 @@ class WorkWatch:
             "commits": [when for when, passed in self._commits if passed],
             "searches": self.searches,
             "destructive": [dict(entry) for entry in self.destructive],
+            "commandNames": dict(self.command_names),
             "skillsRun": self.skills_run,
             "skillsUsed": list(self.skills_used),
         }

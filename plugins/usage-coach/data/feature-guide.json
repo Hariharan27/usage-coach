@@ -513,7 +513,7 @@
     },
     "riskyRules": {
       "feature": "Permission rules",
-      "how": "Replace wildcards with the exact commands used",
+      "how": "Replace wildcards with the exact commands used, such as Bash(npm test *). A team can allow only its own rules with allowManagedPermissionRulesOnly in managed settings",
       "related": "Auto mode, sandboxing",
       "docs": "https://code.claude.com/docs/en/permissions",
       "why": "A wide allow rule, such as one that allows every command, lets Claude run things without asking, including ones you would want to check.",

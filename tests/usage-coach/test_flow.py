@@ -124,7 +124,7 @@ class Flow(SandboxCase):
         self.step("accept")
         _, _, report = self.run_all("--no-insights")
         self.assertEqual(report["top"], ["Skip-permissions mode", "Risky allow rules", "Secret files touched"])
-        self.assertEqual({metric["name"]: metric["now"] for metric in report["metrics"]}["Risky allow rules"], "100%")
+        self.assertEqual({metric["name"]: metric["now"] for metric in report["metrics"]}["Risky allow rules"], "1 rule")
 
     def test_running_again_needs_no_new_review(self):
         self.step("accept")

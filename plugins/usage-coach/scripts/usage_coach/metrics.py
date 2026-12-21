@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 import statistics
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -14,8 +14,9 @@ from .goals import CARDS, METRICS, Metric, card_level, goal_for, level_for, prog
 from .logs import Session, is_inside, is_list
 from .redact import snippet
 from .review import REPEATS, Chat, Item
+from .safety import is_too_wide
 from .setup import EVERYWHERE, HOOKS, MAX_LINES, MCP, MEMORY, Setup, is_connector
-from .work import is_code
+from .work import SUBCOMMAND_PROGRAMS, is_code
 
 MINUTE_MS = 60 * 1000
 HABIT_CHATS = 2
@@ -128,17 +129,13 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     unchecked = [session for session in sessions if session.unchecked_turns]
     names = list(dict.fromkeys(found["file"] for session in secret for found in session.secret_files))
 
-    too_wide: dict[str, list[str]] = defaultdict(list)
-    for rule in setup.rules:
-        if rule["tooWide"]:
-            too_wide[f'{rule["file"]} for {rule["where"]}'].append(rule["rule"])
+    wide = _wide_rules(setup, sessions)
 
 
     return {
         "coldRestarts": _cold_restarts(sessions, total),
         "cacheBreaks": _cache_breaks(sessions, total),
-        "riskyRules": (len(setup.rules), percent(sum(map(len, too_wide.values())), len(setup.rules)) or 0, 1,
-                       "These rules let Claude run any command without asking: " + "; ".join(f"{', '.join(found)} in {place}" for place, found in too_wide.items()) + "."),
+        "riskyRules": (len(setup.rules), sum(len(rules) for _, rules, _, _ in wide), 1 if wide else 0, _risky_why(wide, setup)),
         "secretFiles": in_sessions(secret, f"Claude opened or changed a file that usually holds secrets: {_listed(names)}."),
         "skipPermissions": (total, percent(len(unchecked), total), len(unchecked) / total if total else 0, _skip_why(unchecked, total, setup)),
     }
@@ -337,6 +334,56 @@ def _result_why(reached: int, middle: float | None, never: int) -> str:
         why += (f" {_plural(never, 'more chat')} changed files and never reached a passing check or a commit: "
                 "Checked changes shows where no check was run.")
     return why.strip()
+
+
+# Commands Claude Code runs without asking anyway, or that only read: no rule is needed for them.
+READ_ONLY_COMMANDS = frozenset({"ls", "cat", "pwd", "echo", "head", "tail", "grep", "rg", "find", "wc", "cd", "which", "sed", "awk", "sort",
+                                "diff", "tree", "stat", "file", "true", "test", "printf", "date", "sleep", "cut", "uniq", "jq", "basename",
+                                "dirname", "realpath", "ps", "git status", "git diff", "git log", "git show", "git branch", "git rev-parse"})
+# Commands that should keep asking: they delete, overwrite, reach the network or another machine, or run any program.
+NEVER_ALLOW = frozenset({"rm", "mv", "dd", "chmod", "chown", "kill", "pkill", "killall", "curl", "wget", "scp", "rsync", "ssh", "open",
+                         "git push", "git reset", "git clean", "git checkout", "git rebase", "docker", "docker compose", "podman", "kubectl", "claude"})
+NARROW_RULES = 3  # narrow rules suggested in place of a wide one
+
+
+def _wide_rules(setup: Setup, sessions: list[Session]) -> list[tuple[str, list[str], list[Session], Counter[str]]]:
+    """F2: each settings file with too-wide allow rules: where it is, the rules, the chats it covers, and the commands
+    Claude ran in them. Most commands first."""
+    places: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for rule in setup.rules:
+        if rule["tooWide"]:
+            places[(rule["file"], rule["where"])].append(rule["rule"])
+    found = []
+    for (file, where), rules in places.items():
+        chats = [session for session in sessions if where == EVERYWHERE or session.name == where]
+        ran: Counter[str] = Counter()
+        for session in chats:
+            ran.update(session.work.get("commandNames", {}))
+        found.append((f"{file} {'in your own settings' if where == EVERYWHERE else 'for ' + where}", rules, chats, ran))
+    return sorted(found, key=lambda place: -sum(place[3].values()))
+
+
+def _narrow_rules(ran: Counter[str]) -> list[str]:
+    """The narrow rules to allow instead: the commands Claude ran most that ask today, none of which runs anything."""
+    names = [name for name, _ in ran.most_common() if name not in READ_ONLY_COMMANDS and name.split()[0] not in READ_ONLY_COMMANDS
+             and name not in NEVER_ALLOW and name.split()[0] not in NEVER_ALLOW - {"docker", "podman", "kubectl"} and not is_too_wide(f"Bash({name} *)")
+             and name not in SUBCOMMAND_PROGRAMS]  # Bash(git *) would allow git push too: only "git add" and the like
+    return [f"Bash({name} *)" for name in names[:NARROW_RULES]]
+
+
+def _rule_text(place: str, rules: list[str], ran: Counter[str]) -> str:
+    count = sum(ran.values())
+    text = f"{_listed(rules)} in {place}: " + (f"Claude ran {_plural(count, 'command')} there this month, and none of them had to ask."
+                                                if count else "Claude ran no commands there this month.")
+    narrow = _narrow_rules(ran)
+    return text + (f" Replace it with {_listed(narrow)}." if narrow else " Remove it, and allow the exact commands you use when Claude asks.")
+
+
+def _risky_why(wide: list[tuple[str, list[str], list[Session], Counter[str]]], setup: Setup) -> str:
+    if not wide:
+        return "" if setup.rules else "You have no allow rules, so every command asks or goes through auto mode's checks."
+    return (" ".join(_rule_text(place, rules, ran) for place, rules, _, ran in wide) + " Auto mode drops rules like these while it is on "
+            "and brings them back when you leave it. A team can allow only its own rules with allowManagedPermissionRulesOnly in managed settings.")
 
 
 def _unchecked_work(session: Session) -> tuple[int, int, list[str]]:
@@ -1083,6 +1130,10 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
             return [Evidence(by_turn[found["turn"]], f'Claude {found["happened"]} {found["file"]}.') for session in sessions for found in session.secret_files]
         if metric.id == "skipPermissions":
             return _skip_evidence(sessions, by_turn)
+        if metric.id == "riskyRules":
+            return [Evidence(by_turn[max(chats, key=lambda session: sum(session.work.get("commandNames", {}).values())).turns[0].id],
+                             _rule_text(place, rules, ran), sum(ran.values()))
+                    for place, rules, chats, ran in _wide_rules(setup, sessions) if chats]
         if metric.id == "coldRestarts":
             return [_cold_restart(by_turn[turn], next((found for found in session.cold_details if found["turn"] == turn), None))
                     for session in sessions for turn in session.cold_restarts]
