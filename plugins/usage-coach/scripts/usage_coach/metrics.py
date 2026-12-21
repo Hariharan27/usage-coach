@@ -5,15 +5,16 @@ import os
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
-from .activity import HEADLESS, is_top_model, model_label
+from .activity import COMPACT, HEADLESS, PLAN, SKILLS, SUBAGENTS, WORKTREES, is_top_model, model_label
 from .delivery import delivery_metrics
 from .goals import CARDS, CHATS, METRICS, Metric, card_level, goal_for, level_for, progress_for, round_half_up
 from .logs import Session, is_inside, is_list
 from .redact import snippet
 from .review import REPEATS, Chat, Item
-from .setup import HOOKS, MAX_LINES, MCP, Setup, is_connector
+from .setup import HOOKS, MAX_LINES, MCP, MEMORY, Setup, is_connector
 from .work import is_code
 
 MINUTE_MS = 60 * 1000
@@ -131,22 +132,120 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
             too_wide[f'{rule["file"]} for {rule["where"]}'].append(rule["rule"])
 
 
-    own_servers = {server["key"] for server in setup.servers}
-    features = {*setup.features, *(feature for session in sessions for feature in session.features)}
-    if any(key in own_servers or is_connector(key) for session in sessions for key in session.servers):
-        features.add(MCP)
-    tried, untried = [x for x in setup.applies if x in features], [x for x in setup.applies if x not in features]
-
     return {
         "coldRestarts": _cold_restarts(sessions, total),
         "cacheBreaks": _cache_breaks(sessions, total),
-        "powerFeatures": (len(setup.applies), percent(len(tried), len(setup.applies)), SETUP_SHARE,
-                          f"You used {len(tried)} of {len(setup.applies)}: {', '.join(tried) or 'none'}. Not used yet: {', '.join(untried)}."),
         "riskyRules": (len(setup.rules), percent(sum(map(len, too_wide.values())), len(setup.rules)) or 0, 1,
                        "These rules let Claude run any command without asking: " + "; ".join(f"{', '.join(found)} in {place}" for place, found in too_wide.items()) + "."),
         "secretFiles": in_sessions(secret, f"Claude opened or changed a file that usually holds secrets: {_listed(names)}."),
         "skipPermissions": in_sessions([x for x in sessions if x.unchecked_turns], "all permission checks were off, so Claude could run anything without asking."),
     }
+
+
+POWER_FEATURES = "powerFeatures"  # A1
+POWER_MINIMUM_CHATS = 5  # chats in the period before A1 shows a number: fewer can't show which features fit the work
+# A1: the metric that measures what going without a feature cost, and the line that says what the feature does there.
+# Features with no such metric (MCP servers, allow rules, headless runs) are counted but show no cost.
+FEATURE_OWNERS = {
+    SUBAGENTS: ("sideWork", "A subagent keeps a wide search out of your chat"),
+    PLAN: ("planFirst", "Plan mode (Shift+Tab) lets you fix the plan before a big change"),
+    COMPACT: ("overlong", "/compact at a natural stop keeps a long chat from filling up"),
+    MEMORY: ("memoryCoverage", "A CLAUDE.md tells Claude your project's rules once"),
+    SKILLS: ("pastedProcedures", "A skill runs steps you ask for again with one command"),
+    HOOKS: ("repeatedMistakes", "A hook stops a mistake that keeps coming back"),
+}
+WORKTREE_TIP = "A worktree gives each chat its own copy of the project"
+
+
+def _day(at: int) -> str:
+    when = datetime.fromtimestamp(at / 1000)
+    return f"{when.day} {when:%b}"
+
+
+def _parallel_edits(sessions: list[Session], by_turn: dict[str, Item]) -> tuple[int, list[tuple[Evidence, set[Session]]]]:
+    """Two chats in one repository, open at the same time, that both changed files while both were open: how many times,
+    and the times they shared one copy, so their edits could collide. Chats in different checkouts (worktrees), or a chat
+    that moved into a worktree itself, were kept apart."""
+    by_repo: dict[str, list[Session]] = defaultdict(list)
+    for session in sessions:
+        if session.repo and session.checkout and session.turns:
+            by_repo[session.repo].append(session)
+
+    def changes(session: Session, start: int, end: int) -> tuple[set[str], list[Item]]:
+        """The files a chat changed while it worked between `start` and `end`, and the messages it changed them for. A message
+        is worked on from when it was sent until the next one, or the chat's last record."""
+        ends = [turn.at for turn in session.turns[1:]] + [max(session.last_at, session.turns[-1].at)]
+        turns = [turn for turn, until in zip(session.turns, ends) if turn.work.get("edited") and turn.at <= end and until >= start]
+        return {path for turn in turns for path in turn.work["edited"]}, [by_turn[turn.id] for turn in turns if turn.id in by_turn]
+
+    times, shared = 0, []
+    for group in by_repo.values():
+        group.sort(key=lambda session: session.turns[0].at)
+        for index, first in enumerate(group):
+            for second in group[index + 1:]:
+                start = max(first.turns[0].at, second.turns[0].at)
+                end = min(first.last_at or first.turns[-1].at, second.last_at or second.turns[-1].at)
+                if end <= start:
+                    continue
+                (first_files, first_items), (second_files, second_items) = changes(first, start, end), changes(second, start, end)
+                if not first_items or not second_items:
+                    continue
+                times += 1
+                if first.checkout != second.checkout or WORKTREES in first.features or WORKTREES in second.features:
+                    continue
+                counts = sorted((len(first_files), len(second_files)))
+                item = min(first_items + second_items, key=lambda found: found.turn.at)
+                happened = (f"On {_day(item.turn.at)}, 2 chats changed {os.path.basename(first.repo or '') or first.name}'s files at the same time "
+                            f"({counts[0]} and {_plural(counts[1], 'file')}), in one copy, so their edits could collide. "
+                            "Start the second one with claude --worktree, so each chat has its own copy.")
+                shared.append((Evidence(item, happened, counts[0] + counts[1]), {first, second}))
+    return times, shared
+
+
+def chosen_features(sessions: list[Session], setup: Setup) -> set[str]:
+    """The features the person chose in the period, or has set up (see ToolWatch for what counts as chosen): a skill of
+    their own that Claude ran counts, a skill that comes with Claude doesn't; a chat in a worktree counts."""
+    chosen = {*setup.features, *(feature for session in sessions for feature in session.features)}
+    own_servers = {server["key"] for server in setup.servers}
+    if any(key in own_servers or is_connector(key) for session in sessions for key in session.servers):
+        chosen.add(MCP)
+    if any(is_custom_skill(name, setup.skills) for session in sessions for name in (session.work or {}).get("skillsUsed", [])):
+        chosen.add(SKILLS)
+    if any(session.checkout and session.repo and session.checkout != session.repo for session in sessions):
+        chosen.add(WORKTREES)
+    return chosen
+
+
+def _power_features(sessions: list[Session], setup: Setup, results: dict[str, Result], by_turn: dict[str, Item], ease: float) -> Counted:
+    """A1: the features the person chose, out of those that apply. Each feature left unused shows what going without it
+    cost, from the metric that measures that, with its costliest example; the costliest feature comes first."""
+    applies = list(setup.applies)
+    chosen = chosen_features(sessions, setup)
+    used, unused = [x for x in applies if x in chosen], [x for x in applies if x not in chosen]
+    total = len(sessions)
+    evidence: list[tuple[str, Evidence]] = []
+    for feature in unused:
+        if feature == WORKTREES:
+            _, shared = _parallel_edits(sessions, by_turn)
+            if shared:
+                found, _ = max(shared, key=lambda pair: pair[0].cost)
+                touched = {session for _, pair in shared for session in pair}
+                happened = f"{WORKTREE_TIP}: you didn't use one this period. Two chats shared one copy {_plural(len(shared), 'time')}. {found.happened}"
+                evidence.append((feature, Evidence(found.item, happened, len(touched) / total * ease if total else 0)))
+            continue
+        owner, tip = FEATURE_OWNERS.get(feature, (None, ""))
+        found_owner = results.get(owner or "")
+        if found_owner and found_owner.needs_work and found_owner.evidence:
+            top = found_owner.evidence[0]
+            happened = f"{tip}: you didn't use it this period. {found_owner.metric.name} ({found_owner.goal['now']}): {top.happened}"
+            evidence.append((feature, Evidence(top.item, happened, found_owner.priority)))
+    evidence.sort(key=lambda pair: -pair[1].cost)
+    why = f"You chose {len(used)} of the {len(applies)} features: {', '.join(used) or 'none'}. Not used yet: {', '.join(unused) or 'none'}."
+    if evidence:
+        names = [feature for feature, _ in evidence]
+        why += (f" The one that would have helped most: {names[0]}" + (f", then {_listed(names[1:])}" if len(names) > 1 else "") + ".")
+    value = _percent(len(used), len(applies)) if total >= POWER_MINIMUM_CHATS else None
+    return len(applies), value, SETUP_SHARE, why, [found for _, found in evidence]
 
 
 def _percent(part: float, whole: float) -> float | None:
@@ -857,9 +956,14 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         goal = goal_for(metric, value, count, (previous.get(metric.id) or {}).get("nextValue"))
         needs_work = goal["enough"] and not goal["met"]
         return Result(metric, value, goal, level_for(metric, value, count), progress_for(metric, value if goal["enough"] else None, previous.get(metric.id)),
-                      why if needs_work else "", _one_for_each_chat_first(evidence) if needs_work else [], share * metric.ease if needs_work else 0)
+                      why if needs_work else "", (evidence if metric.id == POWER_FEATURES else _one_for_each_chat_first(evidence)) if needs_work else [], share * metric.ease if needs_work else 0)
 
-    return Analysis([result(metric) for metric in METRICS], {
+    # A1 comes last: it takes what going without each feature cost from the metrics that measure it.
+    results = {metric.id: result(metric) for metric in METRICS if metric.id != POWER_FEATURES}
+    power = next(metric for metric in METRICS if metric.id == POWER_FEATURES)
+    extra[POWER_FEATURES] = _power_features(sessions, setup, results, by_turn, power.ease)
+    results[POWER_FEATURES] = result(power)
+    return Analysis([results[metric.id] for metric in METRICS], {
         "sessions": total, "messages": len(by_turn), "projects": len({session.name for session in sessions}),
         "activeMinutes": round_half_up(sum(item.turn.active_ms for item in by_turn.values()) / MINUTE_MS),
     }, list(repeated["rule"]))

@@ -398,7 +398,7 @@
       "related": "/powerup",
       "docs": "https://code.claude.com/docs/en/features-overview#match-features-to-your-goal",
       "why": "Features such as plan mode, hooks, skills and worktrees remove whole kinds of repeated work, but only once you use them.",
-      "about": "Each power feature fits one kind of work: plan mode for bigger changes, skills for repeated steps, hooks for checks that must always run, and worktrees for several branches at once. Pick one that fits work you already do and use it for a week.",
+      "about": "Each power feature fits one kind of work: plan mode for bigger changes, skills for repeated steps, hooks for checks that must always run, subagents for wide searches, and worktrees for two chats on one project. Only what you choose counts, not what Claude does by itself. Start with the unused feature that would have helped most, and use it for a week.",
       "pros": [
         "Each one removes a whole kind of repeated work",
         "Small to start: one feature at a time",

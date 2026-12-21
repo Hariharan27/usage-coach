@@ -40,7 +40,16 @@ PLAN, SKILLS, SUBAGENTS, WORKTREES, COMPACT, HEADLESS = "plan mode", "skills", "
 TOP_MODELS = {"fable", "mythos", "opus"}
 SYNTHETIC = "<synthetic>"
 _EDITS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
-_TOOLS = {"EnterPlanMode": PLAN, "ExitPlanMode": PLAN, "Agent": SUBAGENTS, "Task": SUBAGENTS, "EnterWorktree": WORKTREES}
+_SUBAGENT_TOOLS = ("Agent", "Task")
+# Subagents that come with Claude Code, which Claude starts by itself when it sees fit (docs: sub-agents, checked 2026-12-22).
+BUILT_IN_AGENTS = frozenset({"", "explore", "plan", "general-purpose", "claude", "statusline-setup", "claude-code-guide", "web-fetch", "fork"})
+# Asking for one: "use a subagent", "spawn 3 agents", "agents in parallel". A bare "agent" is not enough, since many people
+# build agents of their own ("fix the agent's prompt").
+_ASKS_FOR_AGENT = re.compile(
+    r"\bsub-?agents?\b"
+    r"|\b(?:use|using|spawn|launch|start|run|send|fire off|delegate (?:it |this )?to|hand (?:it |this )?(?:off )?to)\s+"
+    r"(?:(?:an?|the|one|two|three|four|five|\d+|several|multiple|some|parallel|separate|background|explore|research)\s+)*agents?\b"
+    r"|\bparallel agents?\b|\bagents? in parallel\b", re.IGNORECASE)
 
 
 _FAMILIES = ("fable", "mythos", "opus", "sonnet", "haiku")
@@ -130,17 +139,34 @@ class CacheWatch:
 
 
 class ToolWatch:
-    """Which Claude Code features and MCP servers a chat used, and which files it changed."""
+    """Which Claude Code features the person chose in a chat, which MCP servers it used, and which files it changed.
+
+    A feature counts only when the person chose it (A1): plan mode they turned on themselves, a skill they typed, a subagent
+    they asked for or wrote, /compact they typed, a worktree. Plan mode that Claude asked to enter, the skills Claude loads by
+    itself and its built-in subagents don't count. A skill of the person's own that Claude ran is decided later, from the
+    work summary and the setup."""
 
     def __init__(self) -> None:
         self.features: set[str] = set()
         self.servers: set[str] = set()
         self.changed: set[str] = set()
         self._typed = TypedSkills()
+        self._asked_for_agent = False  # the person's latest message asks for a subagent
+        self._mode: str | None = None  # the permission mode of the latest record that has one
+        self._plan_by_claude = False  # plan mode is on because Claude asked for it (EnterPlanMode), not the person
 
-    def see(self, record: dict[str, Any], at: int) -> None:
-        if record.get("permissionMode") == "plan":
-            self.features.add(PLAN)
+    def see(self, record: dict[str, Any], at: int, typed_text: str | None = None) -> None:
+        """`typed_text` is the message the person typed in this record, if it is one (see logs.classify): Claude Code's own
+        notes, summaries after a compaction and a subagent's prompts are not the person asking for anything."""
+        if typed_text is not None:
+            self._asked_for_agent = bool(_ASKS_FOR_AGENT.search(typed_text))
+        mode = record.get("permissionMode")
+        if isinstance(mode, str):
+            self._mode = mode
+            if mode != "plan":
+                self._plan_by_claude = False
+            elif not self._plan_by_claude:
+                self.features.add(PLAN)
         if record.get("entrypoint") == "sdk-cli":
             self.features.add(HEADLESS)
         compacted = record.get("compactMetadata")
@@ -159,11 +185,13 @@ class ToolWatch:
         path = given.get(_EDITS.get(name, ""))
         if isinstance(path, str):
             self.changed.add(path)
-        if name in _TOOLS:
-            self.features.add(_TOOLS[name])
-        if given.get("isolation") == "worktree":
+        if name == "EnterPlanMode" and self._mode != "plan":
+            self._plan_by_claude = True
+        if name in _SUBAGENT_TOOLS:
+            kind = str(given.get("subagent_type") or "").strip().lower()
+            if self._asked_for_agent or kind not in BUILT_IN_AGENTS:
+                self.features.add(SUBAGENTS)
+        if name == "EnterWorktree" or given.get("isolation") == "worktree":
             self.features.add(WORKTREES)
-        if name == "Skill" and COACH not in str(given.get("skill")):  # running the coach is not a habit yet
-            self.features.add(SKILLS)
         if name.startswith("mcp__"):
             self.servers.add(name.split("__")[1])

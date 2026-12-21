@@ -109,7 +109,7 @@ better 12: Fix the 401 after refresh in @auth/session.ts, so people stay signed 
   - For a project: what it is, its main folders, its commands, and the rules they typed there. Use only the facts given. Where something useful is missing, add a line such as `- Test: [add your test command]`. Keep it under 40 lines.
   - For `personal`: short rules that cover `rulesToCover` and suit every project. If `exists` is true, write only the lines that `alreadyInFile` doesn't cover. If it covers them all, write `nothing to add`, and say in `detail` that the file is already there, so new chats shouldn't need these rules typed again.
   - Leave out names of people, secrets and anything that is only true this week.
-- For `powerFeatures`, pick the one unused feature in `why` that best fits work you saw in their chats, and explain only that one. For `memoryHealth`, say which lines to remove or move.
+- For `powerFeatures`, explain the one unused feature `why` names as the one that would have helped most, using its example. If `why` names none, pick the unused feature that best fits work you saw in their chats. Explain only that one. For `memoryHealth`, say which lines to remove or move.
 - For `riskyRules`, `secretFiles` and `skipPermissions`, stay calm and factual. Say what could happen, never that something was leaked. Use `step` lines the person can follow in their own settings, for example a deny rule such as `Read(./.env)`. Never offer to change their settings yourself, and never suggest a wider rule.
 - With no findings, send `none`.
 

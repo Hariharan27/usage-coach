@@ -90,7 +90,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | M3 | Kept up to date | — | Retired (22 Dec) |
 | M4 | Repeated instructions | H + J | Done (22 Dec) |
 | M5 | Repeated mistakes | J | Done (22 Dec) |
-| A1 | Power features used | E | Not started |
+| A1 | Power features used | E | Done (22 Dec) |
 | A2 | Repeated steps | H | Not started |
 | A3 | Skills and hooks in use | E | Not started |
 | A4 | Headless runs | E | Not started |
@@ -409,6 +409,24 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### A1 · Power features used (agreed 22 Dec 2026)
+
+Kept as the parameters PDF defines it: 10 features, bands by count. An earlier rework (narrowed to parallel edits in worktrees, metric versions 34 and 35) was reverted the same day; this one starts again from the PDF. Judged for all users: the old count gave credit for what Claude Code does by itself (the docs say Claude picks a skill when the task matches its description, and delegates to subagents on its own), so anyone scored those just by using Claude Code.
+
+| Field | Decision |
+|---|---|
+| Source, method | Unchanged: Logs + Config · E |
+| Unit and divisor | Unchanged: features chosen, out of the 10 that apply (plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP servers, allow rules, /compact, headless runs); worktrees apply only with git |
+| What counts as chosen (new) | **Plan mode:** the person turned it on (Shift+Tab); plan mode entered because Claude called `EnterPlanMode` doesn't count until it is off again. **Skills:** a skill the person typed, or one of their own (skill folders, installed plugins) that Claude ran; skills that come with Claude don't count. **Subagents:** the person's latest typed message asks for one ("use a subagent", "spawn 3 agents", "agents in parallel"; a bare "agent" doesn't count, since people build agents of their own), or a subagent type that isn't built in ran. Only messages the person typed are read: not compaction summaries, Claude Code's notes or a subagent's prompts. **Worktrees:** `EnterWorktree`, a subagent with worktree isolation, a project folder that is a worktree, or a chat that ran in one (its checkout isn't the repository). **/compact:** typed. **CLAUDE.md, hooks, MCP servers, allow rules, headless runs:** unchanged (headless is a headless session, not `claude -p` Claude ran in a chat, which A4 counts) |
+| Bands | Unchanged: 0–3 Basic, 4–7 Practicing, 8 or more Advanced (40% and 80% of those that apply, so 8 of 9 is Advanced when worktrees don't apply) |
+| Minimum data | 5 chats in the period (was none) |
+| Cost (new) | Each unused feature shows what going without it cost, from the metric that measures that: subagents from X6 (side work), plan mode from C1, /compact from X1, CLAUDE.md from M1, skills from A2, hooks from M5. Worktrees: times two chats in one repository changed files in one copy at the same time (a message is worked on until the next one). MCP servers, allow rules and headless runs show no cost: nothing measures one |
+| Evidence (new) | One per unused feature that has a cost, costliest first (cost = the owner metric's priority, the same one the report ranks by; for worktrees, the share of chats that shared a copy): the feature's line, then the owner's costliest example. "Plan mode (Shift+Tab) lets you fix the plan before a big change: you didn't use it this period. Plan before big changes (43%): This task changed 40 files…". A feature in use shows nothing, even when its metric found something |
+| Advice (new) | `why` names the feature that would have helped most: "You chose 4 of the 10 features: … Not used yet: … The one that would have helped most: plan mode, then skills, /compact." The skill's instructions explain that one |
+| Collect | Each chat records its checkout (the folder holding .git) and repository (shared by all its worktrees); a worktree Claude Code made is known by its path even after removal. Needs a new collect, 0 tokens |
+| Version | Metric version 36 (34 and 35 were used by the reverted work, and saved reports may carry them); review version stays 4 |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/a1_v36_after.py`). **Month, 90 chats: 4 of 10, 40%, Practicing** (was 6 of 10): CLAUDE.md, skills (your own /transcribe-meetings and /vibe-wrapped, typed in 4 chats), MCP servers, /compact. Out: plan mode (the one plan-mode chat started with Claude's `EnterPlanMode` at 12:36, plan mode on at 12:42) and subagents (all 108 calls built-in, none asked for; a first rule read a compaction summary as a request, fixed). Worktrees: 2 times two chats changed one copy at once (Ascend 27 Nov, 1 and 10 files; usage-coach 21 Dec, 1 and 2). **Reviewed chats (10): 10%, Basic**, costliest first: plan mode (C1, 40 files changed at once), skills (A2, "Commit, push and open or update the PR" in 2 chats), /compact (X1, 36 messages shortened twice). No subagent cost there: X6 found nothing to delegate in the reviewed chats. Every other metric gives the same results before and after the collect |
 
 ### M5 · Repeated mistakes (agreed 22 Dec 2026)
 

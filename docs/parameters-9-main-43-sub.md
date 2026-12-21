@@ -1,6 +1,6 @@
 # Claude Usage Coach: parameters (9 main, 38 sub)
 
-17 Dec 2026, updated 21 Dec as each metric is tightened (see [metric-tightening-plan.md](metric-tightening-plan.md)). Draft agreed in discussion; bars marked *proposed* are new and are checked in discovery.
+17 Dec 2026, updated 21 and 22 Dec as each metric is tightened (see [metric-tightening-plan.md](metric-tightening-plan.md)). Draft agreed in discussion; bars marked *proposed* are new and are checked in discovery.
 
 **Only what we are sure of.** Every Claude usage sub-parameter comes from the Claude Code logs, the `/insights` session data or the config files. Sub-parameters we couldn't confirm in the logs (refused actions, effort fit) and those needing the `/insights` outcome data (task success, friction, abandoned sessions, range of use) were removed. DORA comes from git, and from GitHub only if the team chooses it.
 
@@ -101,11 +101,17 @@ M3 *Kept up to date* (projects whose CLAUDE.md changed in the last 90 days) was 
 
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
-| A1 | Power features used | Of the 10 that leave a trace: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP, allow rules, `/compact`, headless runs | Logs + Config · E | 0–3 | 4–7 | 8 or more | Try the one feature the report picks from your own work |
+| A1 | Power features used | Of the 10 that leave a trace, those you chose yourself: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP, allow rules, `/compact`, headless runs. What Claude does by itself doesn't count | Logs + Config · E | 0–3 | 4–7 | 8 or more | Start with the unused feature the report names as the one that would have helped most |
 | A2 | Repeated steps | Chats where you asked for the same steps as in another chat | Logs · H | 3 or more chats | 2 chats | 1 chat or fewer | Turn the steps into a skill, such as `/release-notes` |
 | A3 | Skills and hooks in use | Custom skills run, and hooks set up, in the period | Logs + Config · E | Neither | One of them | Both *(proposed)* | A skill for repeated steps; a hook for checks that must always run |
 | A4 | Headless runs | Repeatable jobs run with `claude -p` | Logs · E | None | Used at least once | Used 4 or more times *(proposed)* | Run a weekly report with `claude -p "…"` or a scheduled task |
 | A5 | Model fit | Short, simple sessions (3 messages or fewer, 2 files or fewer) run on a top model | Logs · E | Over 30% | 10% to 30% | Under 10% | Use the everyday model for routine work; `/model` at the start |
+
+**What each finding shows as its cost:**
+- **A1:** for each unused feature, what going without it cost, from the metric that measures it (X6, C1, X1, M1, A2, M5), with its costliest example; for worktrees, times two chats changed one copy of a repository at once.
+
+**Changed since 17 Dec:**
+- **A1:** only features you chose count: plan mode you turned on, skills you typed or wrote, subagents you asked for or wrote. Needs 5 chats. Each unused feature shows its cost and an example, costliest first.
 
 ## 7. Results
 

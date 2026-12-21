@@ -20,8 +20,8 @@ from usage_coach.activity import is_top_model, model_label
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
-from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, has_claude_md, points_to_source, project_for, read_sessions
-from usage_coach.metrics import SETUP_SHARE, _memory_health, analyse, is_custom_skill
+from usage_coach.logs import PASTE_CHARACTERS, git_checkout, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, has_claude_md, points_to_source, project_for, read_sessions
+from usage_coach.metrics import SETUP_SHARE, _memory_health, analyse, chosen_features, is_custom_skill
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
@@ -414,10 +414,13 @@ class SetUp(SandboxCase):
         helper.parent.mkdir(parents=True)
         helper.write_text("\n".join(json.dumps(entry) for entry in tool(START, "mcp__files__read")), encoding="utf-8")
         [session] = read_sessions(self.root / "logs", START - DAY, START + DAY)[0]
-        self.assertEqual((session.features, session.servers), (["headless runs", "plan mode", "subagents", "worktrees"], ["files", "mail"]), "running the coach is not using a skill")
-        for used in (tool(START, "Skill", skill="pdf"), typed_skill(START, "release-notes")):
-            write_log(self.root / "logs2", "a", [human(START, "Start"), *used])
-            self.assertEqual(read_sessions(self.root / "logs2", START - DAY, START + DAY)[0][0].features, ["skills"])
+        self.assertEqual((session.features, session.servers), (["headless runs", "plan mode", "worktrees"], ["files", "mail"]),
+                         "running the coach is not using a skill, and a built-in subagent nobody asked for is Claude's own choice")
+        write_log(self.root / "logs2", "a", [human(START, "Start"), *typed_skill(START, "release-notes")])
+        self.assertEqual(read_sessions(self.root / "logs2", START - DAY, START + DAY)[0][0].features, ["skills"])
+        write_log(self.root / "logs2", "a", [human(START, "Start"), *tool(START, "Skill", skill="pdf")])
+        self.assertEqual(read_sessions(self.root / "logs2", START - DAY, START + DAY)[0][0].features, [],
+                         "a skill Claude loaded by itself is decided later, from the setup: only the person's own skills count")
 
 
 class Goals(unittest.TestCase):
@@ -839,10 +842,12 @@ class Numbers(unittest.TestCase):
     def test_features_come_from_the_chats_and_the_setup(self):
         self.sessions[0].features, self.sessions[0].servers = ["plan mode", "subagents"], ["app_tool"]
         _, results = self.analyse(features=["hooks"])
-        self.assertEqual((results["powerFeatures"].goal["now"], results["powerFeatures"].level["name"]), ("30%", "Basic"))
-        self.assertIn("You used 3 of 10: plan mode, hooks, subagents. Not used yet: CLAUDE.md, skills,", results["powerFeatures"].why)
+        self.assertEqual((results["powerFeatures"].goal["now"], results["powerFeatures"].level["name"]), ("40%", "Practicing"),
+                         "plan mode, skills (the person's own ran), hooks and subagents; claude -p run by Claude in a chat is A4's, not a headless session")
+        self.assertIn("You chose 4 of the 10 features: plan mode, skills, hooks, subagents. Not used yet: CLAUDE.md, worktrees,",
+                      results["powerFeatures"].why)
         self.sessions[0].servers = ["claude_ai_Mail"]
-        self.assertEqual(self.analyse(features=["hooks"])[1]["powerFeatures"].goal["now"], "40%")
+        self.assertEqual(self.analyse(features=["hooks"])[1]["powerFeatures"].goal["now"], "50%")
 
     def test_corrections_on_a_tasks_own_first_message_belong_to_no_task(self):
         loops = [make_review(steering=0, loop=[f"s{s}t2"], corrections=[(f"s{s}t{t}", True) for t in range(3)]) for s in range(5)]
@@ -1681,6 +1686,119 @@ class AutomationCard(SandboxCase):
         analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         result = next(result for result in analysis.results if result.metric.id == "headlessRuns")
         self.assertEqual((result.goal["now"], result.level["name"], result.why), ("0 runs", "Basic", "claude -p did not run in this period."))
+
+
+class PowerFeatures(SandboxCase):
+    """A1 Power features used: only features the person chose count, and each one left unused shows what going without it
+    cost, from the metric that measures that."""
+
+    def features_of(self, *records):
+        write_log(self.root / "logs", "a", [human(START, "Start"), *records])
+        return read_sessions(self.root / "logs", START - DAY, START + DAY)[0][0].features
+
+    def test_plan_mode_counts_only_when_the_person_turned_it_on(self):
+        self.assertEqual(self.features_of(*tool(START, "EnterPlanMode"), human(START + 1, "Looks good", permissionMode="plan")), [],
+                         "Claude asked to plan, and the person only approved")
+        self.assertEqual(self.features_of(human(START + 1, "Plan it", permissionMode="plan")), ["plan mode"], "Shift+Tab by the person")
+        self.assertEqual(self.features_of(*tool(START, "EnterPlanMode"), human(START + 1, "ok", permissionMode="plan"),
+                                          human(START + 2, "go", permissionMode="default"), human(START + 3, "Plan the next one", permissionMode="plan")),
+                         ["plan mode"], "after Claude's plan ended, the person turned plan mode on themselves")
+        self.assertEqual(self.features_of(human(START + 1, "Plan it", permissionMode="plan"), *tool(START + 2, "EnterPlanMode")), ["plan mode"],
+                         "already on when Claude called the tool")
+
+    def test_a_subagent_counts_when_asked_for_or_written_by_the_person(self):
+        self.assertEqual(self.features_of(*tool(START, "Agent", subagent_type="general-purpose", prompt="x")), [], "Claude chose to delegate")
+        self.assertEqual(self.features_of(*tool(START, "Task", subagent_type="Explore", prompt="x")), [])
+        self.assertEqual(self.features_of(human(START, "Use a subagent to find the login code"), *tool(START, "Agent", prompt="x")), ["subagents"])
+        self.assertEqual(self.features_of(human(START, "spawn 3 agents in parallel"), *tool(START, "Agent", prompt="x")), ["subagents"])
+        self.assertEqual(self.features_of(human(START, "Fix the agent's prompt in csa-agent"), *tool(START, "Agent", prompt="x")), [],
+                         "a person building an agent of their own didn't ask for a subagent")
+        self.assertEqual(self.features_of(*tool(START, "Agent", subagent_type="code-reviewer", prompt="x")), ["subagents"], "one the person wrote")
+        self.assertEqual(self.features_of(human(START, "Use a subagent"), human(START + 1, "Now fix it"), *tool(START + 2, "Agent", prompt="x")), [],
+                         "only the latest message the person typed counts")
+        summary = record("user", START + 1, isCompactSummary=True, message={"role": "user", "content": "This session is being continued... used a subagent"})
+        self.assertEqual(self.features_of(summary, *tool(START + 2, "Agent", prompt="x")), [], "Claude Code's summary after a compaction is not the person asking")
+
+    def test_the_checkout_and_repository_of_a_folder(self):
+        main, other = self.root / "main", self.root / "other"
+        (main / ".git" / "worktrees" / "feature").mkdir(parents=True)
+        (main / "src").mkdir()
+        (other / "feature").mkdir(parents=True)
+        (other / "feature" / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'feature'}\n", encoding="utf-8")
+        resolved = lambda path: str(Path(path).resolve())
+        self.assertEqual(git_checkout(str(main / "src")), (str(main), str(main)))
+        checkout, repo = git_checkout(str(other / "feature"))
+        self.assertEqual((checkout, resolved(repo)), (str(other / "feature"), resolved(main)), "a worktree belongs to the main repository")
+        gone = main / ".claude" / "worktrees" / "fix-login" / "src"
+        self.assertEqual(git_checkout(str(gone)), (str(main / ".claude" / "worktrees" / "fix-login"), str(main)),
+                         "a worktree Claude Code made is known by its path, even after it was removed")
+        self.assertEqual(git_checkout(str(self.root / "nowhere")), (None, None))
+        (other / "plain").mkdir()
+        (other / "plain" / ".git").write_text("not a pointer", encoding="utf-8")
+        self.assertEqual(git_checkout(str(other / "plain")), (str(other / "plain"), str(other / "plain")))
+
+    def chat(self, name, start, edited, checkout="/work/app", repo="/work/app", minutes=30):
+        turns = [Turn(f"{name}t{i}", start + i * MINUTE, "x", work={"edited": list(files)}) for i, files in enumerate(edited)]
+        session = Session(name, "/work/app", "app", turns, 0, start + minutes * MINUTE)
+        session.work, session.checkout, session.repo = work_summary(), checkout, repo
+        return session
+
+    def power(self, sessions, **setup):
+        chats = chats_from(sessions)
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(**setup))
+        return next(result for result in analysis.results if result.metric.id == "powerFeatures")
+
+    def test_chats_that_change_one_copy_at_the_same_time_are_shown_as_the_worktree_cost(self):
+        quiet = [self.chat(f"q{i}", START - (i + 1) * DAY, [[]]) for i in range(3)]
+        first = self.chat("a", START, [["/work/app/a.py"], ["/work/app/b.py", "/work/app/c.py"]])
+        second = self.chat("b", START + 5 * MINUTE, [["/work/app/a.py"]])
+        result = self.power([*quiet, first, second])
+        self.assertEqual((result.goal["now"], result.level["name"]), ("0%", "Basic"))
+        self.assertEqual(len(result.evidence), 1)
+        self.assertEqual(result.evidence[0].item.turn.id, "at1", "the first message that changed files while both chats were open: a's first was done before b opened")
+        self.assertIn("Two chats shared one copy 1 time. On 1 Dec, 2 chats changed app's files at the same time (1 and 2 files), in one copy",
+                      result.evidence[0].happened)
+        self.assertIn("claude --worktree", result.evidence[0].happened)
+        self.assertIn("The one that would have helped most: worktrees.", result.why)
+        second.checkout = "/work/app/.claude/worktrees/b"
+        result = self.power([*quiet, first, second])
+        self.assertEqual((result.goal["now"], result.evidence), ("10%", []), "the second chat ran in a worktree: chosen, and kept apart")
+        second.checkout, second.features = "/work/app", ["worktrees"]
+        self.assertEqual(self.power([*quiet, first, second]).evidence, [], "a chat that moved into a worktree itself kept apart")
+        second.features, second.turns[0].at = [], START + 40 * MINUTE
+        self.assertEqual(self.power([*quiet, first, second]).evidence, [], "not open at the same time")
+
+    def test_the_costliest_unused_feature_comes_first_and_has_its_owners_example(self):
+        sessions = [make_session(f"s{s}", [f"s{s}t{t}" for t in range(3)], compactions=int(s < 2)) for s in range(6)]
+        chats = chats_from(sessions)
+        reviews = [make_review(routine=[(f"s{s}t0", "Commit and push")] if s < 2 else []) for s in range(len(chats))]
+        analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=["CLAUDE.md"]))
+        result = next(found for found in analysis.results if found.metric.id == "powerFeatures")
+        self.assertEqual((result.goal["now"], result.level["name"]), ("10%", "Basic"), "CLAUDE.md set up; the skill that ran isn't the person's own")
+        self.assertTrue(result.why.endswith("The one that would have helped most: skills, then /compact."))
+        self.assertEqual([found.happened.split(":", 1)[0] for found in result.evidence],
+                         ["A skill runs steps you ask for again with one command", "/compact at a natural stop keeps a long chat from filling up"],
+                         "costliest first: the routine touches as many chats and is easier to fix")
+        self.assertIn('Repeated steps (In 2 of 6 chats): You asked for this in 2 chats: "Commit and push".', result.evidence[0].happened)
+        self.assertIn("Overlong sessions (33%): This chat grew to 3 messages", result.evidence[1].happened)
+        self.assertGreater(result.evidence[0].cost, result.evidence[1].cost)
+        analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=["CLAUDE.md", "/compact"], skills=[OWN_SKILL]))
+        result = next(found for found in analysis.results if found.metric.id == "powerFeatures")
+        self.assertEqual(result.evidence, [], "a feature in use shows no cost, even when its metric found something")
+
+    def test_too_few_chats_show_no_number(self):
+        sessions = [self.chat(f"c{i}", START + i * DAY, [[]]) for i in range(4)]
+        self.assertFalse(self.power(sessions).goal["enough"])
+        self.assertTrue(self.power([*sessions, self.chat("c5", START + 5 * DAY, [[]])]).goal["enough"])
+
+    def test_chosen_features_come_from_the_setup_the_chats_and_the_work(self):
+        session = self.chat("a", START, [[]])
+        self.assertEqual(chosen_features([session], Setup()), set())
+        session.work = work_summary(skillsUsed=["pdf", "release-notes:notes"], headlessRuns=1)
+        self.assertEqual(chosen_features([session], Setup(skills=["release-notes"])), {"skills"}, "claude -p run by Claude in a chat is not a headless session")
+        self.assertEqual(chosen_features([session], Setup()), set(), "a skill that comes with Claude doesn't count")
+        session.checkout, session.servers, session.features = "/work/app/.claude/worktrees/x", ["claude_ai_Mail"], ["headless runs"]
+        self.assertEqual(chosen_features([session], Setup(features=["hooks"])), {"hooks", "headless runs", "worktrees", "MCP servers"})
 
 
 class ResultsCard(SandboxCase):
