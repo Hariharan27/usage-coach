@@ -13,7 +13,7 @@ It works for coding, emails, research and any other work you do in Claude Code. 
 | Card | What it looks at |
 | --- | --- |
 | **Prompting** (6) | Goal stated, context given, definition of done, example shown, bundled asks, long pastes |
-| **Steering** (5) | Corrections per session, long loops, early stops, correction quality, fresh restart |
+| **Steering** (5) | Corrections per task, long loops, early stops, correction quality, fresh restart |
 | **Planning and checking** (6) | Plan before big changes, explore before edit, change size, checked changes, ended green, tool errors |
 | **Context** (6) | Overlong sessions, cold restarts, cache breaks, cache efficiency, unused MCP servers, side work delegated |
 | **Project memory** (5) | CLAUDE.md coverage, CLAUDE.md health, kept up to date, repeated instructions, repeated mistakes |

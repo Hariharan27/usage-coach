@@ -54,7 +54,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | P4 | Example shown | J | Done (21 Dec) |
 | P5 | Bundled asks | J + E | Done (21 Dec) |
 | P6 | Long pastes | E | Done (21 Dec) — Prompting card complete |
-| S1 | Corrections per session | H | Not started |
+| S1 | Corrections per task | J + E | Done (21 Dec) |
 | S2 | Long loops | H | Not started |
 | S3 | Early stops | E | Not started |
 | S4 | Correction quality | J | Not started |
@@ -189,4 +189,21 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Evidence | Each paste with its kind, size and re-read cost, the costliest first, and a next step by kind. **Updated 21 Dec:** reading a whole file costs the same as pasting it, so the saving comes from reading only the needed part. Log or code → point to the file with @ and ask for the part you need. Document needed in full → a subagent reads it and sends back only the answer, or summarise it and go on in a fresh chat. The total notes that re-read context mostly comes from the cache, which costs less than new input |
 | Versions | Metric version raised; review version stays 4 |
 | Real-log check (21 Dec) | Code only, no tokens. 1,607 messages, 7 long pastes: **0.4%, Advanced**. Re-read cost about **154k tokens** in all; the requirements document alone about 104k (1,330 tokens × 78 later messages). Kinds: 6 documents (web pages, forms, write-ups), 1 log, all detected right. Some pastes are short in characters but count by their 60+ lines |
+
+### S1 · Corrections per task (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: the review's existing `correction N: clear|vague` lines and P1's `task` lines; the time each correction's round took (`Turn.active_ms`) |
+| Method | J + E: the review already marks corrections and task starts; code adds them up. No new review question, so the review version stays 4. (The parameter list said H, which was wrong) |
+| Unit and denominator | Corrections ÷ requests that start a new task, exactly the tasks P1 counts. Each correction belongs to the latest task started before it in the same chat (`_corrections_per_task`); a correction with no counted task before it (such as at the start of a chat that goes on from earlier work) is left out. Was: corrections ÷ all chats, so a 1-message chat weighed the same as a 51-message chat with 12 tasks |
+| Shown as | Corrections **per 10 tasks** (decided 21 Dec), so one decimal is enough: "2.5 per 10 tasks" |
+| Bands | Basic over 6 · Practicing 3 to 6 · Advanced under 3 per 10 tasks (*proposed*). Was: per chat, Basic over 3 · Advanced under 1.5 |
+| Minimum data | 5 counted tasks (was 5 chats) |
+| Impact link | Rework time: the minutes of the rounds that corrections started (the person's reading and typing time before the correction, and Claude's work after it), in total and for each task |
+| Evidence | One example for each task that needed a correction, the costliest in rework first: the request that started the task, with its corrections quoted and their rework minutes. The report adds a rewrite of that request with the missing detail (`better` lines). Was: every correction in chats with 2 or more, all with "One of several corrections in this chat." |
+| Name | "Corrections per session" becomes "Corrections per task". The metric id stays `correctionsPerSession`, so saved results and the guide still match |
+| Versions | Metric version raised to 12; review version stays 4 |
+| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **7 corrections over 33 tasks: 2.1 per 10 tasks, Advanced** (was 0.78 per chat over 9 chats, also Advanced). About **22 minutes** of rework in all. Costliest example: "share that as an insight and then email the team…", corrected twice ("its hariharan", "but it is not showing that now"), about 5 minutes. The examples follow the usual order: one from every chat first, the costliest first |
+| Tests | Per-task rate and its bands on both sides of each edge; corrections tied to the right task; corrections before any counted task left out; continued chats' first message not a task; too few tasks shows not enough data; rework minutes in the finding and each example; examples costliest first; one example per corrected task |
 

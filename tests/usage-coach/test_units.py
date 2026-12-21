@@ -400,7 +400,7 @@ class Goals(unittest.TestCase):
             "exampleShown": ((9.9, "Basic"), (10, "Practicing"), (29.9, "Practicing"), (30, "Advanced")),
             "bundledAsks": ((15.1, "Basic"), (15, "Practicing"), (5, "Practicing"), (4.9, "Advanced")),
             "longPastes": ((5.1, "Basic"), (5, "Practicing"), (1, "Practicing"), (0.9, "Advanced")),
-            "correctionsPerSession": ((3.1, "Basic"), (3, "Practicing"), (1.5, "Practicing"), (1.4, "Advanced")),
+            "correctionsPerSession": ((6.1, "Basic"), (6, "Practicing"), (3, "Practicing"), (2.9, "Advanced")),
             "longLoops": ((31, "Basic"), (30, "Practicing"), (10, "Practicing"), (9.9, "Advanced")),
             "earlyStops": ((24, "Basic"), (25, "Practicing"), (49, "Practicing"), (50, "Advanced")),
             "correctionQuality": ((39.9, "Basic"), (40, "Practicing"), (69.9, "Practicing"), (70, "Advanced")),
@@ -576,9 +576,9 @@ class Numbers(unittest.TestCase):
         analysis, results = self.analyse(*[make_review(steering=0, corrections=[(f"s{s}t1", False), (f"s{s}t2", False)]) for s in range(6)])
         cards = {card["name"]: card for card in analysis.cards}
         self.assertEqual(list(cards), list(GROUPS))
-        # 2 corrections a chat are Practicing, their quality Basic and long loops Advanced; early stops and fresh restarts
-        # have nothing to count, so they are left out.
-        self.assertEqual((cards["Steering"]["level"], cards["Steering"]["counted"], cards["Steering"]["of"]), ("Practicing", 3, 5))
+        # 2 corrections on every task (20 per 10 tasks) and their quality are Basic, long loops Advanced: (1 + 1 + 3) // 3 is Basic.
+        # Early stops and fresh restarts have nothing to count, so they are left out.
+        self.assertEqual((cards["Steering"]["level"], cards["Steering"]["counted"], cards["Steering"]["of"]), ("Basic", 3, 5))
         self.assertEqual((cards["Safety"]["level"], cards["Prompting"]["level"]), ("Advanced", "Advanced"))
         self.assertNotIn("notMeasured", [card["status"] for card in analysis.cards], "every card has metrics now")
         self.assertEqual({name: cards[name]["status"] for name in ("Results", "Delivery (DORA)")}, {"Results": "notEnough", "Delivery (DORA)": "notEnough"},
@@ -666,7 +666,9 @@ class Numbers(unittest.TestCase):
         loops = [make_review(steering=0, loop=[f"s{s}t2"], corrections=[(f"s{s}t{t}", True) for t in range(3)]) for s in range(5)]
         analysis, results = self.analyse(*loops)
         self.assertEqual((results["longLoops"].goal["now"], results["longLoops"].why), ("In 5 of 6 chats", "In 5 chats, one request took 3 or more corrections."))
-        self.assertEqual((results["correctionsPerSession"].goal["now"], results["correctionsPerSession"].evidence[0].happened), ("2.5 per chat", "One of several corrections in this chat."))
+        # The correction on each chat's first message is the task's own start, so it belongs to no task: 10 corrections over 6 tasks.
+        self.assertEqual((results["correctionsPerSession"].goal["now"], results["correctionsPerSession"].evidence[0].happened),
+                         ("17 per 10 tasks", 'You corrected Claude 2 times on this task: "text s0t1"; "text s0t2". About 4 minutes went on the rework.'))
         ranked = [result.metric.id for result in analysis.ranked]
         self.assertIn("correctionsPerSession", ranked)
         self.assertFalse({"longLoops", "earlyStops"} & set(ranked), "the advice is given once, for corrections")
@@ -1044,8 +1046,10 @@ class PlanningCard(unittest.TestCase):
 class SteeringCard(unittest.TestCase):
     """S1, S4 and S5 come from the correction and restart lines of Claude's review; S2 and S3 have their own tests above."""
 
-    def results(self, reviews):
+    def results(self, reviews, continued=()):
         sessions = [make_session(f"s{i}", [f"s{i}{t}" for t in "abcd"]) for i in range(len(reviews))]
+        for session in sessions:
+            session.continued = session.id in continued
         chats = chats_from(sessions)
         analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
@@ -1055,17 +1059,59 @@ class SteeringCard(unittest.TestCase):
                          ["0 per chat", "0.9 per chat", "1 per chat", "2.9 per chat", "3 per chat", "12 per chat"])
         self.assertEqual([number_text(value, "hours") for value in (1, 1.04, 36.5, 1500)], ["1 hour", "1 hour", "37 hours", "1,500 hours"])
 
-    def test_corrections_per_session_is_the_average_over_all_chats(self):
-        reviews = [make_review(corrections=[("s0a", True), ("s0b", True), ("s0c", False)]), make_review(corrections=[("s1b", True), ("s1c", True)]),
+    def test_corrections_are_counted_per_10_tasks(self):
+        # One task in each chat (its first message). A correction on the task's own first message belongs to no task.
+        reviews = [make_review(corrections=[("s0a", True), ("s0b", True), ("s0c", False), ("s0d", True)]), make_review(corrections=[("s1b", True), ("s1c", True)]),
                    make_review(corrections=[("s2b", True)])] + [make_review()] * 7
         result = self.results(reviews)["correctionsPerSession"]
-        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (0.6, "0.6 per chat", "Advanced"))
-        reviews[3:6] = [make_review(corrections=[(f"s{i}b", True), (f"s{i}c", True), (f"s{i}d", True)]) for i in range(3, 6)]
-        result = self.results(reviews)["correctionsPerSession"]
-        self.assertEqual((result.goal["now"], result.level["name"], result.level["closeTo"]), ("1.5 per chat", "Practicing", None), "a number is never 'close to' a level")
-        self.assertEqual((result.goal["target"], result.why), ("Under 1.5 per chat", "Claude's review found 15 corrections in 10 chats."))
-        self.assertEqual({found.item.session.id for found in result.evidence}, {"s0", "s1", "s3", "s4", "s5"}, "only chats with 2 or more corrections")
+        self.assertEqual((result.value, result.goal["now"], result.level["name"], result.level["closeTo"]), (6, "6 per 10 tasks", "Practicing", None),
+                         "a number is never 'close to' a level")
+        self.assertEqual((result.metric.name, result.goal["target"]), ("Corrections per task", "Under 3 per 10 tasks"))
+        self.assertEqual(result.why, "You corrected Claude 6 times over the 10 tasks you started, in 3 tasks. About 12 minutes went on the rework.")
+        self.assertEqual([(found.item.turn.id, found.cost) for found in result.evidence], [("s0a", 6), ("s1a", 4), ("s2a", 2)], "one for each task, the costliest first")
+        self.assertEqual(result.evidence[0].happened, 'You corrected Claude 3 times on this task: "text s0b"; "text s0c"; "text s0d". About 6 minutes went on the rework.')
         self.assertFalse(result.metric.exact)
+        reviews[:3] = [make_review(corrections=[("s0b", True)]), make_review(corrections=[("s1c", True)])] + [make_review()]
+        result = self.results(reviews)["correctionsPerSession"]
+        self.assertEqual((result.goal["now"], result.level["name"], result.goal["next"]), ("2 per 10 tasks", "Advanced", "Keep it"))
+
+    def test_a_correction_belongs_to_the_latest_task_before_it(self):
+        reviews = [make_review(tasks=[("s0c", True)], corrections=[("s0b", True), ("s0d", False)]),  # one for each task
+                   make_review(goal=None, tasks=[("s1c", True)], corrections=[("s1b", True), ("s1d", True)])]  # s1b comes before any task
+        reviews += [make_review()] * 3
+        result = self.results(reviews)["correctionsPerSession"]
+        self.assertEqual((result.value, result.why), (5, "You corrected Claude 3 times over the 6 tasks you started, in 3 tasks. About 6 minutes went on the rework."),
+                         "3 of the 4 corrections belong to a task")
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s0a", "s1c", "s0c"], "one example from every chat first")
+        self.assertIn('"text s1d"', result.evidence[1].happened)
+        self.assertNotIn("s1b", result.evidence[1].happened)
+
+    def test_a_continued_chat_starts_no_task_with_its_first_message(self):
+        reviews = [make_review(corrections=[("s0b", True)])] + [make_review()] * 5
+        result = self.results(reviews, continued={"s0"})["correctionsPerSession"]
+        self.assertEqual((result.value, result.goal["now"], result.evidence), (0, "0 per 10 tasks", []), "the correction belongs to no counted task")
+
+    def test_too_few_tasks_show_no_number(self):
+        result = self.results([make_review(corrections=[("s0b", False)])] + [make_review()] * 3)["correctionsPerSession"]
+        self.assertEqual((result.value, result.goal["now"], result.level), (2.5, "Not enough data yet", None), "4 tasks are too few")
+        result = self.results([make_review(goal=None)] * 6)["correctionsPerSession"]
+        self.assertEqual((result.value, result.goal["now"]), (None, "Not enough data yet"), "no task at all")
+
+    def test_a_long_rework_is_quoted_short(self):
+        long = "no, " + "the totals are still wrong " * 10
+        session = make_session("s0", [f"s0{t}" for t in "abcdef"], minutes=0)
+        for turn in session.turns[1:]:
+            turn.text, turn.active_ms = long, 5 * 1000
+        sessions = [session] + [make_session(f"s{i}", [f"s{i}a"]) for i in range(1, 5)]
+        chats = chats_from(sessions)
+        reviews = [make_review(corrections=[(f"s0{t}", False) for t in "bcdef"])] + [make_review()] * 4
+        analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        result = next(result for result in analysis.results if result.metric.id == "correctionsPerSession")
+        happened = result.evidence[0].happened
+        self.assertTrue(happened.startswith('You corrected Claude 5 times on this task: "no, the totals are still wrong the totals are still wrong t…"; '), happened)
+        self.assertTrue(happened.endswith('" and 2 more. Under a minute went on the rework.'), happened)
+        self.assertEqual(happened.count('"no, '), 3, "at most 3 corrections are quoted")
+        self.assertEqual(result.why, "You corrected Claude 5 times over the 5 tasks you started, in 1 task. Under a minute went on the rework.")
 
     def test_correction_quality_is_the_share_of_clear_corrections(self):
         reviews = [make_review(corrections=[("s0a", True), ("s0b", False)]), make_review(corrections=[("s1a", True), ("s1b", True), ("s1c", False)])] + [make_review()] * 3
@@ -1399,6 +1445,7 @@ class Report(unittest.TestCase):
     def test_better_prompts_belong_to_findings_about_what_the_person_wrote(self):
         self.assertLessEqual(REWRITE, {metric.id for metric in METRICS})
         self.assertIn("goalStated", REWRITE)
+        self.assertIn("correctionsPerSession", REWRITE, "its examples are the requests that needed corrections")
         self.assertNotIn("memoryCoverage", REWRITE)
 
     def test_the_metric_table_shows_each_metric_level_in_every_column_layout(self):

@@ -11,6 +11,7 @@ from .activity import HEADLESS, is_top_model
 from .delivery import delivery_metrics
 from .goals import CARDS, CHAT_SHARE, CHATS, METRICS, SHARE, Metric, card_level, goal_for, level_for, progress_for, round_half_up
 from .logs import Session, is_list
+from .redact import snippet
 from .review import REPEATS, Chat, Item
 from .setup import HOOKS, MAX_LINES, MCP, Setup, is_connector
 
@@ -35,6 +36,9 @@ MANY_ERRORS = 3  # failed tool calls in one session that are worth showing
 SLOW_RESULT_MINUTES = 45
 MAX_FILES_SHOWN = 3
 COMPARE_MINIMUM = 5  # tasks needed on each side before the cost with and without a goal, or a file, is compared
+PER_TASKS = 10  # corrections are shown per 10 tasks, so one decimal is enough: "2.5 per 10 tasks"
+QUOTE_LIMIT = 60  # characters of a correction quoted in an example
+MAX_QUOTES = 3  # corrections quoted for one task
 
 Counted = "tuple[int, float | None, float, str, list[Evidence]]"  # instances, value, share of chats it touches, why, examples
 
@@ -327,10 +331,6 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     missed = {item for item, was_missed in marked if was_missed}
     corrections = [(by_turn[entry["turn"]], entry["clear"]) for chat in chats for entry in reviews[chat.key].get("corrections", [])]
     vague = [item for item, clear in corrections if not clear]
-    corrected: dict[Session, int] = defaultdict(int)
-    for item, _ in corrections:
-        corrected[item.session] += 1
-    often = [item for item, _ in corrections if corrected[item.session] >= 2]
 
     # Every request that starts a new task, with whether it said the outcome it was for. The first message of a chat that goes on
     # with earlier work (begun before the period, or resumed) only looks like a start, so it is left out.
@@ -341,6 +341,27 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     goal_yes = [item for item, goal in tasks if goal]
     goal_no = [item for item, goal in tasks if not goal]
     corrected_on = _corrections_per_task([item for item, _ in tasks], [item for item, _ in corrections])
+
+    # Corrections per task: only corrections that belong to a counted task, so the count and the divisor match. What each cost
+    # is the time of the rounds it started: the person's reading and typing before it, and Claude's work after it.
+    owned = _correction_owners([item for item, _ in tasks], [item for item, _ in corrections])
+    rework: dict[Item, list[Item]] = defaultdict(list)
+    for correction, task in owned.items():
+        rework[task].append(correction)
+    corrected_tasks = sorted(rework, key=lambda task: task.number)
+    rework_minutes = sum(correction.turn.active_ms for correction in owned) / MINUTE_MS
+
+    def corrected_task(task: Item) -> Evidence:
+        fixes = sorted(rework[task], key=lambda item: item.number)
+        minutes = sum(item.turn.active_ms for item in fixes) / MINUTE_MS
+        quoted = "; ".join(f'"{snippet(item.turn.text, QUOTE_LIMIT)}"' for item in fixes[:MAX_QUOTES])
+        if len(fixes) > MAX_QUOTES:
+            quoted += f" and {len(fixes) - MAX_QUOTES} more"
+        return Evidence(task, f"You corrected Claude {_plural(len(fixes), 'time')} on this task: {quoted}. {_minutes_text(minutes)} went on the rework.",
+                        cost=minutes)
+
+    corrections_why = (f"You corrected Claude {_plural(len(owned), 'time')} over the {_plural(len(tasks), 'task')} you started"
+                       + (f", in {_plural(len(corrected_tasks), 'task')}. {_minutes_text(rework_minutes)} went on the rework." if owned else "."))
 
     def task_without_goal(item: Item) -> Evidence:
         times = corrected_on[item]
@@ -421,9 +442,8 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         "exampleShown": (len(styles), _percent(len(example_yes), len(styles)), share(example_no), example_why,
                          [style_without_example(item) for item in example_no]),
         "bundledAsks": (asking, _percent(len(bundled), asking), share(bundled), bundled_why, [bundle(item) for item in bundled]),
-        "correctionsPerSession": (total, len(corrections) / total if total else None, share(often),
-                                  f"Claude's review found {_plural(len(corrections), 'correction')} in {_plural(total, 'chat')}.",
-                                  [Evidence(item, "One of several corrections in this chat.") for item in often]),
+        "correctionsPerSession": (len(tasks), len(owned) * PER_TASKS / len(tasks) if tasks else None, share(corrected_tasks), corrections_why,
+                                  [corrected_task(task) for task in corrected_tasks]),
         "correctionQuality": (len(corrections), _percent(len(corrections) - len(vague), len(corrections)), share(vague),
                               f"{len(vague)} of {_plural(len(corrections), 'correction')} said something was wrong, but not what was expected.",
                               [Evidence(item, "This correction said something was wrong, but not what was expected.") for item in vague]),
@@ -433,12 +453,13 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     }
 
 
-def _corrections_per_task(starts: list[Item], corrections: list[Item]) -> dict[Item, int]:
-    """How many corrections each task got: a correction belongs to the latest task started before it in the same chat."""
-    counts: dict[Item, int] = {item: 0 for item in starts}
+def _correction_owners(starts: list[Item], corrections: list[Item]) -> dict[Item, Item]:
+    """The task each correction belongs to: the latest task started before it in the same chat. A correction with no task
+    before it is left out."""
     by_session: dict[Session, list[Item]] = defaultdict(list)
     for item in sorted(starts, key=lambda x: x.number):
         by_session[item.session].append(item)
+    owners: dict[Item, Item] = {}
     for correction in corrections:
         task = None
         for start in by_session.get(correction.session, []):
@@ -446,8 +467,22 @@ def _corrections_per_task(starts: list[Item], corrections: list[Item]) -> dict[I
                 break
             task = start
         if task is not None:
-            counts[task] += 1
+            owners[correction] = task
+    return owners
+
+
+def _corrections_per_task(starts: list[Item], corrections: list[Item]) -> dict[Item, int]:
+    """How many corrections each task got: a correction belongs to the latest task started before it in the same chat."""
+    counts: dict[Item, int] = {item: 0 for item in starts}
+    for task in _correction_owners(starts, corrections).values():
+        counts[task] += 1
     return counts
+
+
+def _minutes_text(minutes: float) -> str:
+    """Rework time as a person says it: "About 7 minutes", or "Under a minute" when it rounds down to none."""
+    whole = round_half_up(minutes)
+    return f"About {_plural(whole, 'minute')}" if whole else "Under a minute"
 
 
 def _memory_fresh(projects: list[dict[str, Any]]) -> dict[str, Counted]:

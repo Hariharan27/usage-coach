@@ -430,7 +430,7 @@ ADVICE: dict[str, dict[str, object]] = {
                   "Paste only the last few lines if a file isn't possible."]},
     "correctionsPerSession": {
         "tip": "A clearer first message prevents most corrections.",
-        "detail": "Your corrections come from chats that started with a short task. The chats that named the file, the goal and the check needed none.",
+        "detail": "Your corrections come from tasks that started with a short request. The tasks that named the file, the goal and the check needed none.",
         "steps": ["Name the goal, the file and the check in the first message.", "When Claude is wrong, say what is wrong and what you expect."]},
     "correctionQuality": {
         "tip": "When Claude gets it wrong, say what is wrong and what you expect.",

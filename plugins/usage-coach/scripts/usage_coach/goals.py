@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 11  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost (2026-12-21)
+METRIC_VERSION = 12  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time (2026-12-21)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -137,14 +137,16 @@ METRICS = (
              "Messages of 4,000 characters or 60 lines or more, out of all your messages. Each one's cost is its size in tokens times "
              "the later messages in its chat, which send it to Claude again.", "Saves usage", 1, 5, strict=True),
     # Steering
-    _number("correctionsPerSession", "Corrections per session", STEERING, "Messages that redirect Claude after it acted",
-            "Corrections in Claude's review, divided by all chats.", "Saves time", "per chat", 1.5, 3, strict=True, judged=True, ease=0.7),
+    # The id stays `correctionsPerSession`, so saved results and the feature guide still match; it is counted per task since metric version 12.
+    _number("correctionsPerSession", "Corrections per task", STEERING, "Messages that redirect Claude after it acted, per 10 tasks",
+            "Corrections in Claude's review, for every 10 requests that start a new task (the tasks Goal stated counts). Each correction "
+            "belongs to the latest task started before it in the same chat.", "Saves time", "per 10 tasks", 3, 6, strict=True, judged=True, ease=0.7),
     _chat_share("longLoops", "Long loops", STEERING, "Chats where one request took 3 or more corrections",
                 "Chats with at least one such moment in Claude's review, out of all chats.", "Saves time", 10, 30, topic="loop",
-                supports="Corrections per session"),
+                supports="Corrections per task"),
     Metric("earlyStops", "Early stops", STEERING, "Chats with a wrong turn where you stopped Claude early",
            "Chats where you stopped Claude while it was working, out of all chats where you stopped it or Claude's review found a wrong turn.", SHARE, "Saves time",
-           target=50, higher=True, practicing=25, supports="Corrections per session", mixed=True),
+           target=50, higher=True, practicing=25, supports="Corrections per task", mixed=True),
     _judged("correctionQuality", "Correction quality", STEERING, "Corrections that say what is wrong and what is expected",
             "Corrections that say what is wrong and what is expected, out of all corrections in Claude's review.", 70, 40, higher=True),
     _judged("freshRestart", "Fresh restart", STEERING, "After 2 failed corrections, a fresh start instead of a third",

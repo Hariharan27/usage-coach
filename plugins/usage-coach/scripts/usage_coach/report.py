@@ -32,7 +32,7 @@ GUIDE_TEXT = ("feature", "how", "related", "docs", "why", "about")
 # Findings whose examples are the person's own requests or corrections, so a better way to write them helps. For the
 # others (setup, safety, delivery, counts of what Claude did) a rewritten message would not be the fix.
 REWRITE = frozenset({"goalStated", "contextGiven", "definitionOfDone", "exampleShown", "bundledAsks", "longPastes",
-                     "correctionQuality", "freshRestart", "planFirst"})
+                     "correctionsPerSession", "correctionQuality", "freshRestart", "planFirst"})
 
 
 def findings_for(analysis: Analysis, guide: dict[str, Any], targets: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
