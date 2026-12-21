@@ -3,7 +3,7 @@
 For development and demos only; it is not part of the plugin. All names, code and logs are made up.
 
 The developer works in three projects (two Node services and a Python service) over the last 30 days, in 18 sessions.
-The sessions are written so that each of the 38 metrics has enough data, and the 9 cards land on a mix of levels:
+The sessions are written so that each of the 37 metrics has enough data, and the 9 cards land on a mix of levels:
 
     Prompting Practicing · Steering Basic · Planning and checking Practicing · Context Practicing
     Project memory Basic · Automation and model Practicing · Results Advanced · Safety Practicing (with a skip-permissions
@@ -529,10 +529,6 @@ ADVICE: dict[str, dict[str, object]] = {
         "tip": "Turn \"lint, test, then open a pull request\" into a skill.",
         "detail": "You asked for the same three steps in two chats. A skill runs them the same way every time with one short command.",
         "steps": ["Create ~/.claude/skills/ship/SKILL.md with the three steps.", "Type /ship at the end of a task."]},
-    "skillsAndHooks": {
-        "tip": "Use a skill for repeated steps and a hook for checks that must always run.",
-        "detail": "Skills and hooks save the same instructions every time.",
-        "steps": ["Write a skill for your release steps.", "Add a hook that runs the tests."]},
     "headlessRuns": {
         "tip": "Run your weekly summaries with claude -p on a schedule.",
         "detail": "You ran claude -p twice this month, for the stand-up summary and the merged pull requests. Both are jobs that could run by "

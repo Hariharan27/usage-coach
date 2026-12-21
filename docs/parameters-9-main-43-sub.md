@@ -1,4 +1,4 @@
-# Claude Usage Coach: parameters (9 main, 38 sub)
+# Claude Usage Coach: parameters (9 main, 37 sub)
 
 17 Dec 2026, updated 21 and 22 Dec as each metric is tightened (see [metric-tightening-plan.md](metric-tightening-plan.md)). Draft agreed in discussion; bars marked *proposed* are new and are checked in discovery.
 
@@ -16,11 +16,11 @@
 | 3 | Planning and checking | 4 |
 | 4 | Context | 6 |
 | 5 | Project memory | 5 |
-| 6 | Automation and model | 5 |
+| 6 | Automation and model | 4 |
 | 7 | Results | 2 |
 | 8 | Safety (gate) | 4 |
 | 9 | Delivery (DORA) | 4 |
-| | **Total** | **38** (C2 retired on 21 Dec; C6, X4, X5 and M3 on 22 Dec) |
+| | **Total** | **37** (C2 retired on 21 Dec; C6, X4, X5, M3 and A3 on 22 Dec) |
 
 ---
 
@@ -79,6 +79,8 @@ X5 *Unused MCP servers* (connected servers no chat used) was retired on 22 Dec 2
 
 M3 *Kept up to date* (projects whose CLAUDE.md changed in the last 90 days) was retired on 22 Dec 2026: it measured a file's date, not whether the file helps. A stable project's CLAUDE.md can rightly stay unchanged, a fresh one can still miss the rule Claude keeps getting wrong, and a clone, branch switch or editor save resets the date. CLAUDE.md changes only when the person edits it or asks Claude (Claude's own notes are auto memory, a separate file). What a file that falls behind costs is counted, with examples, by M4 (repeated instructions) and M5 (repeated mistakes). The other IDs are not renumbered.
 
+A3 *Skills and hooks in use* (a custom skill ran, and a hook is set up) was retired on 22 Dec 2026: since A1 counts only the features a person chose, it counts these same two, so A3 scored them a second time. It also measured presence, not use, and got the level wrong for many people: a level after one chat, full credit for one skill run or one unused hook, credit for hooks a teammate added to a shared project, no credit for hooks an organisation sets in managed settings, and Basic for people whose work needs neither. What going without a skill or a hook costs is counted, with examples, by A2 (repeated steps), M5 (repeated mistakes) and C4 (checked changes), and A1 shows it as the feature that would have helped.
+
 ## 4. Context: what Claude carries in the chat
 
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
@@ -103,7 +105,6 @@ M3 *Kept up to date* (projects whose CLAUDE.md changed in the last 90 days) was 
 |---|---|---|---|---|---|---|---|
 | A1 | Power features used | Of the 10 that leave a trace, those you chose yourself: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP, allow rules, `/compact`, headless runs. What Claude does by itself doesn't count | Logs + Config · E | 0–3 | 4–7 | 8 or more | Start with the unused feature the report names as the one that would have helped most |
 | A2 | Repeated steps | Reviewed chats where you asked for steps you also asked for in another chat, out of all reviewed chats | Logs · J + H | Over 30% | Over 10% to 30% | 10% or less | Turn the steps into a skill, such as `/release-notes`: in the project's `.claude/skills`, or `~/.claude/skills` if it fits every project |
-| A3 | Skills and hooks in use | Custom skills run, and hooks set up, in the period | Logs + Config · E | Neither | One of them | Both *(proposed)* | A skill for repeated steps; a hook for checks that must always run |
 | A4 | Headless runs | Repeatable jobs run with `claude -p` | Logs · E | None | Used at least once | Used 4 or more times *(proposed)* | Run a weekly report with `claude -p "…"` or a scheduled task |
 | A5 | Model fit | Short, simple sessions (3 messages or fewer, 2 files or fewer) run on a top model | Logs · E | Over 30% | 10% to 30% | Under 10% | Use the everyday model for routine work; `/model` at the start |
 

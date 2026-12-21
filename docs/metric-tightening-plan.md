@@ -1,4 +1,4 @@
-# Metric tightening plan (43 sub-parameters, now 38: C2, C6, X4, X5 and M3 retired)
+# Metric tightening plan (43 sub-parameters, now 37: C2, C6, X4, X5, M3 and A3 retired)
 
 21 Dec 2026. The working plan for tightening every sub-parameter in
 [parameters-9-main-43-sub.md](parameters-9-main-43-sub.md), one at a time, before and while refactoring the `usage-coach` skill.
@@ -93,7 +93,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | M5 | Repeated mistakes | J | Done (22 Dec) |
 | A1 | Power features used | E | Done (22 Dec) |
 | A2 | Repeated steps | J + H | Done (22 Dec) |
-| A3 | Skills and hooks in use | E | Not started |
+| A3 | Skills and hooks in use | — | Retired (22 Dec) |
 | A4 | Headless runs | E | Not started |
 | A5 | Model fit | E | Not started |
 | R1 | Work committed | E | Not started |
@@ -410,6 +410,15 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### A3 · Skills and hooks in use (retired 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| What it was | Whether one of the person's own skills ran in a chat in the period, and whether a hook is set up in their own or a project's settings: neither 0% (Basic), one 50% (Practicing), both 100% (Advanced). Minimum 1. No cost, no examples |
+| Real-log check (22 Dec, code only) | 50%, Practicing: own skills ran in 4 of 90 chats (`/transcribe-meetings` 2, `/vibe-wrapped` 2); the 13 bundled skills Claude ran by itself rightly didn't count. No hook of the person's own: every hook in the logs was the desktop app's (3,012 stop-hook callbacks, 135 context notes), and neither installed plugin has hooks |
+| Why retired | Judged by kind of user. Since A1 counts only chosen features, it counts these same two, so A3 scored them twice on the card. It measured presence, not use, and got the level wrong for most kinds of user: a new user got a level after one chat; a power user got full credit for one skill run and one unused hook; a team member got credit for hooks a teammate put in the project's settings; anyone whose organisation sets hooks in managed settings showed "no hook"; a non-coder was Basic for hooks that rarely fit their work. Only someone who built their own automation was rated right, and A1 recognises them too. The one gap (A1 Advanced with no own skill or hook) only matters when one is needed, and then A2, M5 or C4 flags it with an example. Tightening it to "only when needed" was offered and declined: that is A1's skills and hooks lines again |
+| Removed | The metric, its guide entry, demo text and tests. Reading the person's own skills and hooks stays: A1 uses it. Metric version 38. The other IDs are not renumbered. Known for A1, later: project hooks added by a teammate still count as chosen, and managed-settings hooks are not read |
 
 ### A2 · Repeated steps (agreed 22 Dec 2026)
 

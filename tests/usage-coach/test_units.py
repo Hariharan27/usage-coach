@@ -519,7 +519,6 @@ class Goals(unittest.TestCase):
             "repeatedMistakes": ((30.1, "Basic"), (30, "Practicing"), (10.1, "Practicing"), (10, "Advanced")),
             "powerFeatures": ((30, "Basic"), (40, "Practicing"), (77.8, "Practicing"), (80, "Advanced")),
             "pastedProcedures": ((30.1, "Basic"), (30, "Practicing"), (10.1, "Practicing"), (10, "Advanced")),
-            "skillsAndHooks": ((0, "Basic"), (50, "Practicing"), (100, "Advanced")),
             "headlessRuns": ((0, "Basic"), (1, "Practicing"), (3, "Practicing"), (4, "Advanced")),
             "modelFit": ((30.1, "Basic"), (30, "Practicing"), (10, "Practicing"), (9.9, "Advanced")),
             "workCommitted": ((29.9, "Basic"), (30, "Practicing"), (59.9, "Practicing"), (60, "Advanced")),
@@ -533,7 +532,7 @@ class Goals(unittest.TestCase):
             "changeFailure": ((30.1, "Basic"), (30, "Practicing"), (15.1, "Practicing"), (15, "Advanced")),
             "timeToRestore": ((24.1, "Basic"), (24, "Practicing"), (1, "Practicing"), (0.9, "Advanced")),
         }
-        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 38 metrics, in order")
+        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 37 metrics, in order")
         for metric, pairs in cases.items():
             for value, expected in pairs:
                 with self.subTest(metric=metric, value=value):
@@ -1678,7 +1677,8 @@ class ProjectMemoryCard(SandboxCase):
 
 
 class AutomationCard(SandboxCase):
-    """A3 Skills and hooks in use: only skills the person added count. A1, A2, A4 and A5 have their own tests in SetUp and Numbers."""
+    """The person's own skills, which A1 counts (A3 Skills and hooks in use was retired on 2026-12-22). A1, A2, A4 and A5 have their
+    own tests in SetUp, Numbers and PowerFeatures."""
 
     def test_own_skills_come_from_skill_folders_and_installed_plugins(self):
         claude, project = self.root / "claude", self.root / "app"
@@ -1696,18 +1696,6 @@ class AutomationCard(SandboxCase):
         own = ["transcribe", "wrapped"]
         self.assertEqual([is_custom_skill(name, own) for name in ("transcribe", "wrapped:wrapped", "wrapped:recap", "pdf", "anthropic-skills:pdf", "transcriber")],
                          [True, True, True, False, False, False])
-
-    def results(self, used, hooks=False):
-        sessions = [make_session(f"s{i}", [f"s{i}a"], work=work_summary(skillsRun=len(used), skillsUsed=list(used))) for i in range(3)]
-        chats = chats_from(sessions)
-        features = [name for name in FEATURES if name != "hooks" or hooks]
-        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=features, skills=["transcribe"]))
-        return next(result for result in analysis.results if result.metric.id == "skillsAndHooks")
-
-    def test_built_in_skills_are_not_custom_skills(self):
-        result = self.results(["pdf", "anthropic-skills:xlsx", "claude-api"])
-        self.assertEqual((result.value, result.level["name"], result.why), (0, "Basic", "No custom skill ran in a chat, and no hook is set up."))
-        self.assertEqual((self.results(["transcribe"]).value, self.results(["transcribe"], hooks=True).value), (50, 100))
 
     def test_no_headless_run_reads_as_a_sentence(self):
         sessions = [make_session(f"s{i}", [f"s{i}a"], work=work_summary()) for i in range(3)]
@@ -2091,9 +2079,9 @@ class GuidePage(unittest.TestCase):
         by_card = {group: [metric.id for metric in METRICS if metric.group == group] for group in GROUPS}
         self.assertEqual(sum(map(len, by_card.values())), len(METRICS), "no metric is outside the nine cards")
         self.assertEqual({group: len(ids) for group, ids in by_card.items()}, {
-            "Prompting": 6, "Steering": 5, "Planning and checking": 4, "Context": 4, "Project memory": 4, "Automation and model": 5,
-            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 38 sub-parameters of the parameters doc")
-        self.assertEqual(len({metric.id for metric in METRICS}), 38, "metric ids are unique")
+            "Prompting": 6, "Steering": 5, "Planning and checking": 4, "Context": 4, "Project memory": 4, "Automation and model": 4,
+            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 37 sub-parameters of the parameters doc")
+        self.assertEqual(len({metric.id for metric in METRICS}), 37, "metric ids are unique")
         self.assertEqual(by_card["Safety"], ["skipPermissions", "riskyRules", "secretFiles", "destructiveCommands"])
         self.assertEqual(by_card["Context"], ["overlong", "coldRestarts", "cacheBreaks", "sideWork"])
         self.assertFalse({"messagesPerChat", "clearPrompts", "corrections", "pastedBulk", "planning", "checking", "subagentUse"} & {metric.id for metric in METRICS},

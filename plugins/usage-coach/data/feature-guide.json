@@ -426,23 +426,6 @@
         "after": "/ship"
       }
     },
-    "skillsAndHooks": {
-      "feature": "A skill and a hook",
-      "how": "Save repeated steps as a skill; add a hook for checks that must always run",
-      "related": "Plugins, CLAUDE.md",
-      "docs": "https://code.claude.com/docs/en/features-overview#build-your-setup-over-time",
-      "why": "Skills and hooks turn things you would otherwise remember or retype into something that happens the same way every time.",
-      "about": "A skill is a saved set of steps you run as a command, such as /release-notes. A hook is a command that runs automatically at a set moment, for example running the linter after every file Claude edits.",
-      "pros": [
-        "Repeated work becomes one command",
-        "Checks run every time, without asking",
-        "Both can be shared with the team"
-      ],
-      "example": {
-        "before": "Asking Claude to run the linter after each change",
-        "after": "A hook that runs the linter after every edit, and a /release-notes skill"
-      }
-    },
     "headlessRuns": {
       "feature": "claude -p",
       "how": "Run a repeatable job with claude -p, or as a scheduled task",

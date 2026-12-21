@@ -80,7 +80,7 @@ class Flow(SandboxCase):
         self.assertEqual(collected["sessions"], 6)
         # Every task was corrected once: 10 per 10 tasks.
         self.assertEqual({finding["id"] for finding in findings},
-                         {"goalStated", "contextGiven", "correctionsPerSession", "repeatedInstructions", "powerFeatures", "skillsAndHooks", "headlessRuns"})
+                         {"goalStated", "contextGiven", "correctionsPerSession", "repeatedInstructions", "powerFeatures", "headlessRuns"})
         data = self.root / "data"
         page = (data / "reports" / report["report"].rsplit("/", 1)[1]).read_text(encoding="utf-8")
         self.assertNotIn(SECRET, page)
