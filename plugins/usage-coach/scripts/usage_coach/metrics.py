@@ -5,11 +5,11 @@ import os
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from .activity import HEADLESS, is_top_model
 from .delivery import delivery_metrics
-from .goals import CARDS, CHAT_SHARE, CHATS, METRICS, SHARE, Metric, card_level, goal_for, level_for, progress_for, round_half_up
+from .goals import CARDS, CHATS, METRICS, SHARE, Metric, card_level, goal_for, level_for, progress_for, round_half_up
 from .logs import Session, is_list
 from .redact import snippet
 from .review import REPEATS, Chat, Item
@@ -39,6 +39,7 @@ COMPARE_MINIMUM = 5  # tasks needed on each side before the cost with and withou
 PER_TASKS = 10  # corrections are shown per 10 tasks, so one decimal is enough: "2.5 per 10 tasks"
 QUOTE_LIMIT = 60  # characters of a correction quoted in an example
 MAX_QUOTES = 3  # corrections quoted for one task
+LOOP_CORRECTIONS = 3  # corrections on one task that make a long loop: after 2 that don't work, a fresh start is better
 
 Counted = "tuple[int, float | None, float, str, list[Evidence]]"  # instances, value, share of chats it touches, why, examples
 
@@ -351,14 +352,35 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     corrected_tasks = sorted(rework, key=lambda task: task.number)
     rework_minutes = sum(correction.turn.active_ms for correction in owned) / MINUTE_MS
 
-    def corrected_task(task: Item) -> Evidence:
-        fixes = sorted(rework[task], key=lambda item: item.number)
-        minutes = sum(item.turn.active_ms for item in fixes) / MINUTE_MS
+    def fixes_of(task: Item) -> list[Item]:
+        return sorted(rework[task], key=lambda item: item.number)
+
+    def minutes_of(fixes: list[Item]) -> float:
+        return sum(item.turn.active_ms for item in fixes) / MINUTE_MS
+
+    def corrected_text(fixes: list[Item]) -> str:
         quoted = "; ".join(f'"{snippet(item.turn.text, QUOTE_LIMIT)}"' for item in fixes[:MAX_QUOTES])
         if len(fixes) > MAX_QUOTES:
             quoted += f" and {len(fixes) - MAX_QUOTES} more"
-        return Evidence(task, f"You corrected Claude {_plural(len(fixes), 'time')} on this task: {quoted}. {_minutes_text(minutes)} went on the rework.",
-                        cost=minutes)
+        return f"You corrected Claude {_plural(len(fixes), 'time')} on this task: {quoted}."
+
+    def corrected_task(task: Item) -> Evidence:
+        fixes = fixes_of(task)
+        minutes = minutes_of(fixes)
+        return Evidence(task, f"{corrected_text(fixes)} {_minutes_text(minutes)} went on the rework.", cost=minutes)
+
+    # Long loops: tasks with 3 or more corrections. Their cost is the rounds after the 2nd correction, which a fresh start would have saved.
+    loops = [task for task in corrected_tasks if len(rework[task]) >= LOOP_CORRECTIONS]
+    after_second = sum(minutes_of(fixes_of(task)[LOOP_CORRECTIONS - 1:]) for task in loops)
+
+    def looping_task(task: Item) -> Evidence:
+        fixes = fixes_of(task)
+        minutes = minutes_of(fixes[LOOP_CORRECTIONS - 1:])
+        return Evidence(task, f"{corrected_text(fixes)} {_minutes_text(minutes)} went on the corrections after the 2nd.", cost=minutes)
+
+    loops_why = f"{len(loops)} of the {_plural(len(tasks), 'task')} you started needed {LOOP_CORRECTIONS} or more corrections."
+    if loops:
+        loops_why += f" {_minutes_text(after_second)} went on the corrections after the 2nd, which a fresh start could have saved."
 
     corrections_why = (f"You corrected Claude {_plural(len(owned), 'time')} over the {_plural(len(tasks), 'task')} you started"
                        + (f", in {_plural(len(corrected_tasks), 'task')}. {_minutes_text(rework_minutes)} went on the rework." if owned else "."))
@@ -444,6 +466,7 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         "bundledAsks": (asking, _percent(len(bundled), asking), share(bundled), bundled_why, [bundle(item) for item in bundled]),
         "correctionsPerSession": (len(tasks), len(owned) * PER_TASKS / len(tasks) if tasks else None, share(corrected_tasks), corrections_why,
                                   [corrected_task(task) for task in corrected_tasks]),
+        "longLoops": (len(tasks), _percent(len(loops), len(tasks)), share(loops), loops_why, [looping_task(task) for task in loops]),
         "correctionQuality": (len(corrections), _percent(len(corrections) - len(vague), len(corrections)), share(vague),
                               f"{len(vague)} of {_plural(len(corrections), 'correction')} said something was wrong, but not what was expected.",
                               [Evidence(item, "This correction said something was wrong, but not what was expected.") for item in vague]),
@@ -527,11 +550,6 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         if metric.topic in repeated:
             said = "Claude made this mistake in" if metric.topic == "mistake" else "You asked for this in"
             return [Evidence(item, f'{said} {len({x.session for x in items})} chats: "{label}".') for label, items in repeated[metric.topic].items() for item in items]
-        if metric.topic:
-            def notes(fits: Callable[[dict[str, Any], dict[str, Any]], bool]) -> list[Evidence]:
-                return [Evidence(by_turn[note["turn"]], note["happened"]) for chat in chats for note in reviews[chat.key]["notes"] if fits(reviews[chat.key], note)]
-
-            return notes(lambda review, note: note["topic"] == metric.topic)
         if metric.id == "earlyStops":
             return [found for session in unstopped for found in wrong[session]]
         if metric.id == "overlong":
@@ -554,10 +572,9 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         share = touched / total if total else 0
         if metric.id in extra:
             count, value, share, why, evidence = extra[metric.id]
-        elif metric.kind in (CHATS, CHAT_SHARE):
-            value = touched if metric.kind == CHATS else touched * 100 / total if total else None
-            why = (f"In {touched} chats, one request took 3 or more corrections." if metric.topic == "loop" else
-                   "; ".join(f'"{label}" in {len({item.session for item in items})} chats' for label, items in repeated[metric.topic].items()) + ".")
+        elif metric.kind == CHATS:
+            value = touched
+            why = "; ".join(f'"{label}" in {len({item.session for item in items})} chats' for label, items in repeated[metric.topic].items()) + "."
         elif metric.kind == SHARE:
             count = len(stopped) + len(unstopped)
             value = len(stopped) * 100 / count if count else None

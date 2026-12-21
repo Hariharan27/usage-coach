@@ -55,7 +55,7 @@
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
 | S1 | Corrections per task | Messages that redirect Claude after it acted, per 10 requests that start a new task | Logs · J + E | Over 6 | 3 to 6 | Under 3 *(proposed)* | A clearer first prompt (Prompting) prevents most corrections |
-| S2 | Long loops | Sessions where one request needed 3 or more corrections | Logs · H | Over 30% | 10% to 30% | Under 10% | Never send a third correction; start again with what you learned |
+| S2 | Long loops | Tasks that needed 3 or more corrections, out of requests that start a new task | Logs · J + E | Over 10% | 3% to 10% | Under 3% *(proposed)* | Never send a third correction; start again with what you learned |
 | S3 | Early stops | Wrong turns you stopped with Esc, out of all redirects | Logs · E | Under 25% | 25% to under 50% | 50% or more | Press Esc as soon as Claude heads the wrong way |
 | S4 | Correction quality | Corrections that say what is wrong and what is expected, not just "no" | Logs · J | Under 40% | 40% to under 70% | 70% or more *(proposed)* | "Not that: empty lists must return []" instead of "wrong" |
 | S5 | Fresh restart | After 2 failed corrections, a `/clear` or new session instead of a third | Logs · E | Under 25% | 25% to under 50% | 50% or more *(proposed)* | After 2 misses, `/clear` and write one better prompt |

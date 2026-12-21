@@ -5,7 +5,7 @@ For development and demos only; it is not part of the plugin. All names, code an
 The developer works in three projects (two Node services and a Python service) over the last 30 days, in 16 sessions.
 The sessions are written so that each of the 43 metrics has enough data, and the 9 cards land on a mix of levels:
 
-    Prompting Practicing · Steering Practicing · Planning and checking Basic · Context Practicing
+    Prompting Practicing · Steering Basic · Planning and checking Basic · Context Practicing
     Project memory Basic · Automation and model Practicing · Results Advanced · Safety Practicing (with a skip-permissions
     finding at the top) · Delivery (DORA) Practicing
 
@@ -446,7 +446,7 @@ ADVICE: dict[str, dict[str, object]] = {
                   "Send one request with the goal, the file and the check."]},
     "longLoops": {
         "tip": "Never send a third correction; start again with what you learned.",
-        "detail": "Three chats needed three or more corrections for one request.",
+        "detail": "Three tasks needed three or more corrections before they were right.",
         "steps": ["After two misses, /clear.", "Write one request with the goal, the file and the check."]},
     "earlyStops": {
         "tip": "Press Esc as soon as Claude heads the wrong way.",

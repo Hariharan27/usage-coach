@@ -335,7 +335,7 @@ class Goals(unittest.TestCase):
             ("overlong", 10, 10, "Under 10%"),  # exactly 10% does not meet "under 10%"
             ("rating", 0.4, None, "Practicing"), ("rating", 0.5, None, "Practicing"), ("rating", 1.5, None, "Advanced"), ("rating", 1.6, None, "Keep it"),
             ("repeatedInstructions", 0, None, "Keep it"), ("repeatedInstructions", 1, None, "Keep it"), ("repeatedInstructions", 2, None, "1 chat or fewer"),
-            ("longLoops", 20, None, "Under 10% of chats"), ("longLoops", 40, None, "25% of chats or less"), ("longLoops", 2, None, "Keep it"),  # 2% of 50 is one chat
+            ("longLoops", 20, None, "11% or less"), ("longLoops", 12, None, "Under 3%"), ("longLoops", 2, None, "Keep it"),  # 2% of 50 is one task
             ("goalStated", 20, None, "45% or more"), ("goalStated", 65, None, "70% or more"),  # a percentage from Claude's review follows the same rule
             ("timeToResult", 120, None, "70 minutes or less"), ("timeToResult", 25, None, "Under 20 minutes"), ("timeToResult", 20, None, "Under 20 minutes"),
             ("correctionsPerSession", 1, None, "Keep it"), ("headlessRuns", 1, None, "4 runs or more"),
@@ -352,7 +352,6 @@ class Goals(unittest.TestCase):
     def test_what_is_judged_never_shows_an_exact_score(self):
         self.assertEqual([goal_for(METRIC["rating"], value, 9)["now"] for value in (0.2, 1.1, 1.9)], ["Basic", "Practicing", "Advanced"])
         self.assertEqual([goal_for(METRIC["repeatedInstructions"], value, 9)["now"] for value in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
-        self.assertEqual([goal_for(METRIC["longLoops"], chats * 100 / 9, 9)["now"] for chats in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
         self.assertEqual({name: METRIC[name].source for name in ("goalStated", "correctionsPerSession", "modelFit", "timeToResult")}, {
             "goalStated": "Claude's review of each chat", "correctionsPerSession": "Claude's review of each chat",
             "modelFit": "Claude's review of each chat, together with what your logs show", "timeToResult": "Counted exactly"})
@@ -401,7 +400,7 @@ class Goals(unittest.TestCase):
             "bundledAsks": ((15.1, "Basic"), (15, "Practicing"), (5, "Practicing"), (4.9, "Advanced")),
             "longPastes": ((5.1, "Basic"), (5, "Practicing"), (1, "Practicing"), (0.9, "Advanced")),
             "correctionsPerSession": ((6.1, "Basic"), (6, "Practicing"), (3, "Practicing"), (2.9, "Advanced")),
-            "longLoops": ((31, "Basic"), (30, "Practicing"), (10, "Practicing"), (9.9, "Advanced")),
+            "longLoops": ((10.1, "Basic"), (10, "Practicing"), (3, "Practicing"), (2.9, "Advanced")),
             "earlyStops": ((24, "Basic"), (25, "Practicing"), (49, "Practicing"), (50, "Advanced")),
             "correctionQuality": ((39.9, "Basic"), (40, "Practicing"), (69.9, "Practicing"), (70, "Advanced")),
             "freshRestart": ((24.9, "Basic"), (25, "Practicing"), (49.9, "Practicing"), (50, "Advanced")),
@@ -447,19 +446,18 @@ class Goals(unittest.TestCase):
         self.assertEqual([metric.id for metric in METRICS if metric.practicing is None], ["skipPermissions"], "only this one has no middle band")
 
     def test_one_chat_is_never_a_habit_however_small_the_month(self):
-        for metric, total, chats, expected in (("longLoops", 6, 1, "Advanced"), ("longLoops", 6, 2, "Basic"), ("longLoops", 79, 1, "Advanced"),
-                                               ("longLoops", 79, 9, "Practicing"), ("longLoops", 79, 25, "Basic"),
-                                               ("longLoops", 79, 23, "Practicing"), ("longLoops", 79, 24, "Basic")):  # 24 of 79 is 30.4%, over the 30% edge
-            with self.subTest(metric=metric, total=total, chats=chats):
-                self.assertEqual(level_for(METRIC[metric], chats * 100 / total, total)["name"], expected)
+        for total, loops, expected in ((6, 1, "Advanced"), (6, 2, "Basic"), (79, 1, "Advanced"), (79, 2, "Advanced"), (79, 3, "Practicing"),
+                                       (79, 7, "Practicing"), (79, 8, "Basic")):  # 8 of 79 is 10.1%, over the 10% edge
+            with self.subTest(total=total, loops=loops):
+                self.assertEqual(level_for(METRIC["longLoops"], loops * 100 / total, total)["name"], expected)
         goal = goal_for(METRIC["longLoops"], 100 / 6, 6)
-        self.assertEqual((goal["now"], goal["met"], goal["next"]), ("In 1 of 6 chats", True, "Keep it"))
-        self.assertEqual(goal_for(METRIC["longLoops"], 100 / 6, 6)["target"], "Under 10% of chats")
+        self.assertEqual((goal["now"], goal["met"], goal["next"], goal["target"]), ("17%", True, "Keep it", "Under 3%"), "one task out of six is an accident")
+        self.assertFalse(METRIC["overlong"].once, "only metrics that say so")
 
     def test_close_to_is_only_shown_where_one_step_can_change_the_level(self):
         self.assertEqual(level_for(METRIC["cacheBreaks"], 3, 50)["closeTo"], "Advanced")
         self.assertEqual(level_for(METRIC["cacheBreaks"], 12, 50)["closeTo"], "Practicing")
-        self.assertEqual(level_for(METRIC["longLoops"], 12, 50)["closeTo"], "Advanced", "a percentage of chats has edges too")
+        self.assertEqual(level_for(METRIC["longLoops"], 12, 50)["closeTo"], "Practicing")
         for metric, value in (("cacheBreaks", 0), ("memoryCoverage", 100), ("repeatedInstructions", 2), ("repeatedInstructions", 3), ("secretFiles", 2), ("skipPermissions", 1),
                               ("destructiveCommands", 2), ("timeToResult", 21), ("correctionsPerSession", 1.6), ("deployFrequency", 6.9)):
             with self.subTest(metric=metric, value=value):
@@ -494,7 +492,7 @@ class Goals(unittest.TestCase):
         shown = progress_for(METRIC["repeatedInstructions"], 3, {"value": 4, "nextValue": 1})
         self.assertEqual((shown["change"], shown["target"]), ("4 chats to 3 chats", "1 chat or fewer"))
         shown = progress_for(METRIC["longLoops"], 32, {"value": 40, "nextValue": 25})
-        self.assertEqual((shown["change"], shown["target"]), ("40% of chats to 32% of chats", "25% of chats or less"))
+        self.assertEqual((shown["change"], shown["target"]), ("40% to 32%", "25% or less"))
         shown = progress_for(METRIC["timeToResult"], 50, {"value": 60, "nextValue": 40})
         self.assertEqual((shown["change"], shown["target"]), ("60 minutes to 50 minutes", "40 minutes or less"))
         for damaged in (None, {}, {"value": "52", "nextValue": 61}):
@@ -589,13 +587,6 @@ class Numbers(unittest.TestCase):
                 self.assertEqual(card["counted"], len(scores))
                 self.assertEqual(card["level"], LEVELS[sum(scores) // len(scores) - 1] if scores else None)
 
-    def test_once_is_an_accident_and_twice_a_habit(self):
-        _, results = self.analyse(make_review(loop=["s0t0", "s0t1"]))
-        self.assertFalse(results["longLoops"].needs_work, "twice in one chat is not a habit")
-        _, results = self.analyse(make_review(loop=["s0t0", "s0t1"]), make_review(loop=["s1t0"]))
-        self.assertEqual(results["longLoops"].goal["now"], "In 2 of 6 chats")
-        self.assertEqual([found.item.turn.id for found in results["longLoops"].evidence], ["s0t0", "s1t0", "s0t1"], "one from each chat first")
-
     def test_repeats_are_found_by_their_label(self):
         analysis, results = self.analyse(make_review(rule=[("s0t0", "Keep it short."), ("s0t1", "Only once")]), make_review(rule=[("s1t1", "keep it short")]),
                                          make_review(routine=[("s2t0", "Build and install")]))
@@ -662,16 +653,13 @@ class Numbers(unittest.TestCase):
         self.sessions[0].servers = ["claude_ai_Mail"]
         self.assertEqual(self.analyse(features=["hooks"])[1]["powerFeatures"].goal["now"], "40%")
 
-    def test_long_loops_belong_to_corrections(self):
+    def test_corrections_on_a_tasks_own_first_message_belong_to_no_task(self):
         loops = [make_review(steering=0, loop=[f"s{s}t2"], corrections=[(f"s{s}t{t}", True) for t in range(3)]) for s in range(5)]
-        analysis, results = self.analyse(*loops)
-        self.assertEqual((results["longLoops"].goal["now"], results["longLoops"].why), ("In 5 of 6 chats", "In 5 chats, one request took 3 or more corrections."))
-        # The correction on each chat's first message is the task's own start, so it belongs to no task: 10 corrections over 6 tasks.
+        _, results = self.analyse(*loops)
+        # 10 corrections over 6 tasks, 2 on each task: none is a long loop, whatever the review's loop notes say.
         self.assertEqual((results["correctionsPerSession"].goal["now"], results["correctionsPerSession"].evidence[0].happened),
                          ("17 per 10 tasks", 'You corrected Claude 2 times on this task: "text s0t1"; "text s0t2". About 4 minutes went on the rework.'))
-        ranked = [result.metric.id for result in analysis.ranked]
-        self.assertIn("correctionsPerSession", ranked)
-        self.assertFalse({"longLoops", "earlyStops"} & set(ranked), "the advice is given once, for corrections")
+        self.assertEqual((results["longLoops"].value, results["longLoops"].goal["now"]), (0, "0%"))
 
     def test_early_stops_look_only_at_chats_with_a_wrong_turn(self):
         self.sessions[0].turns[1].interrupted = self.sessions[5].turns[1].interrupted = True
@@ -1046,13 +1034,15 @@ class PlanningCard(unittest.TestCase):
 class SteeringCard(unittest.TestCase):
     """S1, S4 and S5 come from the correction and restart lines of Claude's review; S2 and S3 have their own tests above."""
 
-    def results(self, reviews, continued=()):
+    def analysis(self, reviews, continued=()):
         sessions = [make_session(f"s{i}", [f"s{i}{t}" for t in "abcd"]) for i in range(len(reviews))]
         for session in sessions:
             session.continued = session.id in continued
         chats = chats_from(sessions)
-        analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
-        return {result.metric.id: result for result in analysis.results}
+        return analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+
+    def results(self, reviews, continued=()):
+        return {result.metric.id: result for result in self.analysis(reviews, continued).results}
 
     def test_numbers_read_as_a_person_says_them(self):
         self.assertEqual([number_text(value, "per chat") for value in (0, 0.94, 1, 2.94, 2.96, 12.4)],
@@ -1112,6 +1102,36 @@ class SteeringCard(unittest.TestCase):
         self.assertTrue(happened.endswith('" and 2 more. Under a minute went on the rework.'), happened)
         self.assertEqual(happened.count('"no, '), 3, "at most 3 corrections are quoted")
         self.assertEqual(result.why, "You corrected Claude 5 times over the 5 tasks you started, in 1 task. Under a minute went on the rework.")
+
+    def test_long_loops_are_tasks_with_3_or_more_corrections(self):
+        reviews = [make_review(corrections=[("s0b", True), ("s0c", False), ("s0d", True)]), make_review(corrections=[("s1b", True), ("s1c", True), ("s1d", True)]),
+                   make_review(corrections=[("s2b", True), ("s2c", True)])] + [make_review()] * 7
+        analysis = self.analysis(reviews)
+        result = next(result for result in analysis.results if result.metric.id == "longLoops")
+        self.assertEqual((result.value, result.goal["now"], result.level["name"], result.metric.name), (20, "20%", "Basic", "Long loops"), "2 corrections are no loop")
+        self.assertEqual(result.why, "2 of the 10 tasks you started needed 3 or more corrections. "
+                                     "About 4 minutes went on the corrections after the 2nd, which a fresh start could have saved.")
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s0a", "s1a"])
+        self.assertEqual(result.evidence[0].happened,
+                         'You corrected Claude 3 times on this task: "text s0b"; "text s0c"; "text s0d". About 2 minutes went on the corrections after the 2nd.')
+        ranked = [found.metric.id for found in analysis.ranked]
+        self.assertIn("correctionsPerSession", ranked)
+        self.assertNotIn("longLoops", ranked, "the advice is given once, for corrections")
+        self.assertFalse(result.metric.exact)
+
+    def test_one_long_loop_is_an_accident(self):
+        result = self.results([make_review(corrections=[("s0b", True), ("s0c", True), ("s0d", True)])] + [make_review()] * 5)["longLoops"]
+        self.assertEqual((result.goal["now"], result.goal["met"], result.level["name"], result.evidence), ("17%", True, "Advanced", []))
+
+    def test_corrections_on_different_tasks_make_no_loop(self):
+        reviews = [make_review(tasks=[("s0c", True)], corrections=[("s0b", True), ("s0d", True)]),
+                   make_review(goal=None, tasks=[("s1c", True)], corrections=[("s1a", True), ("s1b", True), ("s1d", True)])]  # s1a and s1b come before any task
+        result = self.results(reviews + [make_review()] * 3)["longLoops"]
+        self.assertEqual((result.value, result.goal["now"]), (0, "0%"))
+
+    def test_just_under_an_under_target_never_looks_like_it(self):
+        self.assertEqual([goal_for(METRIC["longLoops"], value, 50)["now"] for value in (2.6, 2.4, 3, 3.4)], ["2%", "2%", "3%", "3%"])
+        self.assertEqual(goal_for(METRIC["bundledAsks"], 4.6, 50)["now"], "4%")
 
     def test_correction_quality_is_the_share_of_clear_corrections(self):
         reviews = [make_review(corrections=[("s0a", True), ("s0b", False)]), make_review(corrections=[("s1a", True), ("s1b", True), ("s1c", False)])] + [make_review()] * 3

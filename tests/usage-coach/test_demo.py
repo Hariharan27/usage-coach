@@ -148,7 +148,7 @@ class FullDemo(unittest.TestCase):
     def test_every_card_has_its_planned_level(self):
         levels = {card["id"]: card["level"] for card in self.data["cards"]}
         self.assertEqual(levels, {
-            "prompting": "Practicing", "steering": "Practicing", "planning": "Basic", "context": "Practicing", "memory": "Basic",
+            "prompting": "Practicing", "steering": "Basic", "planning": "Basic", "context": "Practicing", "memory": "Basic",
             "automation": "Practicing", "results": "Advanced", "safety": "Practicing", "delivery": "Practicing"})
         self.assertEqual(len(levels), len(CARDS))
 

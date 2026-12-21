@@ -55,7 +55,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | P5 | Bundled asks | J + E | Done (21 Dec) |
 | P6 | Long pastes | E | Done (21 Dec) — Prompting card complete |
 | S1 | Corrections per task | J + E | Done (21 Dec) |
-| S2 | Long loops | H | Not started |
+| S2 | Long loops | J + E | Done (21 Dec) |
 | S3 | Early stops | E | Not started |
 | S4 | Correction quality | J | Not started |
 | S5 | Fresh restart | E | Not started (also: its examples quote the chat's first message, not the third correction; found in P4) |
@@ -206,4 +206,24 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Versions | Metric version raised to 12; review version stays 4 |
 | Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **7 corrections over 33 tasks: 2.1 per 10 tasks, Advanced** (was 0.78 per chat over 9 chats, also Advanced). About **22 minutes** of rework in all. Costliest example: "share that as an insight and then email the team…", corrected twice ("its hariharan", "but it is not showing that now"), about 5 minutes. The examples follow the usual order: one from every chat first, the costliest first |
 | Tests | Per-task rate and its bands on both sides of each edge; corrections tied to the right task; corrections before any counted task left out; continued chats' first message not a task; too few tasks shows not enough data; rework minutes in the finding and each example; examples costliest first; one example per corrected task |
+
+### S2 · Long loops (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: the review's existing `correction` lines and P1's `task` lines, as in S1; the time each correction's round took (`Turn.active_ms`) |
+| Method | J + E: code counts the corrections of each task. No new review question, so the review version stays 4. Was: a separate `loop` note, which the review could leave out (at most 8 notes a chat) or write where the correction lines showed fewer than 3, so S1 and S2 could disagree |
+| Unit and denominator | A task with 3 or more corrections, out of the requests that start a new task (exactly the tasks P1 and S1 count). Each correction belongs to the latest task started before it in the same chat. Was: chats with a `loop` note, out of all chats |
+| Gave up | No longer counted: the correction lines can't show it. S5 (Fresh restart) covers starting over |
+| Bands | Basic over 10% · Practicing 3% to 10% · Advanced under 3% of tasks (*proposed*; a chat holds about 3 to 4 tasks). Was: under 10% · 10% to 30% · over 30% of chats |
+| Once is an accident | A single loop meets the target, as before |
+| Minimum data | 5 counted tasks |
+| Impact link | Minutes of the rounds that the 3rd and later corrections started, which a fresh start after 2 would have saved; in total and for each task |
+| Evidence | One for each looping task, costliest first: the request that started it, its corrections quoted, and the minutes after the 2nd correction. The advice stays under S1 (S2 supports it) |
+| `loop` notes | Still written in the review and still used by S3 (Early stops); S2 no longer counts them. The review guide is unchanged |
+| Display fix | A value just under a strict "Under X%" target no longer rounds up to look like the target (2.6% shows "2%", not "3%"), the same rule already used for "X% or more" targets |
+| Versions | Metric version raised to 13; review version stays 4 |
+| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **0 of 33 tasks: 0%, Advanced** (was 0 of 9 chats). The old review also wrote no `loop` note. Most corrections on one task: 2 (the team email). With no loop in the sample, the example and cost text are checked by the unit tests only |
+| Demo persona | Its 3 looping tasks of 16 (19%) are Basic now, so the demo's planned Steering level moved from Practicing to Basic |
+| Tests | Loops counted from correction lines per task (2 is not a loop, 3 is); corrections tied to the right task; one loop alone meets the target; bands on both sides of each edge; minutes after the 2nd correction in the finding and each example; not enough tasks shows no number; the display fix |
 

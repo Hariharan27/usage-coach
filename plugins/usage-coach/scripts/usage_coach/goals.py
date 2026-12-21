@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 12  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time (2026-12-21)
+METRIC_VERSION = 13  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines (2026-12-21)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
 EPSILON = 1e-9
 CLOSE_SHARE = 10
-PERCENT, LEVEL, CHATS, SHARE, CHAT_SHARE, NUMBER = "percent", "level", "chats", "share", "chatShare", "number"
+PERCENT, LEVEL, CHATS, SHARE, NUMBER = "percent", "level", "chats", "share", "number"
 HABIT = 2  # for `chats`: once is an accident, twice is a habit, so 2 chats is Practicing and 3 or more is Basic
 
 
@@ -43,9 +43,8 @@ GROUPS = tuple(card.name for card in CARDS)
 @dataclass(frozen=True)
 class Metric:
     """`percent` and `number` are counted by code, unless `judged` or `mixed` says Claude's review decides what counts.
-    `number` is a rate or a time in its `unit`, such as releases a week. `level`, `chats`, `share` and `chatShare` come
-    from Claude's review of each chat, so they show no exact score. `chats` is how many chats something was seen in;
-    `chatShare` is the same as a percentage of all chats, so its bands stay fair however many chats there were.
+    `number` is a rate or a time in its `unit`, such as releases a week. `level`, `chats` and `share` come from Claude's
+    review of each chat, so they show no exact score. `chats` is how many chats something was seen in.
 
     Each metric has three bands. `target` is where Advanced starts, and the final coaching target. `practicing` is where
     Practicing starts; None means there is no middle band, so missing the target is Basic."""
@@ -70,6 +69,7 @@ class Metric:
     urgent: int = 0  # safety comes before every saving, the highest first
     judged: bool = False  # Claude's review of each chat decides what counts; code only adds it up
     unit: str = ""  # for `number`: what the number counts, in the plural, such as "hours" or "a week"
+    once: bool = False  # for `percent`: once is an accident, so a percentage that stands for a single instance meets the target
 
     @property
     def source(self) -> str:
@@ -101,12 +101,6 @@ def _number(id: str, name: str, group: str, measure: str, counted: str, saving: 
 
 def _chats(id: str, name: str, group: str, measure: str, counted: str, saving: str, **options: Any) -> Metric:
     return Metric(id, name, group, measure, counted, CHATS, saving, practicing=HABIT, **options)
-
-
-def _chat_share(id: str, name: str, group: str, measure: str, counted: str, saving: str, advanced: float, practicing: float,
-                **options: Any) -> Metric:
-    """Advanced is under `advanced` percent of chats; Practicing is up to `practicing` percent."""
-    return Metric(id, name, group, measure, counted, CHAT_SHARE, saving, target=advanced, strict=True, practicing=practicing, **options)
 
 
 # The 43 sub-parameters of docs/parameters-9-main-43-sub.md, in its order. Bands marked "proposed" there are used as written.
@@ -141,9 +135,10 @@ METRICS = (
     _number("correctionsPerSession", "Corrections per task", STEERING, "Messages that redirect Claude after it acted, per 10 tasks",
             "Corrections in Claude's review, for every 10 requests that start a new task (the tasks Goal stated counts). Each correction "
             "belongs to the latest task started before it in the same chat.", "Saves time", "per 10 tasks", 3, 6, strict=True, judged=True, ease=0.7),
-    _chat_share("longLoops", "Long loops", STEERING, "Chats where one request took 3 or more corrections",
-                "Chats with at least one such moment in Claude's review, out of all chats.", "Saves time", 10, 30, topic="loop",
-                supports="Corrections per task"),
+    _percent("longLoops", "Long loops", STEERING, "Tasks that took 3 or more corrections",
+             "Requests that start a new task (the tasks Goal stated counts) and then needed 3 or more corrections, out of all such "
+             "requests. Each correction belongs to the latest task started before it in the same chat. Corrections come from Claude's review.",
+             "Saves time", 3, 10, strict=True, judged=True, once=True, supports="Corrections per task"),
     Metric("earlyStops", "Early stops", STEERING, "Chats with a wrong turn where you stopped Claude early",
            "Chats where you stopped Claude while it was working, out of all chats where you stopped it or Claude's review found a wrong turn.", SHARE, "Saves time",
            target=50, higher=True, practicing=25, supports="Corrections per task", mixed=True),
@@ -278,8 +273,13 @@ def _whole(metric: Metric, value: float) -> int:
     if 0 < value < 1:
         return 1
     whole = round_half_up(value)
-    # Just below a target never looks like the target.
-    return whole - 1 if metric.higher and value < metric.target - EPSILON and whole >= metric.target else whole
+    # Just below a target never looks like the target, and nor does just above an "under" target: 2.6% under a target of
+    # "under 3%" shows 2%.
+    if metric.higher and value < metric.target - EPSILON and whole >= metric.target:
+        return whole - 1
+    if metric.strict and not metric.higher and value < metric.target - EPSILON and whole >= metric.target:
+        return whole - 1
+    return whole
 
 
 def _show(metric: Metric, value: float) -> str:
@@ -290,8 +290,6 @@ def _show(metric: Metric, value: float) -> str:
     whole = _whole(metric, value)
     if metric.kind == LEVEL:
         return LEVELS[whole]
-    if metric.kind == CHAT_SHARE:
-        return f"{whole}% of chats"
     if metric.kind == PERCENT and 0 < value < 1:
         # Under 1% keeps one decimal, so it never reads "1%" next to a target of "Under 1%".
         return f"{max(math.floor(value * 10 + 0.5) / 10, 0.1):g}%"
@@ -315,9 +313,9 @@ def reached(metric: Metric, value: float, goal: float | None = None) -> bool:
 
 
 def _only_once(metric: Metric, value: float, total: int) -> bool:
-    """Once is an accident, twice is a habit: a percentage of chats that stands for a single chat meets the target, so a
-    small month is never flagged for one chat."""
-    return metric.kind == CHAT_SHARE and round_half_up(value * total / 100) <= 1
+    """Once is an accident, twice is a habit: a percentage that stands for a single instance meets the target, so a small
+    month is never flagged for one."""
+    return metric.once and round_half_up(value * total / 100) <= 1
 
 
 def final_label(metric: Metric) -> str:
@@ -344,7 +342,7 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
     target = final_label(metric)
     if value is None or total < metric.minimum:
         return {"enough": False, "now": "Not enough data yet", "next": None, "nextValue": None, "target": target, "met": False}
-    highest = {PERCENT: 100, SHARE: 100, CHAT_SHARE: 100, LEVEL: 2, CHATS: total, NUMBER: math.inf}[metric.kind]
+    highest = {PERCENT: 100, SHARE: 100, LEVEL: 2, CHATS: total, NUMBER: math.inf}[metric.kind]
     if not _is_number(value) or not 0 <= value <= highest:
         raise ValueError(f"Invalid value for {metric.id}")
     now = _show(metric, value)
@@ -352,9 +350,6 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
         now = f"In {round_half_up(value)} of {total} chats" if value else "Not seen"
     if metric.kind == SHARE:
         now = f"In {round_half_up(value * total / 100)} of {total} chats"
-    if metric.kind == CHAT_SHARE:
-        seen = round_half_up(value * total / 100)
-        now = f"In {seen} of {total} chats" if seen else "Not seen"
 
     def result(next_value: float, label: str | None = None, met: bool = False) -> dict[str, Any]:
         label = label or (target if next_value == metric.target else _or_better(metric, next_value))
@@ -432,7 +427,7 @@ def progress_for(metric: Metric, value: float | None, previous: Any) -> dict[str
         return None
     before, goal = previous["value"], previous["nextValue"]
     gain = (1 if metric.higher else -1) * (_whole(metric, value) - _whole(metric, before))
-    margin = {PERCENT: CLOSE_POINTS, CHAT_SHARE: CLOSE_POINTS, SHARE: CLOSE_SHARE}.get(metric.kind, 0)
+    margin = {PERCENT: CLOSE_POINTS, SHARE: CLOSE_SHARE}.get(metric.kind, 0)
     status = "Target met" if reached(metric, value, goal) else "Improved" if gain > margin else "Slipped" if gain < -margin else "No change yet"
     label = final_label(metric) if goal == metric.target else _or_better(metric, goal)
     return {"name": metric.name, "change": f"{_show(metric, before)} to {_show(metric, value)}", "target": label, "status": status}
