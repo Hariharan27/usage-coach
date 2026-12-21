@@ -40,6 +40,9 @@ PLAN, SKILLS, SUBAGENTS, WORKTREES, COMPACT, HEADLESS = "plan mode", "skills", "
 TOP_MODELS = {"fable", "mythos", "opus"}
 SYNTHETIC = "<synthetic>"
 _EDITS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
+# A session that ran without anyone typing in it: claude -p, or an app built on the Agent SDK. The desktop app and the
+# terminal have their own entry points ("claude-desktop", "cli").
+HEADLESS_ENTRYPOINTS = frozenset({"sdk-cli", "sdk-ts", "sdk-py"})
 _SUBAGENT_TOOLS = ("Agent", "Task")
 # Subagents that come with Claude Code, which Claude starts by itself when it sees fit (docs: sub-agents, checked 2026-12-22).
 BUILT_IN_AGENTS = frozenset({"", "explore", "plan", "general-purpose", "claude", "statusline-setup", "claude-code-guide", "web-fetch", "fork"})
@@ -167,7 +170,7 @@ class ToolWatch:
                 self._plan_by_claude = False
             elif not self._plan_by_claude:
                 self.features.add(PLAN)
-        if record.get("entrypoint") == "sdk-cli":
+        if record.get("entrypoint") in HEADLESS_ENTRYPOINTS:
             self.features.add(HEADLESS)
         compacted = record.get("compactMetadata")
         if record.get("subtype") == "compact_boundary" and isinstance(compacted, dict) and compacted.get("trigger") == "manual":

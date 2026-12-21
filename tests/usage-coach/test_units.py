@@ -26,7 +26,7 @@ from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
 from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name
-from usage_coach.setup import FEATURES, Setup, read_custom_skills, read_setup, repeated_lines, server_key
+from usage_coach.setup import FEATURES, Setup, read_ci_jobs, read_custom_skills, read_setup, repeated_lines, server_key
 from usage_coach.store import CoachError, Store
 
 START = 1796115600000  # 1 December 2026
@@ -601,15 +601,15 @@ OWN_SKILL = "release-notes"  # a skill the person wrote, set up in every sample 
 def work_summary(**changes):
     """What WorkWatch.summary gives for a chat in which Claude did nothing, with `changes` on top."""
     return {"edited": [], "firstEditAt": None, "lastEditAt": None, "checks": [], "commits": [],
-            "searches": 0, "destructive": [], "headlessRuns": 0, "skillsRun": 0, "skillsUsed": [], **changes}
+            "searches": 0, "destructive": [], "skillsRun": 0, "skillsUsed": [], **changes}
 
 
 def make_session(name, ids, minutes=2, compactions=0, project="/work/app", pointed=True, work=None, files=True):
-    """A chat with nothing to fix: its first request names a file, a custom skill ran in it and so did claude -p once.
+    """A chat with nothing to fix: its first request names a file, and a custom skill ran in it.
     `files`: Claude worked on files for every message, with no search before it opened one."""
     turns = [Turn(i, START, f"text {i}", active_ms=minutes * MINUTE, pointed=pointed, work={"files": files, "opened": files, "searchesFirst": 0}) for i in ids]
     session = Session(name, project, project.rsplit("/", 1)[1], turns, compactions, START)
-    session.work = work_summary(skillsRun=1, skillsUsed=[OWN_SKILL], headlessRuns=1) if work is None else work
+    session.work = work_summary(skillsRun=1, skillsUsed=[OWN_SKILL]) if work is None else work
     return session
 
 
@@ -662,7 +662,8 @@ class Numbers(unittest.TestCase):
         self.assertEqual(results["overlong"].goal["now"], "17%")
         self.assertEqual(results["overlong"].evidence[0].happened,
                          "This chat grew to 3 messages and held 1 task. Claude shortened it 1 time. A /clear when you start a new task keeps each chat small.")
-        self.assertEqual((results["goalStated"].goal["now"], results["contextGiven"].goal["now"], results["headlessRuns"].goal["now"]), ("100%", "100%", "6 runs"))
+        self.assertEqual((results["goalStated"].goal["now"], results["contextGiven"].goal["now"], results["headlessRuns"].goal["now"]), ("100%", "100%", "Not seen yet"))
+        self.assertIsNone(results["headlessRuns"].level, "no headless run: the work may not need one, so no level")
         self.assertEqual(analysis.totals, {"sessions": 6, "messages": 18, "projects": 1, "activeMinutes": 36})
 
     def test_claude_md_coverage_counts_chats_in_projects(self):
@@ -1697,12 +1698,77 @@ class AutomationCard(SandboxCase):
         self.assertEqual([is_custom_skill(name, own) for name in ("transcribe", "wrapped:wrapped", "wrapped:recap", "pdf", "anthropic-skills:pdf", "transcriber")],
                          [True, True, True, False, False, False])
 
-    def test_no_headless_run_reads_as_a_sentence(self):
-        sessions = [make_session(f"s{i}", [f"s{i}a"], work=work_summary()) for i in range(3)]
+
+
+class HeadlessRuns(SandboxCase):
+    """A4 Headless runs: sessions that ran without anyone typing, grouped into jobs, and GitHub workflows that run Claude."""
+
+    def test_headless_sessions_come_from_the_cli_and_the_agent_sdk(self):
+        for entrypoint, expected in (("sdk-cli", ["headless runs"]), ("sdk-ts", ["headless runs"]), ("sdk-py", ["headless runs"]),
+                                     ("claude-desktop", []), ("cli", [])):
+            write_log(self.root / entrypoint, "a", [human(START, "Summarise the merged PRs", entrypoint=entrypoint)])
+            with self.subTest(entrypoint):
+                self.assertEqual(read_sessions(self.root / entrypoint, START - DAY, START + DAY)[0][0].features, expected)
+
+    def chat(self, name, at, text, headless=True):
+        session = Session(name, "/work/app", "app", [Turn(f"{name}t0", at, text)], 0, at)
+        session.work, session.features = work_summary(), ["headless runs"] if headless else []
+        return session
+
+    def headless(self, sessions, reviews=None, **setup):
         chats = chats_from(sessions)
-        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
-        result = next(result for result in analysis.results if result.metric.id == "headlessRuns")
-        self.assertEqual((result.goal["now"], result.level["name"], result.why), ("0 runs", "Basic", "claude -p did not run in this period."))
+        analysis = analyse(chats, reviews_for(chats, reviews or [make_review()] * len(chats)), [], None, Setup(**setup))
+        return {result.metric.id: result for result in analysis.results}
+
+    def test_runs_are_grouped_into_jobs_by_their_first_prompt(self):
+        chats = [self.chat(f"c{i}", START + i * DAY, "x", headless=False) for i in range(4)]
+        weekly = [self.chat(f"w{i}", START + i * 7 * DAY, "Summarise  the merged PRs" if i else "summarise the merged prs") for i in range(3)]
+        once = self.chat("o", START + 2 * DAY, "Draft the release notes")
+        result = self.headless([*chats, *weekly, once])["headlessRuns"]
+        self.assertEqual((result.goal["now"], result.level["name"], result.goal["target"]), ("4 runs", "Advanced", "4 runs or more"))
+        result = self.headless([*chats, *weekly[:2], once])["headlessRuns"]
+        self.assertEqual((result.goal["now"], result.level["name"]), ("3 runs", "Practicing"))
+        self.assertEqual(result.why, "You had 3 headless runs of 2 jobs. Run a job on a schedule (cron or a scheduled task) or in CI, so it runs without you.")
+        self.assertEqual([found.happened for found in result.evidence], [
+            'Your job "summarise the merged prs" ran 2 times from 1 Dec to 8 Dec, with claude -p. Run it on a schedule, or in CI, so it runs without you.',
+            'Your job "Draft the release notes" ran 1 time on 3 Dec, with claude -p. Run it on a schedule, or in CI, so it runs without you.'],
+            "most runs first, one per job")
+        self.assertEqual(result.evidence[0].item.turn.id, "w1t0", "the job's latest run")
+
+    def test_no_headless_use_has_no_level(self):
+        result = self.headless([self.chat(f"c{i}", START + i * DAY, "x", headless=False) for i in range(5)])["headlessRuns"]
+        self.assertEqual((result.goal["now"], result.goal["enough"], result.level, result.evidence), ("Not seen yet", False, None, []))
+        result = self.headless([self.chat(f"c{i}", START + i * DAY, "x", headless=False) for i in range(4)])["headlessRuns"]
+        self.assertEqual(result.goal["now"], "Not enough data yet", "fewer than 5 chats")
+
+    def test_a_ci_workflow_counts_as_a_job_in_use(self):
+        chats = [self.chat(f"c{i}", START + i * DAY, "x", headless=False) for i in range(5)]
+        result = self.headless(chats, ci_jobs=[{"file": ".github/workflows/review.yml", "where": "shop"}])["headlessRuns"]
+        self.assertEqual((result.goal["now"], result.level["name"]), ("4 runs", "Advanced"))
+        result = self.headless([*chats, self.chat("h", START, "Triage the issues")], ci_jobs=[])["headlessRuns"]
+        self.assertEqual(result.level["name"], "Practicing")
+
+    def test_repeated_steps_are_named_as_job_candidates(self):
+        sessions = [self.chat(f"c{i}", START + i * DAY, "x", headless=False) for i in range(5)] + [self.chat("h", START, "Triage the issues")]
+        reviews = [make_review(routine=[(f"c{i}t0", "Build and install")] if i < 2 else []) for i in range(6)]
+        result = self.headless(sessions, reviews)["headlessRuns"]
+        self.assertTrue(result.why.endswith("You also asked for the same steps again in other chats (33% in Repeated steps): "
+                                            "steps that need no decisions can run as a job too."))
+
+    def test_workflows_that_run_claude_are_read_by_name_only(self):
+        repo = self.root / "shop"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "web").mkdir()
+        flows = repo / ".github" / "workflows"
+        flows.mkdir(parents=True)
+        (flows / "review.yml").write_text("steps:\n  - uses: anthropics/claude-code-action@v1\n    with:\n      anthropic_api_key: ${{ secrets.KEY }}\n")
+        (flows / "nightly.yaml").write_text("steps:\n  - run: npx claude --model sonnet -p \"Summarise the failures\"\n")
+        (flows / "build.yml").write_text("steps:\n  - run: npm test\n  # claude -p was tried here once\n  - name: Ask Claude about it\n")
+        (flows / "notes.txt").write_text("anthropics/claude-code-action")
+        projects = [{"folder": str(repo / "web"), "name": "shop"}, {"folder": str(repo), "name": "shop"}, {"folder": str(self.root / "gone"), "name": "gone"}]
+        self.assertEqual(read_ci_jobs(projects), [{"file": ".github/workflows/nightly.yaml", "where": "shop"}, {"file": ".github/workflows/review.yml", "where": "shop"}],
+                         "a comment or a plain word is no run; only workflow files; one repository read once")
+        self.assertNotIn("secrets", json.dumps(read_ci_jobs(projects)))
 
 
 class PowerFeatures(SandboxCase):
@@ -1812,8 +1878,10 @@ class PowerFeatures(SandboxCase):
     def test_chosen_features_come_from_the_setup_the_chats_and_the_work(self):
         session = self.chat("a", START, [[]])
         self.assertEqual(chosen_features([session], Setup()), set())
-        session.work = work_summary(skillsUsed=["pdf", "release-notes:notes"], headlessRuns=1)
-        self.assertEqual(chosen_features([session], Setup(skills=["release-notes"])), {"skills"}, "claude -p run by Claude in a chat is not a headless session")
+        session.work = work_summary(skillsUsed=["pdf", "release-notes:notes"])
+        self.assertEqual(chosen_features([session], Setup(skills=["release-notes"])), {"skills"})
+        self.assertEqual(chosen_features([session], Setup(ci_jobs=[{"file": ".github/workflows/review.yml", "where": "app"}])), {"headless runs"},
+                         "a GitHub workflow that runs Claude is a headless job the person set up")
         self.assertEqual(chosen_features([session], Setup()), set(), "a skill that comes with Claude doesn't count")
         session.checkout, session.servers, session.features = "/work/app/.claude/worktrees/x", ["claude_ai_Mail"], ["headless runs"]
         self.assertEqual(chosen_features([session], Setup(features=["hooks"])), {"hooks", "headless runs", "worktrees", "MCP servers"})

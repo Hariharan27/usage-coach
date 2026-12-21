@@ -202,6 +202,51 @@ def _parallel_edits(sessions: list[Session], by_turn: dict[str, Item]) -> tuple[
     return times, shared
 
 
+HEADLESS_RUNS = "headlessRuns"  # A4
+CI_RUNS = 4  # runs a GitHub workflow that runs Claude counts as: it runs on every push or schedule, so it is a job in use
+
+
+def _job_key(text: str) -> str:
+    """Runs of one job start with the same prompt, give or take case and spacing."""
+    return " ".join(text.split()).casefold()
+
+
+def _headless_runs(sessions: list[Session], setup: Setup, results: dict[str, Result], by_turn: dict[str, Item]) -> Counted:
+    """A4: the person's own headless runs, grouped into jobs by their first prompt, and GitHub workflows that run Claude. None
+    when there are neither: the work may not need one, so it gets no level."""
+    jobs: dict[str, list[Session]] = defaultdict(list)
+    for session in sessions:
+        if HEADLESS in session.features and session.turns:
+            jobs[_job_key(session.turns[0].text)].append(session)
+    runs = sum(map(len, jobs.values()))
+    ci = setup.ci_jobs
+    total = len(sessions)
+    if not runs and not ci:
+        return total, None, SETUP_SHARE, "", []
+    found = []
+    if runs:
+        found.append(f"{_plural(runs, 'headless run')} of {_plural(len(jobs), 'job')}")
+    if ci:
+        places = [f"{job['file']} in {job['where']}" for job in ci]
+        found.append(f"Claude runs in {_listed(places)} on GitHub, counted as {CI_RUNS} runs each")
+    why = "You had " + " and ".join(found) + ". Run a job on a schedule (cron or a scheduled task) or in CI, so it runs without you."
+    routines = results.get("pastedProcedures")
+    if routines and routines.needs_work:
+        why += (f" You also asked for the same steps again in other chats ({routines.goal['now']} in Repeated steps): steps that need no "
+                "decisions can run as a job too.")
+
+    def job_found(group: list[Session]) -> Evidence:
+        group = sorted(group, key=lambda session: session.turns[0].at)
+        first, last = group[0].turns[0], group[-1].turns[0]
+        when = f"on {_day(first.at)}" if len(group) == 1 else f"from {_day(first.at)} to {_day(last.at)}"
+        happened = (f'Your job "{snippet(first.text.strip(), QUOTE_LIMIT)}" ran {_plural(len(group), "time")} {when}, with claude -p. '
+                    "Run it on a schedule, or in CI, so it runs without you.")
+        return Evidence(by_turn[last.id], happened, len(group))
+
+    evidence = sorted((job_found(group) for group in jobs.values() if group[-1].turns[0].id in by_turn), key=lambda found: -found.cost)
+    return total, float(runs + CI_RUNS * len(ci)), SETUP_SHARE, why, evidence
+
+
 def chosen_features(sessions: list[Session], setup: Setup) -> set[str]:
     """The features the person chose in the period, or has set up (see ToolWatch for what counts as chosen): a skill of
     their own that Claude ran counts, a skill that comes with Claude doesn't; a chat in a worktree counts."""
@@ -211,6 +256,8 @@ def chosen_features(sessions: list[Session], setup: Setup) -> set[str]:
         chosen.add(MCP)
     if any(is_custom_skill(name, setup.skills) for session in sessions for name in (session.work or {}).get("skillsUsed", [])):
         chosen.add(SKILLS)
+    if setup.ci_jobs:  # a GitHub workflow that runs Claude is a headless job the person set up (A4)
+        chosen.add(HEADLESS)
     if any(session.checkout and session.repo and session.checkout != session.repo for session in sessions):
         chosen.add(WORKTREES)
     return chosen
@@ -316,7 +363,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                                           "Next time, say: use a subagent to find where X is handled.", tokens * later)
 
     side_again = sum(found.cost for found in (side_found(*one) for one in alone))
-    runs = sum(work[session].get("headlessRuns", 0) for session in sessions) + sum(HEADLESS in session.features for session in sessions)
     quick = [session for session in sessions if len(session.turns) <= QUICK_MESSAGES and session.files_changed <= QUICK_FILES]
     oversized = [session for session in quick if session not in demanding and session.models and all(map(is_top_model, session.models))]
     in_git = [session for session in edited if work[session].get("editedInGit")]
@@ -345,7 +391,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                      f"In {len(alone)} of your {_plural(len(side), 'request')} where Claude's own searching and reading added {_tokens_text(SIDE_TOKENS)} tokens or more, "
                      "it did it in your main chat." + (f" That text was read again with every later message: about {_tokens_text(side_again)} tokens." if side_again else ""),
                      [side_found(*one) for one in alone]),
-        "headlessRuns": (total, float(runs), SETUP_SHARE, (f"claude -p ran {_plural(runs, 'time')} in this period." if runs else "claude -p did not run in this period."), []),
         "modelFit": (len(quick), _percent(len(oversized), len(quick)), share(oversized),
                      f"In {len(oversized)} of {len(quick)} short sessions, the work was quick and simple, but a top model did it.",
                      [Evidence(first(session), f'Quick, simple work, done by {" and ".join(session.models)}.') for session in oversized]),
@@ -956,10 +1001,13 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         return Result(metric, value, goal, level_for(metric, value, count), progress_for(metric, value if goal["enough"] else None, previous.get(metric.id)),
                       why if needs_work else "", (evidence if metric.id == POWER_FEATURES else _one_for_each_chat_first(evidence)) if needs_work else [], share * metric.ease if needs_work else 0)
 
-    # A1 comes last: it takes what going without each feature cost from the metrics that measure it.
-    results = {metric.id: result(metric) for metric in METRICS if metric.id != POWER_FEATURES}
+    # A1 and A4 come last: they take what going without a feature cost from the metrics that measure it.
+    results = {metric.id: result(metric) for metric in METRICS if metric.id not in (POWER_FEATURES, HEADLESS_RUNS)}
     power = next(metric for metric in METRICS if metric.id == POWER_FEATURES)
     extra[POWER_FEATURES] = _power_features(sessions, setup, results, by_turn, power.ease)
+    headless = next(metric for metric in METRICS if metric.id == HEADLESS_RUNS)
+    extra[HEADLESS_RUNS] = _headless_runs(sessions, setup, results, by_turn)
+    results[HEADLESS_RUNS] = result(headless)
     results[POWER_FEATURES] = result(power)
     return Analysis([results[metric.id] for metric in METRICS], {
         "sessions": total, "messages": len(by_turn), "projects": len({session.name for session in sessions}),

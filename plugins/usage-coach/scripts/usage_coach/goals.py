@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 38  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21). 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22). 21: Ended green per task, failures read from the output (2026-12-22). 22: Tool errors retired (2026-12-22). 23: Overlong sessions with tasks carried and size (2026-12-22). 24: Cold restarts with the break and tokens read again (2026-12-22). 25: Cache breaks with the tokens read again, opusplan counted (2026-12-22). 26: Cache efficiency retired (2026-12-22). 27: Unused MCP servers retired (2026-12-22). 28: Side work delegated per request, by the tokens added (2026-12-22). 29: CLAUDE.md coverage per chat, files above the project and .claude/rules counted (2026-12-22). 30: CLAUDE.md health per chat, from the files each chat loaded (2026-12-22). 31: Kept up to date retired (2026-12-22). 32: Repeated instructions as a share of reviewed chats, one example per rule (2026-12-22). 33: Repeated mistakes the same way, with a hook tip (2026-12-22). 34 and 35 were used by work later reverted. 36: Power features counted only when you chose them, with what each unused one cost (2026-12-22). 37: Repeated steps as a share of reviewed chats, one example per routine, with where to save the skill (2026-12-22). 38: Skills and hooks in use retired (2026-12-22)
+METRIC_VERSION = 39  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21). 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22). 21: Ended green per task, failures read from the output (2026-12-22). 22: Tool errors retired (2026-12-22). 23: Overlong sessions with tasks carried and size (2026-12-22). 24: Cold restarts with the break and tokens read again (2026-12-22). 25: Cache breaks with the tokens read again, opusplan counted (2026-12-22). 26: Cache efficiency retired (2026-12-22). 27: Unused MCP servers retired (2026-12-22). 28: Side work delegated per request, by the tokens added (2026-12-22). 29: CLAUDE.md coverage per chat, files above the project and .claude/rules counted (2026-12-22). 30: CLAUDE.md health per chat, from the files each chat loaded (2026-12-22). 31: Kept up to date retired (2026-12-22). 32: Repeated instructions as a share of reviewed chats, one example per rule (2026-12-22). 33: Repeated mistakes the same way, with a hook tip (2026-12-22). 34 and 35 were used by work later reverted. 36: Power features counted only when you chose them, with what each unused one cost (2026-12-22). 37: Repeated steps as a share of reviewed chats, one example per routine, with where to save the skill (2026-12-22). 38: Skills and hooks in use retired (2026-12-22). 39: Headless runs from headless sessions and CI workflows, grouped into jobs, no level when none (2026-12-22)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -67,6 +67,7 @@ class Metric:
     urgent: int = 0  # safety comes before every saving, the highest first
     judged: bool = False  # Claude's review of each chat decides what counts; code only adds it up
     unit: str = ""  # for `number`: what the number counts, in the plural, such as "hours" or "a week"
+    unseen: str = ""  # shown, with no level, when there were enough chats but nothing to count: the feature may not fit the work
     once: bool = False  # for `percent`: once is an accident, so a percentage that stands for a single instance meets the target
 
     @property
@@ -194,8 +195,11 @@ METRICS = (
              "Chats that contain a set of steps you asked for in 2 or more chats (in any words or language), out of all chats Claude reviewed. "
              "Decided in Claude's review.", "Saves time", 10, 30, topic="routine", judged=True),
     _number("headlessRuns", "Headless runs", AUTOMATION, "Repeatable jobs run with claude -p",
-            "Runs of claude -p or claude --print in this period: Claude asked to run one, or a session that was itself started that way.",
-            "Saves time", "runs", 4, 1, higher=True, minimum=0, direct=True),
+            "Sessions in this period that ran without anyone typing in them, started with claude -p or from an app built on the Agent "
+            "SDK, grouped into jobs by their first prompt; and GitHub workflows that run Claude, each counted as 4 runs, since it runs "
+            "on every push or schedule. claude -p that Claude ran inside a chat doesn't count. With none, there is no level: your work "
+            "may not need one. Not seen: scheduled cloud tasks, and runs with --no-session-persistence, which leave no log here. "
+            "Needs 5 chats.", "Saves time", "runs", 4, 1, higher=True, direct=True, unseen="Not seen yet"),
     _percent("modelFit", "Model fit", AUTOMATION, "Short, simple sessions run on a top model",
              "Sessions with 3 messages or fewer and 2 changed files or fewer, where every answer came from an Opus, Fable or Mythos model and Claude's review calls the work simple, out of all sessions with 3 messages or fewer and 2 changed files or fewer.",
              "Saves usage", 10, 30, strict=True, ease=0.7, mixed=True),
@@ -325,7 +329,8 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
     """
     target = final_label(metric)
     if value is None or total < metric.minimum:
-        return {"enough": False, "now": "Not enough data yet", "next": None, "nextValue": None, "target": target, "met": False}
+        now = metric.unseen if value is None and metric.unseen and total >= metric.minimum else "Not enough data yet"
+        return {"enough": False, "now": now, "next": None, "nextValue": None, "target": target, "met": False}
     highest = {PERCENT: 100, LEVEL: 2, NUMBER: math.inf}[metric.kind]
     if not _is_number(value) or not 0 <= value <= highest:
         raise ValueError(f"Invalid value for {metric.id}")

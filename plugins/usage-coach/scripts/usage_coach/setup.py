@@ -30,6 +30,7 @@ class Setup:
     features: list[str] = field(default_factory=list)  # the ones that are set up, not used in a chat
     applies: list[str] = field(default_factory=lambda: list(FEATURES))
     skills: list[str] = field(default_factory=list)  # the person's own skills and installed plugins, not built-in ones
+    ci_jobs: list[dict[str, Any]] = field(default_factory=list)  # GitHub workflows that run Claude: the file's name and its project
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -121,10 +122,36 @@ def read_custom_skills(claude: Path, projects: list[dict[str, Any]]) -> list[str
     return [name for name in dict.fromkeys(names) if name and COACH not in name]
 
 
+# A workflow step that runs Claude: the Claude Code GitHub Action, or claude -p / --print in a command. Read line by line,
+# so a comment or a word in another step's text doesn't count.
+_CLAUDE_IN_CI = re.compile(r"anthropics/claude-code(?:-base)?-action|^[^#]*\bclaude\b(?:\s+\S+)*?\s+(?:-p|--print)\b", re.MULTILINE)
+WORKFLOW_LIMIT = 1_000_000  # bytes: a workflow file is small; anything bigger is not read
+
+
+def read_ci_jobs(projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The GitHub workflows of each project's repository that run Claude. Only file names are kept."""
+    found: dict[Path, dict[str, Any]] = {}
+    for project in projects:
+        root = git_root(project["folder"])
+        folder = Path(root or project["folder"], ".github", "workflows")
+        try:
+            files = sorted(path for path in folder.iterdir() if path.suffix in (".yml", ".yaml") and path.is_file())
+        except OSError:
+            continue
+        for path in files:
+            try:
+                if path.stat().st_size > WORKFLOW_LIMIT or not _CLAUDE_IN_CI.search(path.read_text(encoding="utf-8", errors="replace")):
+                    continue
+            except OSError:
+                continue
+            found.setdefault(path.resolve(), {"file": f".github/workflows/{path.name}", "where": project["name"]})
+    return list(found.values())
+
+
 def read_setup(claude: Path, projects: list[dict[str, Any]], everything: bool) -> Setup:
     rules, files = read_rules(claude, projects), read_memory_files(claude, projects)
     has = {MEMORY: bool(files), HOOKS: any(any(_dict(settings.get("hooks")).values()) for settings in _settings(claude, projects)), ALLOW: bool(rules),
            WORKTREES: any(_is_worktree(project["folder"]) for project in projects)}
     in_git = any(git_root(project["folder"]) for project in projects)
     return Setup(rules, read_servers(claude, projects, everything), files, [name for name in FEATURES if has.get(name)], [name for name in FEATURES if in_git or name != WORKTREES],
-                 read_custom_skills(claude, projects))
+                 read_custom_skills(claude, projects), read_ci_jobs(projects))

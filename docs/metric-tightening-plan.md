@@ -94,7 +94,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | A1 | Power features used | E | Done (22 Dec) |
 | A2 | Repeated steps | J + H | Done (22 Dec) |
 | A3 | Skills and hooks in use | — | Retired (22 Dec) |
-| A4 | Headless runs | E | Not started |
+| A4 | Headless runs | E | Done (22 Dec) |
 | A5 | Model fit | E | Not started |
 | R1 | Work committed | E | Not started |
 | R2 | Time to result | E | Not started |
@@ -410,6 +410,27 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### A4 · Headless runs (agreed 22 Dec 2026)
+
+Judged by kind of user. Retiring was offered (blind to CI, cloud tasks and runs that keep no log; Claude's own test runs counted; repeats A1) and declined: tightened instead, to see what can be seen and not mark anyone down for a job their work may not need.
+
+| Field | Decision |
+|---|---|
+| Source, method | Logs + Config · E (was Logs · E) |
+| Unit | Headless runs of the person's own jobs: sessions that ran without anyone typing, started with `claude -p` or from an app built on the Agent SDK (entry point `sdk-cli`, `sdk-ts` or `sdk-py`; the desktop app and terminal are `claude-desktop` and `cli`), grouped into jobs by their first prompt (case and spacing ignored). A GitHub workflow that runs Claude (`anthropics/claude-code-action`, or `claude … -p/--print` in a step, not in a comment) counts as a job in use, 4 runs. Not counted any more: `claude -p` that Claude ran inside a chat (a test or a one-off, and the shell parser also read heredoc text as commands) |
+| Bands | PDF's, unchanged: 1–3 runs Practicing, 4 or more Advanced (so a CI workflow is Advanced) |
+| No headless use | **No level**, "Not seen yet", left out of the card's average (was Basic). Chosen 22 Dec: the work may not need a job. New `Metric.unseen` text in the goals code |
+| Minimum data | 5 chats (was none) |
+| Not seen, and said so | Scheduled cloud tasks, and runs with `--no-session-persistence`: neither leaves a local log |
+| Cost | Where A2 found repeated steps: "You also asked for the same steps again in other chats (33% in Repeated steps): steps that need no decisions can run as a job too." Shown only with a level, since code can't tell which routine needs no decisions |
+| Evidence | One per job, most runs first, on its latest run: "Your job "Summarise the merged PRs" ran 2 times from 1 Dec to 8 Dec, with claude -p. Run it on a schedule, or in CI, so it runs without you." CI workflows are named in `why` (they have no chat to point at) |
+| Advice | "Run a job on a schedule (cron or a scheduled task) or in CI, so it runs without you." |
+| A1 | Its headless count uses the same rule: a headless session, or a CI workflow that runs Claude |
+| Collect | Setup reads `.github/workflows/*.yml` / `*.yaml` at each project's git root, file names only (no secrets, no step text kept); files over 1 MB are skipped. Needs a new collect, 0 tokens |
+| Version | Metric version 39; review version stays 4 |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/a4_v39_after.py`). Month, 90 chats: 0 headless sessions (all 111 chats are `claude-desktop`), no workflow that runs Claude in any of the 11 projects: **Not seen yet, no level** (was 2 runs, Practicing: the coach's own end-to-end test running its review with `claude -p`, and text inside a Python heredoc read as a command). Every other metric gives the same result as before |
+| Found in passing | The shell parser (`_segments`) reads heredoc bodies as commands, which can also add false checks (C4, C5), commits (R1) and destructive commands (F4). Proposed as its own task |
 
 ### A3 · Skills and hooks in use (retired 22 Dec 2026)
 

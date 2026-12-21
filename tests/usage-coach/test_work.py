@@ -388,21 +388,16 @@ class Destructive(unittest.TestCase):
         self.assertEqual(summary["destructive"], [{"at": START + 5, "kind": "reset --hard"}])
 
 
-class HeadlessAndSkills(unittest.TestCase):
-    def test_headless(self):
-        summary = watch(bash(START, 'claude -p "hi"'), bash(START, "/usr/local/bin/claude --print x"), bash(START, "claude"),
-                        bash(START, "claude --version"))
-        self.assertEqual(summary["headlessRuns"], 2)
+class Skills(unittest.TestCase):
+    def test_claude_running_claude_p_in_a_chat_is_not_counted(self):
+        summary = watch(bash(START, 'claude -p "hi"'), bash(START, "/usr/local/bin/claude --print x"))
+        self.assertNotIn("headlessRuns", summary, "Claude's own claude -p is a test or a one-off, not the person's job (A4 counts headless sessions)")
 
     def test_skills(self):
         summary = watch(tool(START, "Skill", skill="pdf"), tool(START, "Skill", skill="usage-coach:review"), typed_skill(START, "deploy"),
                         typed_skill(START, "usage-coach:usage-coach"), typed_skill(START, "model", loaded=False),
                         [human(START, "<command-name>/deploy</command-name> pasted with no note after it")], tool(START, "Skill", skill="/pdf"))
         self.assertEqual((summary["skillsRun"], summary["skillsUsed"]), (3, ["pdf", "deploy"]), "the coach and built-in commands are left out")
-
-    def test_the_coach_refreshing_insights_is_not_a_headless_run(self):
-        summary = watch(bash(START, "cd ~ && /opt/homebrew/bin/claude -p /insights --output-format json"), bash(START, 'claude -p "weekly report"'))
-        self.assertEqual(summary["headlessRuns"], 1)
 
 
 class Robustness(unittest.TestCase):
@@ -448,7 +443,7 @@ class Robustness(unittest.TestCase):
                            (START + 2 * MINUTE, tool(START, "Edit", file_path="a.py")), (START + 3 * MINUTE, bash(START, "pytest && git commit -m x")))
         self.assertEqual(set(summary), {"edited", "firstEditAt", "lastEditAt", "checks",
                                         "editedInGit", "commits", "searches", "destructive",
-                                        "headlessRuns", "skillsRun", "skillsUsed"})
+                                        "skillsRun", "skillsUsed"})
         self.assertEqual(json.loads(json.dumps(summary)), summary)
         self.assertEqual(summary["commits"], [START + 3 * MINUTE])
         self.assertNotIn("pytest", json.dumps(summary))

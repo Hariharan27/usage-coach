@@ -105,16 +105,18 @@ A3 *Skills and hooks in use* (a custom skill ran, and a hook is set up) was reti
 |---|---|---|---|---|---|---|---|
 | A1 | Power features used | Of the 10 that leave a trace, those you chose yourself: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP, allow rules, `/compact`, headless runs. What Claude does by itself doesn't count | Logs + Config · E | 0–3 | 4–7 | 8 or more | Start with the unused feature the report names as the one that would have helped most |
 | A2 | Repeated steps | Reviewed chats where you asked for steps you also asked for in another chat, out of all reviewed chats | Logs · J + H | Over 30% | Over 10% to 30% | 10% or less | Turn the steps into a skill, such as `/release-notes`: in the project's `.claude/skills`, or `~/.claude/skills` if it fits every project |
-| A4 | Headless runs | Repeatable jobs run with `claude -p` | Logs · E | None | Used at least once | Used 4 or more times *(proposed)* | Run a weekly report with `claude -p "…"` or a scheduled task |
+| A4 | Headless runs | Runs of your own jobs: sessions started with `claude -p` or the Agent SDK, grouped into jobs by their first prompt; a GitHub workflow that runs Claude counts as 4. With none, no level (your work may not need one) | Logs + Config · E | — | 1 to 3 runs | 4 or more *(proposed)* | Run a weekly report with `claude -p "…"` on a schedule, or in CI |
 | A5 | Model fit | Short, simple sessions (3 messages or fewer, 2 files or fewer) run on a top model | Logs · E | Over 30% | 10% to 30% | Under 10% | Use the everyday model for routine work; `/model` at the start |
 
 **What each finding shows as its cost:**
 - **A1:** for each unused feature, what going without it cost, from the metric that measures it (X6, C1, X1, M1, A2, M5), with its costliest example; for worktrees, times two chats changed one copy of a repository at once.
 - **A2:** times you typed each routine, in how many chats.
+- **A4:** with a level, the steps A2 found you asking for again, as candidates for a job.
 
 **Changed since 17 Dec:**
 - **A1:** only features you chose count: plan mode you turned on, skills you typed or wrote, subagents you asked for or wrote. Needs 5 chats. Each unused feature shows its cost and an example, costliest first.
 - **A2:** a share of reviewed chats, not a count of chats, with the same bands as M4 and M5. One example per routine, not per message, saying where to save the skill. Needs 5 reviewed chats.
+- **A4:** only your own headless sessions count (not `claude -p` Claude ran in a chat), grouped into jobs, plus GitHub workflows that run Claude. No headless use means no level, not Basic. Needs 5 chats.
 
 ## 7. Results
 

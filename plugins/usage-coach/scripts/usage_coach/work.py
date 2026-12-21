@@ -192,12 +192,6 @@ def _in_git(folder: str) -> bool:
     return any((parent / ".git").exists() for parent in (path, *path.parents))
 
 
-def _is_headless(words: list[str]) -> bool:
-    """A claude -p run. The coach's own /insights refresh is left out: it is not a job the person set up."""
-    return (bool(words) and words[0] == "claude" and any(word in {"-p", "--print"} or word.startswith("--print=") for word in words[1:])
-            and "/insights" not in words)
-
-
 # Program files: a test, lint or build can check a change to one. Docs, pages, styles and settings files are left out.
 CODE_FILES = frozenset({".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".java", ".kt", ".scala", ".go", ".rs", ".swift", ".cs",
                         ".rb", ".php", ".c", ".cc", ".cpp", ".h", ".hpp", ".sql", ".sh", ".vue", ".svelte", ".dart"})
@@ -295,7 +289,7 @@ class WorkWatch:
         self.first_edit_at: int | None = None
         self.last_edit_at: int | None = None
         self.checks: list[dict[str, Any]] = []
-        self.searches = self.headless_runs = self.skills_run = 0
+        self.searches = self.skills_run = 0
         self.skills_used: list[str] = []  # skill names, so the report can tell the person's own skills from built-in ones
         self._looking: dict[str, tuple[dict[str, Any], str]] = {}  # tool call id -> its request, and the file it read ("" for a search)
         # What Claude did for the person's latest message: whether it touched files, and how many searches it ran before
@@ -433,8 +427,6 @@ class WorkWatch:
         self.request["reads"] += len(viewed)
         if viewed and not searched:  # a search's output is already counted with the search
             self._looked(call, viewed[0] if len(viewed) == 1 else "")
-        if any(_is_headless(words) for words in segments):
-            self.headless_runs += 1
         known = _assignments(command)
         kinds = [kind for words in segments for kind in _destructive(words, known)]
         self.destructive.extend({"at": at, "kind": kind} for kind in dict.fromkeys(kinds))
@@ -469,7 +461,6 @@ class WorkWatch:
             "commits": [when for when, passed in self._commits if passed],
             "searches": self.searches,
             "destructive": [dict(entry) for entry in self.destructive],
-            "headlessRuns": self.headless_runs,
             "skillsRun": self.skills_run,
             "skillsUsed": list(self.skills_used),
         }
