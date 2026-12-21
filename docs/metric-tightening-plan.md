@@ -1,4 +1,4 @@
-# Metric tightening plan (43 sub-parameters, now 40: C2, C6 and X4 retired)
+# Metric tightening plan (43 sub-parameters, now 39: C2, C6, X4 and X5 retired)
 
 21 Dec 2026. The working plan for tightening every sub-parameter in
 [parameters-9-main-43-sub.md](parameters-9-main-43-sub.md), one at a time, before and while refactoring the `usage-coach` skill.
@@ -83,7 +83,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | X2 | Cold restarts | E | Done (22 Dec) |
 | X3 | Cache breaks | E | Done (22 Dec) |
 | X4 | Cache efficiency | — | Retired (22 Dec) |
-| X5 | Unused MCP servers | E | Not started |
+| X5 | Unused MCP servers | — | Retired (22 Dec) |
 | X6 | Side work delegated | E | Not started |
 | M1 | CLAUDE.md coverage | E | Not started |
 | M2 | CLAUDE.md health | E | Not started |
@@ -409,6 +409,16 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### X5 · Unused MCP servers (retired 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| What it was | MCP servers the person set up (`~/.claude.json`, a project's `.mcp.json`) that no chat used, out of all they set up. Account connectors and plugins left out. Bands 0% / over 0% to 50% / over 50%. Tip: turn them off with `/mcp`. No cost and no examples |
+| Real-log check (22 Dec, code only) | No servers set up by hand, so no data. All 24 servers in the chats came with the app, the Claude account or a plugin; 9 were never used. The logs record how each reached Claude (`deferred_tools_delta`, `mcp_instructions_delta`): in all 89 chats every server's tools were listed by name only. Unused ones cost about 10 to 540 tokens a chat each (Claude Data 540, Google Calendar 190, app built-ins 10 to 60): about 55k tokens in the month of 2,674M sent, mostly read from the cache (`verify-data/scripts/x5_probe.py`, `x5_servers.py`) |
+| For others (Claude Code MCP docs, 22 Dec) | "Tool search is enabled by default": tools are deferred and only names and server instructions load, so "adding more MCP servers has minimal impact on your context window". Loaded in full only for models before Opus 4, Sonnet 4 and Haiku 4.5, older Google Cloud models, Microsoft Foundry on Azure, `ENABLE_TOOL_SEARCH=false`, `auto` while all tools are under 10% of the context, `alwaysLoad`, a denied ToolSearch, `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` and HIPAA sessions |
+| Why retired | For nearly everyone an unused server costs a few hundred cached tokens a chat, so the advice saves almost nothing. Counting only servers loaded in full was offered and declined (22 Dec) |
+| Removed | The metric, its guide entry, demo text and test. The setup reader still reads server names, because Power features used (A1) counts MCP as a feature. Metric version 27. The other IDs are not renumbered |
 
 ### X4 · Cache efficiency (retired 22 Dec 2026)
 

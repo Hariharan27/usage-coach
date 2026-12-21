@@ -307,23 +307,6 @@
         "after": "Starting a new chat on the top model with a short summary"
       }
     },
-    "unusedServers": {
-      "feature": "/mcp",
-      "how": "Turn off servers you don't use",
-      "related": "/context",
-      "docs": "https://code.claude.com/docs/en/mcp#disable-a-server-without-removing-it",
-      "why": "Every connected MCP server can add its tools to each chat, which takes space and usage even when you never call it.",
-      "about": "/mcp lists your MCP servers and lets you turn one off without removing it, so you can turn it back on when you need it.",
-      "pros": [
-        "Smaller, cheaper chats",
-        "Fewer wrong tool choices",
-        "Easy to turn back on"
-      ],
-      "example": {
-        "before": "Five servers connected, two of them used",
-        "after": "The other three turned off in /mcp"
-      }
-    },
     "sideWork": {
       "feature": "Subagents",
       "how": "Ask Claude to hand wide searches and side tasks to a subagent",

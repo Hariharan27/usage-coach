@@ -8,14 +8,14 @@ Private coaching on how you use Claude Code. Usage Coach reads your own Claude C
 - the **best Claude feature** for each one, how to use it, and a link to the Claude docs
 - a separate **metric and feature guide** (`usage-coach-guide.html`, next to the report): what each metric measures and why it matters, and what its best feature is, with its pros and a before-and-after example. Click ⓘ next to any metric to open it. It holds nothing about you, so you can share it with your team
 
-It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 40 things, grouped into 9 cards:
+It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 39 things, grouped into 9 cards:
 
 | Card | What it looks at |
 | --- | --- |
 | **Prompting** (6) | Goal stated, context given, definition of done, example shown, bundled asks, long pastes |
 | **Steering** (5) | Corrections per task, long loops, early stops, correction quality, fresh restart |
 | **Planning and checking** (4) | Plan before big changes, change size, checked changes, ended green |
-| **Context** (5) | Overlong sessions, cold restarts, cache breaks, unused MCP servers, side work delegated |
+| **Context** (4) | Overlong sessions, cold restarts, cache breaks, side work delegated |
 | **Project memory** (5) | CLAUDE.md coverage, CLAUDE.md health, kept up to date, repeated instructions, repeated mistakes |
 | **Automation and model** (5) | Power features used, repeated steps, skills and hooks in use, headless runs, model fit |
 | **Results** (2) | Work committed, time to result |
@@ -54,7 +54,7 @@ If a run of `/insights` fails, your last `/insights` report is put back.
 
 ## How the numbers are made
 
-Code counts what can be counted, such as overlong sessions, projects with a CLAUDE.md, cache use, features and safety. A secret file opened inside a script can be missed, and settings managed by a company are not checked. MCP connectors from your Claude account are not counted as unused. These show an exact number.
+Code counts what can be counted, such as overlong sessions, projects with a CLAUDE.md, cache use, features and safety. A secret file opened inside a script can be missed, and settings managed by a company are not checked. These show an exact number.
 
 The rest needs understanding. Claude reads each chat from start to end and notes what slowed you down. There are no word lists, and nothing is tuned to one person, language or kind of work. These show a level (Basic, Practicing or Advanced) or the number of chats it was seen in, always with your own examples, because a percentage would look more exact than it is.
 

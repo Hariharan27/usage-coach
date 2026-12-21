@@ -129,8 +129,6 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
         if rule["tooWide"]:
             too_wide[f'{rule["file"]} for {rule["where"]}'].append(rule["rule"])
 
-    used = {(key, folder) for session in sessions for key in session.servers for folder in (session.project, None)}
-    unused = [server for server in setup.servers if (server["key"], server["folder"]) not in used]
 
     unhealthy = []
     for file in setup.memory_files:
@@ -148,8 +146,6 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     return {
         "coldRestarts": _cold_restarts(sessions, total),
         "cacheBreaks": _cache_breaks(sessions, total),
-        "unusedServers": (len(setup.servers), percent(len(unused), len(setup.servers)) or 0, SETUP_SHARE,
-                          f"No chat in this period used: {_listed([server['name'] + ' (' + server['where'] + ')' for server in unused])}."),
         "memoryCoverage": (len(projects), percent(len(projects) - len(uncovered), len(projects)),
                            # A missing file is a chance to save time, not a problem that was seen, so it counts half.
                            sum(session.project in uncovered for session in sessions) / total / 2 if total else 0, f"No CLAUDE.md in: {', '.join(uncovered.values())}."),

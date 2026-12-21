@@ -480,7 +480,6 @@ class Goals(unittest.TestCase):
             "overlong": ((30.1, "Basic"), (30, "Practicing"), (10, "Practicing"), (9.9, "Advanced")),
             "coldRestarts": ((25.1, "Basic"), (25, "Practicing"), (5, "Practicing"), (4.9, "Advanced")),
             "cacheBreaks": ((10.1, "Basic"), (10, "Practicing"), (0.5, "Practicing"), (0, "Advanced")),
-            "unusedServers": ((51, "Basic"), (50, "Practicing"), (0, "Advanced")),
             "sideWork": ((9.9, "Basic"), (10, "Practicing"), (39.9, "Practicing"), (40, "Advanced")),
             "memoryCoverage": ((49, "Basic"), (50, "Practicing"), (99, "Practicing"), (100, "Advanced")),
             "memoryHealth": ((51, "Basic"), (50, "Practicing"), (0, "Advanced")),
@@ -503,7 +502,7 @@ class Goals(unittest.TestCase):
             "changeFailure": ((30.1, "Basic"), (30, "Practicing"), (15.1, "Practicing"), (15, "Advanced")),
             "timeToRestore": ((24.1, "Basic"), (24, "Practicing"), (1, "Practicing"), (0.9, "Advanced")),
         }
-        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 40 metrics, in order")
+        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 39 metrics, in order")
         for metric, pairs in cases.items():
             for value, expected in pairs:
                 with self.subTest(metric=metric, value=value):
@@ -749,13 +748,6 @@ class Numbers(unittest.TestCase):
                                                       "For new work, start a new chat with a short summary; or /compact before you leave.")
         self.assertIn("You came back after 18 hours, and Claude read the whole chat again: about 657k tokens.", result.evidence[1].happened)
         self.assertIn("You came back after 2 hours, and Claude read the whole chat again: about 12k tokens.", result.evidence[2].happened)
-
-    def test_only_servers_that_no_chat_used_are_unused(self):
-        self.sessions[0].servers = ["mail", "files"]
-        server = lambda name, folder=None: {"name": name, "key": name, "where": "app" if folder else "all your projects", "folder": folder}
-        _, results = self.analyse(servers=[server("mail"), server("files", "/work/app"), server("files", "/work/other"), server("old")])
-        self.assertEqual((results["unusedServers"].goal["now"], results["unusedServers"].why), ("50%", "No chat in this period used: files (app), old (all your projects)."))
-        self.assertEqual(self.analyse()[1]["unusedServers"].goal["next"], "Keep it", "no servers, so none is unused")
 
     def test_memory_files_are_checked_for_length_and_repeats(self):
         file = lambda name, lines, *repeated: {"file": "CLAUDE.md", "where": name, "lines": lines, "repeated": list(repeated)}
@@ -1838,11 +1830,11 @@ class GuidePage(unittest.TestCase):
         by_card = {group: [metric.id for metric in METRICS if metric.group == group] for group in GROUPS}
         self.assertEqual(sum(map(len, by_card.values())), len(METRICS), "no metric is outside the nine cards")
         self.assertEqual({group: len(ids) for group, ids in by_card.items()}, {
-            "Prompting": 6, "Steering": 5, "Planning and checking": 4, "Context": 5, "Project memory": 5, "Automation and model": 5,
-            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 40 sub-parameters of the parameters doc")
-        self.assertEqual(len({metric.id for metric in METRICS}), 40, "metric ids are unique")
+            "Prompting": 6, "Steering": 5, "Planning and checking": 4, "Context": 4, "Project memory": 5, "Automation and model": 5,
+            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 39 sub-parameters of the parameters doc")
+        self.assertEqual(len({metric.id for metric in METRICS}), 39, "metric ids are unique")
         self.assertEqual(by_card["Safety"], ["skipPermissions", "riskyRules", "secretFiles", "destructiveCommands"])
-        self.assertEqual(by_card["Context"], ["overlong", "coldRestarts", "cacheBreaks", "unusedServers", "sideWork"])
+        self.assertEqual(by_card["Context"], ["overlong", "coldRestarts", "cacheBreaks", "sideWork"])
         self.assertFalse({"messagesPerChat", "clearPrompts", "corrections", "pastedBulk", "planning", "checking", "subagentUse"} & {metric.id for metric in METRICS},
                          "only the agreed parameters are tracked")
         self.assertEqual([metric.id for metric in METRICS], [id for ids in by_card.values() for id in ids], "metrics are listed in card order")
