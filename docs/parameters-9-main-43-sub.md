@@ -78,7 +78,7 @@ C6 *Tool errors* (tool calls that failed) was retired on 22 Dec 2026: most faile
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
 | X1 | Overlong sessions | Sessions that hit automatic compaction (examples show the tasks carried and the size reached) | Logs · E (+ J) | Over 30% | 10% to 30% | Under 10% | `/clear` between tasks; `/compact` at a natural stop |
-| X2 | Cold restarts | Sessions picked up again after the cache expired | Logs · E | Over 25% | 5% to 25% | Under 5% *(proposed)* | `/compact` before a long break, or start fresh after it |
+| X2 | Cold restarts | Sessions picked up again after the cache expired (examples show the break and the tokens read again) | Logs · E | Over 25% | 5% to 25% | Under 5% *(proposed)* | `/compact` before a long break, or start fresh after it |
 | X3 | Cache breaks | Sessions where the model was switched mid-way | Logs · E | Over 10% | Over 0% to 10% | 0% | Choose the model at the start, not mid-task |
 | X4 | Cache efficiency | Input read from the cache | Logs · E | Under 70% | 70% to under 90% | 90% or more *(proposed)* | Keep one model per session; avoid long idle gaps |
 | X5 | Unused MCP servers | Connected servers never called in the period | Config + Logs · E | Over 50% | Over 0% to 50% | 0% | Turn off unused servers with `/mcp` |

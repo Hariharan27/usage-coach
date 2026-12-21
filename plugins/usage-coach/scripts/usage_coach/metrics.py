@@ -147,7 +147,7 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
     sent, cached = sum(session.tokens_sent for session in sessions), sum(session.tokens_cached for session in sessions)
     return {
-        "coldRestarts": in_sessions([x for x in sessions if x.cold_restarts], "you went on after a break of more than an hour, and Claude had to read the whole chat again."),
+        "coldRestarts": _cold_restarts(sessions, total),
         "cacheBreaks": in_sessions([x for x in sessions if x.cache_breaks], "the model was changed partway, and Claude had to read the whole chat again."),
         "cacheEfficiency": (sum(session.requests for session in sessions), percent(cached, sent), 0, "Claude had to read more of your chats again than it should."),
         "unusedServers": (len(setup.servers), percent(len(unused), len(setup.servers)) or 0, SETUP_SHARE,
@@ -649,10 +649,41 @@ def _corrections_per_task(starts: list[Item], corrections: list[Item]) -> dict[I
     return counts
 
 
+def _tokens_text(tokens: int) -> str:
+    """A token count as a person reads it: "657k", "11.5M", or the number itself under a thousand."""
+    if tokens >= 1_000_000:
+        return f"{tokens / 1_000_000:.1f}M"
+    return f"{round_half_up(tokens / 1000)}k" if tokens >= 1000 else str(tokens)
+
+
+def _break_text(milliseconds: int) -> str:
+    """How long a break was: "18 hours", or "3 days" from two days on."""
+    hours = milliseconds / (60 * MINUTE_MS)
+    return _plural(round_half_up(hours / 24), "day") if hours >= 48 else _plural(max(round_half_up(hours), 1), "hour")
+
+
 def _minutes_text(minutes: float) -> str:
     """Rework time as a person says it: "About 7 minutes", or "Under a minute" when it rounds down to none."""
     whole = round_half_up(minutes)
     return f"About {_plural(whole, 'minute')}" if whole else "Under a minute"
+
+
+def _cold_restarts(sessions: list[Session], total: int) -> tuple[int, float | None, float, str]:
+    """Chats picked up after the cache expired, out of all chats, with the tokens Claude had to read again."""
+    cold = [session for session in sessions if session.cold_restarts]
+    times = sum(len(session.cold_restarts) for session in cold)
+    tokens = sum(found.get("tokens", 0) for session in cold for found in session.cold_details)
+    why = f"You picked up {len(cold)} of your {_plural(total, 'chat')} after a break of more than an hour, {_plural(times, 'time')} in all. "
+    why += f"Each time Claude read the whole chat again: about {_tokens_text(tokens)} tokens." if tokens else "Each time Claude read the whole chat again."
+    return total, _percent(len(cold), total), len(cold) / total if total else 0, why
+
+
+def _cold_restart(item: Item, found: dict[str, Any] | None) -> Evidence:
+    tip = "For new work, start a new chat with a short summary; or /compact before you leave."
+    if not found or not found.get("tokens"):
+        return Evidence(item, f"You went on after a break of more than an hour, so Claude had to read the whole chat again. {tip}")
+    return Evidence(item, f"You came back after {_break_text(found['gap'])}, and Claude read the whole chat again: about "
+                          f"{_tokens_text(found['tokens'])} tokens. {tip}", cost=found["tokens"])
 
 
 def _memory_fresh(projects: list[dict[str, Any]]) -> dict[str, Counted]:
@@ -694,7 +725,8 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         if metric.id == "skipPermissions":
             return [Evidence(by_turn[turn], "Claude worked on this with all permission checks off.") for session in sessions for turn in session.unchecked_turns]
         if metric.id == "coldRestarts":
-            return [Evidence(by_turn[turn], "You went on after a break of more than an hour, so Claude had to read the whole chat again.") for session in sessions for turn in session.cold_restarts]
+            return [_cold_restart(by_turn[turn], next((found for found in session.cold_details if found["turn"] == turn), None))
+                    for session in sessions for turn in session.cold_restarts]
         if metric.id == "cacheBreaks":
             return [Evidence(by_turn[found["turn"]], f'The model changed from {found["before"]} to {found["after"]}, so Claude had to read the whole chat again.') for session in sessions for found in session.cache_breaks]
         return []

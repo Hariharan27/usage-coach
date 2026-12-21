@@ -243,6 +243,15 @@ class Cache(SandboxCase):
                 later = START + minutes * MINUTE
                 [session] = self.read(human(START, "Start"), request(START, written=90), human(later, "Go on"), request(later, read, written))
                 self.assertEqual(session.cold_restarts, [session.turns[1].id] if expected else [])
+                self.assertEqual(session.cold_details, [{"turn": session.turns[1].id, "gap": minutes * MINUTE, "tokens": written}] if expected else [])
+
+    def test_each_cold_restart_keeps_its_break_and_the_tokens_read_again(self):
+        first, second = START + 2 * 60 * MINUTE, START + 20 * 60 * MINUTE  # both inside the day read
+        [session] = self.read(human(START, "Start"), request(START, written=50_000), human(first, "Go on"), request(first, 1_000, 120_000),
+                              request(first + MINUTE, 121_000, 2_000), human(second, "And this"), request(second, 0, 130_000))
+        self.assertEqual(session.cold_details, [{"turn": session.turns[1].id, "gap": 2 * 60 * MINUTE, "tokens": 120_000},
+                                                {"turn": session.turns[2].id, "gap": 18 * 60 * MINUTE - MINUTE, "tokens": 130_000}])
+        self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).cold_details, session.cold_details)
 
     def test_claude_codes_own_error_messages_are_no_model_change(self):
         later = START + 90 * MINUTE
@@ -669,8 +678,30 @@ class Numbers(unittest.TestCase):
         self.assertEqual([(results[name].goal["now"], results[name].goal["next"]) for name in ("coldRestarts", "cacheBreaks", "cacheEfficiency")], [("17%", "11% or less"), ("17%", "8% or less"), ("89%", "90% or more")])
         self.assertEqual(results["cacheBreaks"].evidence[0].happened, "The model changed from big to small, so Claude had to read the whole chat again.")
         self.assertEqual(results["coldRestarts"].evidence[0].item.turn.id, "s1t1")
+        self.assertEqual(results["coldRestarts"].evidence[0].happened, "You went on after a break of more than an hour, so Claude had to read the whole chat "
+                                                                       "again. For new work, start a new chat with a short summary; or /compact before you leave.",
+                         "older data has no break or tokens")
+        self.assertEqual(results["coldRestarts"].why, "You picked up 1 of your 6 chats after a break of more than an hour, 1 time in all. "
+                                                      "Each time Claude read the whole chat again.")
         self.assertTrue(results["cacheEfficiency"].needs_work)
         self.assertNotIn("cacheEfficiency", [result.metric.id for result in analysis.ranked], "it only supports the other two")
+
+    def test_cold_restarts_show_the_break_and_the_tokens_costliest_first(self):
+        hour = 60 * MINUTE
+        self.sessions[1].cold_restarts = ["s1t1", "s1t2"]
+        self.sessions[1].cold_details = [{"turn": "s1t1", "gap": 18 * hour, "tokens": 657_000}, {"turn": "s1t2", "gap": 90 * MINUTE, "tokens": 12_400}]
+        self.sessions[2].cold_restarts = ["s2t1"]
+        self.sessions[2].cold_details = [{"turn": "s2t1", "gap": 51 * hour, "tokens": 11_000_000}]
+        _, results = self.analyse()
+        result = results["coldRestarts"]
+        self.assertEqual((result.goal["now"], result.level["name"]), ("33%", "Basic"))
+        self.assertEqual(result.why, "You picked up 2 of your 6 chats after a break of more than an hour, 3 times in all. "
+                                     "Each time Claude read the whole chat again: about 11.7M tokens.")
+        self.assertEqual([(found.item.turn.id, found.cost) for found in result.evidence][:2], [("s2t1", 11_000_000), ("s1t1", 657_000)], "costliest first")
+        self.assertEqual(result.evidence[0].happened, "You came back after 2 days, and Claude read the whole chat again: about 11.0M tokens. "
+                                                      "For new work, start a new chat with a short summary; or /compact before you leave.")
+        self.assertIn("You came back after 18 hours, and Claude read the whole chat again: about 657k tokens.", result.evidence[1].happened)
+        self.assertIn("You came back after 2 hours, and Claude read the whole chat again: about 12k tokens.", result.evidence[2].happened)
 
     def test_only_servers_that_no_chat_used_are_unused(self):
         self.sessions[0].servers = ["mail", "files"]

@@ -80,7 +80,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | C5 | Ended green | J + E | Done (22 Dec) |
 | C6 | Tool errors | — | Retired (22 Dec) |
 | X1 | Overlong sessions | E (+ J for the task count) | Done (22 Dec) |
-| X2 | Cold restarts | E | Not started |
+| X2 | Cold restarts | E | Done (22 Dec) |
 | X3 | Cache breaks | E | Not started |
 | X4 | Cache efficiency | E | Not started |
 | X5 | Unused MCP servers | E | Not started |
@@ -379,6 +379,20 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 23; review version stays 4 |
 | Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5 and C1 to C5 give the same results). **2 of 9 reviewed chats shortened, 4 times in all: 22%, Practicing**; 1 carried 6 or more tasks. The QA chat ("can we create a branch and the use actual QA API…") held 12 tasks and was shortened 2 times at about 386k tokens, dropping about 362k each time, the first during task 2 ("can we do that with sample one for now"). The QMS chat held 5 tasks and was shortened 2 times at about 370k tokens |
 | Today (22 Dec, code only) | Month: 16 of 89 chats, 18%, Practicing. Each shortening came at about 370k tokens (one at 967k). The QA chat ("can we create a branch and the use actual QA API…") held 13 tasks and was shortened 3 times; the csa-agent chat was shortened 5 times in 62 messages |
+
+### X2 · Cold restarts (agreed 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Unit | Unchanged: chats picked up after a break of more than an hour (BREAK_MS), where Claude wrote more of the chat to the cache than it read from it, out of all chats. Short chats that are never picked up again stay in the count, since a new chat is the habit X2 rewards |
+| Bands, minimum | Unchanged: Advanced under 5%, Practicing 5% to 25%, Basic over 25%; 5 chats |
+| Why | "You picked up 31 of your 89 chats after a break of more than an hour, 68 times in all. Each time Claude read the whole chat again: about 11.5M tokens." |
+| Evidence | The message sent on return: "You came back after 18 hours, and Claude read the whole chat again: about 657k tokens. For new work, start a new chat with a short summary; or /compact before you leave." One per restart, costliest first (cost = tokens) |
+| Size floor | None. Ignoring restarts under 100k tokens only moved the month from 35% to 29%, still Basic, since nearly all restarts were on big chats |
+| Logs | Each cold restart keeps its message (`turn`), the break (`gap`, ms) and the tokens written to the cache again (`tokens`), in `Session.cold_details`. Needs a new collect (no tokens) |
+| Version | Metric version 24; review version stays 4 |
+| Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5 and X1 give the same results). **31 of 89 chats, 35%, Basic; 68 restarts, about 12.2M tokens read again.** Costliest: "the rebased branch is pushed right" (back after 10 hours, 708k), "can you create a new branch from the project IQ stage 1…" (16 hours, 666k), "can you up the porject IQ locally" (18 hours, 657k) |
+| Today (22 Dec, code only) | Month: 31 of 89 chats, 35%, Basic; 68 restarts. Raw logs: about 169k tokens read again per restart, 14.9M in all; most breaks overnight (13 to 20 hours). Costliest: "the rebased branch is pushed right" after 9.7 hours, 708k tokens |
 
 ### C6 · Tool errors (retired 22 Dec 2026)
 

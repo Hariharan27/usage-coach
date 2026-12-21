@@ -58,7 +58,7 @@ class CacheWatch:
 
     def __init__(self, seen: set[str]) -> None:
         self.read = self.sent = self.requests = 0
-        self.cold: list[int] = []  # when a chat went on after a long break
+        self.cold: list[tuple[int, int, int]] = []  # when a chat went on after a long break, how long the break was, and the tokens written again
         self.breaks: list[tuple[int, str, str]] = []  # when the model changed, from which, to which
         self.models: set[str] = set()
         self._seen = seen
@@ -105,7 +105,7 @@ class CacheWatch:
             if asked is None or asked != last[2]:
                 self.breaks.append((at, last[1], model))
         elif typed and at - last[0] > BREAK_MS:
-            self.cold.append(at)
+            self.cold.append((at, at - last[0], written))
 
 
 class ToolWatch:

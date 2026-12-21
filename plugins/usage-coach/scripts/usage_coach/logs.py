@@ -74,6 +74,7 @@ class Session:
     work: dict[str, Any] = field(default_factory=dict)  # what Claude did in the main chat: see WorkWatch.summary
     continued: bool = False  # goes on with earlier work: typed messages before the period, or copied in by a resume. Its first message here is no first request
     compactions: list[dict[str, int]] = field(default_factory=list)  # each automatic shortening: when, the tokens before, and the tokens dropped
+    cold_details: list[dict[str, Any]] = field(default_factory=list)  # each cold restart: its message, the break (ms) and the tokens read again
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -250,7 +251,11 @@ class _Watches:
         touched = dict.fromkeys((_turn_at(session, at), happened, name) for at, happened, name in self.secrets.touched)
         session.secret_files = [{"turn": turn, "happened": happened, "file": name} for turn, happened, name in touched]
         session.unchecked_turns = turns(self.unchecked)
-        session.cold_restarts = turns(self.cache.cold)
+        session.cold_restarts = turns([at for at, _, _ in self.cache.cold])
+        details: dict[str, dict[str, Any]] = {}
+        for at, gap, tokens in self.cache.cold:
+            details.setdefault(_turn_at(session, at), {"turn": _turn_at(session, at), "gap": gap, "tokens": tokens})
+        session.cold_details = list(details.values())
         session.cache_breaks = [{"turn": _turn_at(session, at), "before": before, "after": after} for at, before, after in self.cache.breaks]
         session.requests, session.tokens_sent, session.tokens_cached = self.cache.requests, self.cache.sent, self.cache.read
         session.models, session.files_changed = sorted(self.cache.models), len(self.tools.changed)
