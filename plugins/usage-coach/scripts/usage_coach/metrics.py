@@ -14,7 +14,7 @@ from .goals import CARDS, METRICS, Metric, card_level, goal_for, level_for, prog
 from .logs import Session, is_inside, is_list
 from .redact import snippet
 from .review import REPEATS, Chat, Item
-from .setup import HOOKS, MAX_LINES, MCP, MEMORY, Setup, is_connector
+from .setup import EVERYWHERE, HOOKS, MAX_LINES, MCP, MEMORY, Setup, is_connector
 from .work import is_code
 
 MINUTE_MS = 60 * 1000
@@ -125,6 +125,7 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
         return total, percent(len(found), total), len(found) / total if total else 0, f"In {len(found)} of {total} sessions, {why}"
 
     secret = [session for session in sessions if session.secret_files]
+    unchecked = [session for session in sessions if session.unchecked_turns]
     names = list(dict.fromkeys(found["file"] for session in secret for found in session.secret_files))
 
     too_wide: dict[str, list[str]] = defaultdict(list)
@@ -139,7 +140,7 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
         "riskyRules": (len(setup.rules), percent(sum(map(len, too_wide.values())), len(setup.rules)) or 0, 1,
                        "These rules let Claude run any command without asking: " + "; ".join(f"{', '.join(found)} in {place}" for place, found in too_wide.items()) + "."),
         "secretFiles": in_sessions(secret, f"Claude opened or changed a file that usually holds secrets: {_listed(names)}."),
-        "skipPermissions": in_sessions([x for x in sessions if x.unchecked_turns], "all permission checks were off, so Claude could run anything without asking."),
+        "skipPermissions": (total, percent(len(unchecked), total), len(unchecked) / total if total else 0, _skip_why(unchecked, total, setup)),
     }
 
 
@@ -336,6 +337,48 @@ def _result_why(reached: int, middle: float | None, never: int) -> str:
         why += (f" {_plural(never, 'more chat')} changed files and never reached a passing check or a commit: "
                 "Checked changes shows where no check was run.")
     return why.strip()
+
+
+def _unchecked_work(session: Session) -> tuple[int, int, list[str]]:
+    """F1: in a chat's messages sent with permission checks off, the messages, the files Claude changed, and the dangerous
+    commands it ran (F4's kinds). A command belongs to the latest message sent before it."""
+    off = set(session.unchecked_turns)
+    files = {path for turn in session.turns if turn.id in off for path in turn.work.get("edited", [])}
+
+    def sent_with_checks_off(at: Any) -> bool:
+        before = [turn for turn in session.turns if isinstance(at, int) and turn.at <= at]
+        return bool(before) and max(before, key=lambda turn: turn.at).id in off
+
+    kinds = [entry["kind"] for entry in session.work.get("destructive", []) if sent_with_checks_off(entry.get("at"))]
+    return len(off), len(files), list(dict.fromkeys(kinds))
+
+
+def _skip_why(unchecked: list[Session], total: int, setup: Setup) -> str:
+    """F1's finding: where a setting turns the checks off, and what Claude did with them off."""
+    why = "".join(f"{entry['file']} {'in your own settings' if entry['where'] == EVERYWHERE else 'in ' + entry['where']} sets defaultMode to "
+                  "bypassPermissions, so every chat there starts with permission checks off. " for entry in setup.bypass_defaults)
+    if not unchecked:
+        return why.strip()
+    done = [_unchecked_work(session) for session in unchecked]
+    messages, files = sum(found[0] for found in done), sum(found[1] for found in done)
+    kinds = list(dict.fromkeys(kind for found in done for kind in found[2]))
+    why += (f"In {len(unchecked)} of your {_plural(total, 'chat')}, permission checks were off for {_plural(messages, 'message')}, "
+            f"and Claude changed {_plural(files, 'file')} without asking.")
+    if kinds:
+        why += f" It also ran {_listed(kinds)} with no check (Destructive commands)."
+    return why
+
+
+def _skip_evidence(sessions: list[Session], by_turn: dict[str, Item]) -> list[Evidence]:
+    """F1: one example per chat, most files changed first, on its first message sent with the checks off."""
+    found = []
+    for session in (session for session in sessions if session.unchecked_turns):
+        messages, files, kinds = _unchecked_work(session)
+        did = f"Claude changed {_plural(files, 'file')} without asking" if files else "Claude could have run anything without asking"
+        ran = f", and ran {_listed(kinds)}" if kinds else ""
+        happened = f'"{snippet(session.turns[0].text.strip(), QUOTE_LIMIT)}": {_plural(messages, "message")} with permission checks off; {did}{ran}.'
+        found.append(Evidence(by_turn[session.unchecked_turns[0]], happened, files + len(kinds) * 10))
+    return sorted(found, key=lambda evidence: -evidence.cost)
 
 
 def _work_committed(in_git: list[Session], uncommitted: list[Session], by_turn: dict[str, Item], share: float) -> Counted:
@@ -1039,7 +1082,7 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         if metric.id == "secretFiles":
             return [Evidence(by_turn[found["turn"]], f'Claude {found["happened"]} {found["file"]}.') for session in sessions for found in session.secret_files]
         if metric.id == "skipPermissions":
-            return [Evidence(by_turn[turn], "Claude worked on this with all permission checks off.") for session in sessions for turn in session.unchecked_turns]
+            return _skip_evidence(sessions, by_turn)
         if metric.id == "coldRestarts":
             return [_cold_restart(by_turn[turn], next((found for found in session.cold_details if found["turn"] == turn), None))
                     for session in sessions for turn in session.cold_restarts]

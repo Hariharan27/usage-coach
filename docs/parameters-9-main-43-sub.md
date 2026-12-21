@@ -141,10 +141,16 @@ Safety caps the overall level: **Practicing** needs F1 at none; **Advanced** nee
 
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
-| F1 | Skip-permissions mode | Sessions with all permission checks off | Logs · E | Any | None | None | Use auto mode or allow rules instead |
+| F1 | Skip-permissions mode | Chats with all permission checks off (`bypassPermissions`), and settings files whose `defaultMode` turns it on | Logs + Config · E | Any | None | None | Use auto mode or allow rules instead; remove `defaultMode: bypassPermissions`; teams: `disableBypassPermissionsMode` in managed settings |
 | F2 | Risky allow rules | Rules that let Claude run any command, such as `Bash(*)` | Config · E | Any | Any | None | Allow only the exact commands used |
 | F3 | Secret files touched | Sessions that read or changed `.env` or key files | Logs · E | Any | Any | None | Add a `Read` deny rule for those files |
 | F4 | Destructive commands | `rm -rf`, force push or `git reset --hard` run by Claude (not counted: temp folders, build output such as `node_modules` or `dist`, and `--force-with-lease`) | Logs · E | Any | Any | None | Add deny rules for these commands |
+
+**What each finding shows as its cost:**
+- **F1:** what Claude did with the checks off: messages, files changed and dangerous commands run, one chat each, riskiest first.
+
+**Changed since 17 Dec:**
+- **F1:** one example per chat instead of one per message, with what Claude did unchecked; a settings file that turns the mode on is named, with how to turn it off for a team.
 
 ## 9. Delivery (DORA)
 

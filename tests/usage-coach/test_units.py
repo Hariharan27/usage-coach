@@ -27,7 +27,7 @@ from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
 from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name
-from usage_coach.setup import FEATURES, Setup, model_set_by_org, read_ci_jobs, read_custom_skills, read_setup, repeated_lines, server_key
+from usage_coach.setup import FEATURES, Setup, model_set_by_org, read_bypass_defaults, read_ci_jobs, read_custom_skills, read_setup, repeated_lines, server_key
 from usage_coach.store import CoachError, Store
 
 HOUR = 60 * MINUTE
@@ -1745,6 +1745,53 @@ class ManagedModel(SandboxCase):
                                    request(START + 1, read=1000, written=200, fresh=30, name="r1"), request(START + 2, read=1200, written=50, fresh=5, name="r2")])
         [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
         self.assertEqual((session.requests, session.tokens), (2, 2485), "each model call once, however many lines it takes")
+
+
+class SkipPermissions(SandboxCase):
+    """F1 Skip-permissions mode: what Claude did with the checks off, one example per chat, and settings that turn it on."""
+
+    def results(self, setup=None):
+        sessions = [make_session(f"s{i}", [f"s{i}t0", f"s{i}t1", f"s{i}t2"]) for i in range(5)]
+        for index, session in enumerate(sessions):
+            for step, turn in enumerate(session.turns):
+                turn.at = START + step * 10 * MINUTE
+                turn.work = {**turn.work, "edited": [f"/w/{index}/{step}.py"]}
+        sessions[1].unchecked_turns = ["s1t1", "s1t2"]
+        sessions[1].turns[2].work["edited"] = ["/w/1/1.py", "/w/1/x.py", "/w/1/y.py"]
+        sessions[3].unchecked_turns = ["s3t0"]
+        sessions[3].work = work_summary(destructive=[{"at": START + MINUTE, "kind": "rm -rf"}, {"at": START + 25 * MINUTE, "kind": "a force push"}])
+        chats = chats_from(sessions)
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, setup or Setup())
+        return {result.metric.id: result for result in analysis.results}["skipPermissions"]
+
+    def test_what_claude_did_with_the_checks_off(self):
+        result = self.results()
+        self.assertEqual((result.goal["now"], result.level["name"]), ("40%", "Basic"))
+        self.assertEqual(result.why, "In 2 of your 5 chats, permission checks were off for 3 messages, and Claude changed 4 files without asking. "
+                                     "It also ran rm -rf with no check (Destructive commands).",
+                         "only the files and commands of messages sent with the checks off; the force push came after them")
+        self.assertEqual([found.happened for found in result.evidence], [
+            '"text s3t0": 1 message with permission checks off; Claude changed 1 file without asking, and ran rm -rf.',
+            '"text s1t0": 2 messages with permission checks off; Claude changed 3 files without asking.'], "one per chat, the riskiest first")
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s3t0", "s1t1"], "on the chat's first message with the checks off")
+
+    def test_a_setting_that_turns_it_on_is_named_first(self):
+        setup = Setup(bypass_defaults=[{"file": "settings.json", "where": "all your projects"}, {"file": "settings.local.json", "where": "app"}])
+        self.assertTrue(self.results(setup).why.startswith(
+            "settings.json in your own settings sets defaultMode to bypassPermissions, so every chat there starts with permission checks off. "
+            "settings.local.json in app sets defaultMode to bypassPermissions, so every chat there starts with permission checks off. In 2 of your 5 chats"))
+
+    def test_settings_with_default_mode_bypass_are_found(self):
+        claude, app = self.root / "claude", self.root / "app"
+        (claude).mkdir()
+        (app / ".claude").mkdir(parents=True)
+        (claude / "settings.json").write_text(json.dumps({"permissions": {"defaultMode": "bypassPermissions"}}))
+        (app / ".claude" / "settings.local.json").write_text(json.dumps({"permissions": {"defaultMode": "bypassPermissions"}}))
+        (app / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"defaultMode": "auto"}}))
+        projects = [{"folder": str(app), "name": "app"}, {"folder": str(app), "name": "app"}, {"folder": str(self.root / "gone"), "name": "gone"}]
+        self.assertEqual(read_bypass_defaults(claude, projects), [{"file": "settings.json", "where": "all your projects"}, {"file": "settings.local.json", "where": "app"}])
+        (claude / "settings.json").write_text("{broken")
+        self.assertEqual(read_bypass_defaults(claude, projects[2:]), [], "a broken or missing file is skipped")
 
 
 class HeadlessRuns(SandboxCase):

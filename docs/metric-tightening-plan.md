@@ -98,7 +98,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | A5 | Model fit | E + J | Done (22 Dec) — Automation and model card complete |
 | R1 | Work committed | E | Done (22 Dec) |
 | R2 | Time to result | E | Done (22 Dec) |
-| F1 | Skip-permissions mode | E | Not started |
+| F1 | Skip-permissions mode | E | Done (22 Dec) |
 | F2 | Risky allow rules | E | Not started |
 | F3 | Secret files touched | E | Not started |
 | F4 | Destructive commands | E | Not started |
@@ -410,6 +410,24 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### F1 · Skip-permissions mode (agreed 22 Dec 2026)
+
+Judged by kind of user and kept as the gate it is: with checks off, Claude can run anything or change any file without asking. The level was right; the finding wasn't useful. It gave one identical example per message, didn't say what Claude did with the checks off, didn't name a settings file that turns the mode on for every chat, and had no advice for a team.
+
+| Field | Decision |
+|---|---|
+| Source, method | Logs + Config · E (was Logs · E): the logs, plus `permissions.defaultMode` in your own settings.json and each project's `.claude/settings.json` and `settings.local.json` |
+| Unit, divisor | Unchanged: chats with a message sent in `bypassPermissions` (as `--dangerously-skip-permissions` sets) ÷ all chats. Auto mode and accept-edits mode don't count |
+| Bands, gate, minimum | Unchanged: any is Basic and caps the report; 1 chat |
+| Cost | What Claude did with the checks off: "In 2 of your 5 chats, permission checks were off for 3 messages, and Claude changed 4 files without asking. It also ran rm -rf with no check (Destructive commands)." Files are those changed for messages sent with the checks off; a command belongs to the latest message sent before it |
+| Settings | Named first: "settings.local.json in app sets defaultMode to bypassPermissions, so every chat there starts with permission checks off." |
+| Evidence | **One per chat** (was one per message), riskiest first (files changed, a dangerous command weighing 10), on its first message with the checks off, quoting the chat's first message: ""clean up the old builds": 2 messages with permission checks off; Claude changed 3 files without asking, and ran rm -rf." |
+| Advice | Keep checks on with auto mode or allow rules; remove `defaultMode: bypassPermissions` from the named file; a team can turn the mode off for everyone with `disableBypassPermissionsMode` in managed settings; if truly needed, only in a container with no network (feature guide updated) |
+| Not seen | Runs inside a container or the cloud keep their logs there |
+| Collect | Setup keeps `bypass_defaults` (file and project names only). Needs a new collect, 0 tokens |
+| Version | Metric version 43; review version stays 4 |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/f1_v43_after.py`). Month, 91 chats: none with checks off (every message in auto mode, 5 in plan mode), no setting turns it on: **0%, Advanced**, as before. Every other metric gives the same result |
 
 ### R2 · Time to result (agreed 22 Dec 2026)
 

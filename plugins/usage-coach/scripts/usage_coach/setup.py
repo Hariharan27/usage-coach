@@ -32,6 +32,7 @@ class Setup:
     skills: list[str] = field(default_factory=list)  # the person's own skills and installed plugins, not built-in ones
     ci_jobs: list[dict[str, Any]] = field(default_factory=list)  # GitHub workflows that run Claude: the file's name and its project
     model_by_org: bool = False  # the organisation's managed settings set the model (`model` or `availableModels`), so the person may not choose it
+    bypass_defaults: list[dict[str, Any]] = field(default_factory=list)  # settings files that start every chat with permission checks off (F1)
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -56,6 +57,17 @@ def is_connector(key: str) -> bool:
 
 def _settings(claude: Path, projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [read_settings(claude / "settings.json"), *(read_settings(Path(project["folder"], ".claude", name)) for project in projects for name in ("settings.json", "settings.local.json"))]
+
+
+BYPASS = "bypassPermissions"
+
+
+def read_bypass_defaults(claude: Path, projects: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Settings files the person can change whose `permissions.defaultMode` turns every permission check off (F1)."""
+    places = [(claude / "settings.json", "settings.json", EVERYWHERE)]
+    places += [(Path(project["folder"], ".claude", name), name, project["name"]) for project in projects for name in ("settings.json", "settings.local.json")]
+    found = [{"file": name, "where": where} for path, name, where in places if _dict(read_settings(path).get("permissions")).get("defaultMode") == BYPASS]
+    return [entry for index, entry in enumerate(found) if entry not in found[:index]]  # a project worked in from two folders is named once
 
 
 def read_servers(claude: Path, projects: list[dict[str, Any]], everything: bool) -> list[dict[str, Any]]:
@@ -169,4 +181,4 @@ def read_setup(claude: Path, projects: list[dict[str, Any]], everything: bool) -
            WORKTREES: any(_is_worktree(project["folder"]) for project in projects)}
     in_git = any(git_root(project["folder"]) for project in projects)
     return Setup(rules, read_servers(claude, projects, everything), files, [name for name in FEATURES if has.get(name)], [name for name in FEATURES if in_git or name != WORKTREES],
-                 read_custom_skills(claude, projects), read_ci_jobs(projects), model_set_by_org())
+                 read_custom_skills(claude, projects), read_ci_jobs(projects), model_set_by_org(), read_bypass_defaults(claude, projects))

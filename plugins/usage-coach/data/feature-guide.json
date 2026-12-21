@@ -496,7 +496,7 @@
     },
     "skipPermissions": {
       "feature": "Auto mode or allow rules",
-      "how": "Keep checks on and pre-approve safe commands",
+      "how": "Keep checks on and pre-approve safe commands. Remove defaultMode bypassPermissions from your settings; a team can turn the mode off for everyone with disableBypassPermissionsMode in managed settings. If you truly need it, use it only in a container with no network",
       "related": "Sandboxing",
       "docs": "https://code.claude.com/docs/en/permission-modes",
       "why": "With permission checks off, Claude can run any command or change any file without asking, including ones that can't be undone.",
