@@ -2,3 +2,6 @@
 # Original handover archive; its contents are in docs/
 Claude-Usage-Coach-docs-*.zip
 __pycache__/
+
+# Folders the offline demo test makes and removes
+.demo-test-*/
