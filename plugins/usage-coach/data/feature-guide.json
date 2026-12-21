@@ -88,15 +88,15 @@
     },
     "longPastes": {
       "feature": "@file",
-      "how": "Point to the file and say what to look for",
+      "how": "Point to the file and ask for the part you need; for a document needed in full, use a subagent or start fresh",
       "related": "Subagents",
       "docs": "https://code.claude.com/docs/en/best-practices#write-a-specific-prompt",
-      "why": "A long pasted text stays in the chat, so it adds to the usage of every later message and leaves less room for the work.",
-      "about": "Typing @ and a file name lets Claude open the file itself and read just what it needs. Say what to look for, so it doesn't read more than it has to.",
+      "why": "A long pasted text stays in the chat, so Claude reads it again with every later message, and it leaves less room for the work. Reading a whole file has the same effect, so the saving comes from reading only what is needed.",
+      "about": "Typing @ and a file name lets Claude open the file itself. Ask a specific question, so it searches and reads only the part it needs: asking it to read the whole file costs the same as pasting it. When Claude must read a whole document, a subagent can read it in its own context and send back only the answer, or Claude can write a short summary so you go on in a fresh chat.",
       "pros": [
-        "Keeps the chat short and cheaper",
+        "Only the part that is needed enters the chat",
         "Claude sees the real, current file",
-        "Works for logs, documents and code alike"
+        "A subagent or a fresh chat keeps a long document out of later messages"
       ],
       "example": {
         "before": "Pasting 400 lines of a log into the chat",

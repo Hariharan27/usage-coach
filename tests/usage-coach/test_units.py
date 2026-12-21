@@ -808,10 +808,13 @@ class PromptingCard(SandboxCase):
             turn.pasted, turn.paste_chars, turn.paste_kind = True, chars, kind
         result = self.results(sessions)["longPastes"]
         self.assertEqual([(found.item.turn.id, found.happened) for found in result.evidence], [
-            ("s1t2", "A long text (about 1,000 tokens) was pasted here, and Claude read it again with 7 later messages: about 7,000 tokens."),
-            ("s0t8", "A long log (about 2,000 tokens) was pasted here, and Claude read it again with 1 later message: about 2,000 tokens."),
-            ("s2t9", "A long piece of code (about 3,000 tokens) was pasted here.")])
-        self.assertEqual(result.why, "3 messages held a very long paste, which Claude reads again with every later message in the chat: about 9,000 tokens in all.")
+            ("s1t2", "A long text (about 1,000 tokens) was pasted here, and Claude read it again with 7 later messages: about 7,000 tokens. "
+                     "Next time, have a subagent read it and send back only the answer, or summarise it and go on in a fresh chat."),
+            ("s0t8", "A long log (about 2,000 tokens) was pasted here, and Claude read it again with 1 later message: about 2,000 tokens. "
+                     "Next time, point to the file with @ and ask for the part you need."),
+            ("s2t9", "A long piece of code (about 3,000 tokens) was pasted here. Next time, point to the file with @ and ask for the part you need.")])
+        self.assertEqual(result.why, "3 messages held a very long paste, which Claude reads again with every later message in the chat: about 9,000 tokens in all. "
+                                     "Most of that comes from the cache, which costs less than new input, but it still fills the chat.")
 
     def test_a_long_paste_is_a_log_code_or_a_document(self):
         log = "\n".join(f"16:12:{i:02d} [INFO] step {i}" for i in range(30)) + "\nTraceback (most recent call last):\n  File \"a.py\", line 3, in x"

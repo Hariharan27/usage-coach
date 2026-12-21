@@ -21,6 +21,11 @@ MAX_NAMES = 5
 QUICK_MESSAGES = 3
 CHARACTERS_PER_TOKEN = 4  # a rough rule for English text and code
 PASTE_KINDS = {"log": "log", "code": "piece of code", "document": "text"}
+# What to do next time, for each kind: reading a whole file costs the same as pasting it, so the saving comes from reading
+# only the part that is needed, or from keeping a document that must be read whole out of the later messages.
+PASTE_NEXT = {"log": "Next time, point to the file with @ and ask for the part you need.",
+              "code": "Next time, point to the file with @ and ask for the part you need.",
+              "document": "Next time, have a subagent read it and send back only the answer, or summarise it and go on in a fresh chat."}
 QUICK_FILES = 2
 WRONG_TURNS = ("steering", "loop", "plan")  # notes about work that went the wrong way while the person could still stop it
 BIG_CHANGE = 4  # files: a change this size deserves a plan first
@@ -201,7 +206,8 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
         tokens, later = reread(session, turn)
         what = PASTE_KINDS.get(turn.paste_kind, "text")
         happened = (f"A long {what} (about {tokens:,} tokens) was pasted here" +
-                    (f", and Claude read it again with {_plural(later, 'later message')}: about {tokens * later:,} tokens." if later else "."))
+                    (f", and Claude read it again with {_plural(later, 'later message')}: about {tokens * later:,} tokens." if later else ".") +
+                    " " + PASTE_NEXT.get(turn.paste_kind, PASTE_NEXT["document"]))
         return Evidence(by_turn[turn.id], happened, tokens * later)
 
     reread_total = sum(tokens * later for tokens, later in (reread(session, turn) for session, turn in pasted))
@@ -249,7 +255,8 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     return {
         "longPastes": (len(messages), _percent(len(pasted), len(messages)), share({session for session, _ in pasted}),
                        f"{_plural(len(pasted), 'message')} held a very long paste, which Claude reads again with every later message in the chat"
-                       + (f": about {reread_total:,} tokens in all." if reread_total else "."),
+                       + (f": about {reread_total:,} tokens in all. Most of that comes from the cache, which costs less than new input, "
+                          "but it still fills the chat." if reread_total else "."),
                        [paste_found(session, turn) for session, turn in pasted]),
         "planFirst": (len(big), _percent(len(big) - len(unplanned), len(big)), share(unplanned),
                       f"In {len(unplanned)} of {len(big)} sessions that changed {BIG_CHANGE} or more files, Claude started changing them without a plan.",

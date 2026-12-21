@@ -186,7 +186,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Bands | Basic over 5% · Practicing 1% to 5% · Advanced under 1% (*proposed*) |
 | Minimum data | 5 messages |
 | Impact link | Tokens re-read: the paste's size (about 4 characters a token) times the typed messages that came after it in the chat. The finding gives the total; each example gives its own |
-| Evidence | Each paste with its kind, size and re-read cost, the costliest first. Advice by kind: log or code → point to the file with @; document → save it as a file and use @, or give the link; many later messages → start a fresh chat once the pasted part is done |
+| Evidence | Each paste with its kind, size and re-read cost, the costliest first, and a next step by kind. **Updated 21 Dec:** reading a whole file costs the same as pasting it, so the saving comes from reading only the needed part. Log or code → point to the file with @ and ask for the part you need. Document needed in full → a subagent reads it and sends back only the answer, or summarise it and go on in a fresh chat. The total notes that re-read context mostly comes from the cache, which costs less than new input |
 | Versions | Metric version raised; review version stays 4 |
 | Real-log check (21 Dec) | Code only, no tokens. 1,607 messages, 7 long pastes: **0.4%, Advanced**. Re-read cost about **154k tokens** in all; the requirements document alone about 104k (1,330 tokens × 78 later messages). Kinds: 6 documents (web pages, forms, write-ups), 1 log, all detected right. Some pastes are short in characters but count by their 60+ lines |
 
