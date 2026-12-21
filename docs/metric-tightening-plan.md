@@ -39,6 +39,12 @@ their logs, with a rewrite that shows how to use Claude better next time.
 - Check a metric on a sample of about 5 pages, not the whole month, unless the rule needs it.
 - Keep check data in a folder that lasts (not the session scratchpad), so review answers are not lost: `verify-data/` beside the repo, outside git.
 
+## Saved for the one-time review raise
+
+Review-guide changes that need every chat read again. They wait until all the judged metrics are tightened, then go in together with one raise of the review version.
+
+- **S4 (21 Dec):** give every message sent right after a stop (Esc or a refused tool) a `correction` line, `clear` or `vague`. Today such a message often has none, so S3 counts it as a redirect but S4 can't judge how clear it was.
+
 ## Order
 
 We go card by card, in the report's order:
@@ -57,7 +63,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | S1 | Corrections per task | J + E | Done (21 Dec) |
 | S2 | Long loops | J + E | Done (21 Dec) |
 | S3 | Early stops | J + E | Done (21 Dec) |
-| S4 | Correction quality | J | Not started |
+| S4 | Correction quality | J | Done (21 Dec) |
 | S5 | Fresh restart | E | Not started (also: its examples quote the chat's first message, not the third correction; found in P4) |
 | C1 | Plan before big changes | E | Not started |
 | C2 | Explore before edit | E | Not started |
@@ -244,4 +250,21 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Versions | Metric version raised to 14; review version stays 4 |
 | Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **2 of 6 redirects stopped early: 33%, Practicing** (was "Not enough data yet": 3 chats with a stop, and no wrong-turn notes, so the 7 corrections were not seen). Stopped: "i want to do only the ai side…" (Claude: "Config is in. Now the schemas and generator.") and "no i want the game instruction to be preserved…"; neither had a correction line. Left out: the stop before the QMS chat's first message, and 3 corrections after rounds under a minute. Rounds let finish: **27 minutes**; the longest 11 minutes, before "the expectation is collect the stage 1 fields…". Month: 14 stops in 11 of 87 chats |
 | Tests | Stopped redirects counted with or without a correction line; first-message stops and stops before a new task left out; corrections after short rounds left out; corrections on a chat's first message have no round; bands; cost line and comparison rules; examples longest first; not enough redirects shows no number |
+
+### S4 · Correction quality (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: the review's existing `correction N: clear|vague` lines, P1's `task` lines, and Claude's reply before each correction (`Turn.before`) |
+| Method | J, unchanged. No new review question, so the review version stays 4 |
+| Unit and denominator | Every correction line, unchanged |
+| Rubric | Unchanged: `clear` says what is wrong and what is expected ("Not that: empty lists must return []"); `vague` only says it is wrong ("no", "still broken") |
+| Bands | Basic under 40% · Practicing 40% to under 70% · Advanced 70% or more (*proposed*), unchanged |
+| Minimum data | 5 corrections |
+| Impact link | Whether the same task needed another correction afterwards (each correction belongs to the latest task before it, as in S1). How often that happened after a vague correction against after a clear one; shown only with 5 or more of each and when vague did worse. A correction with no task before it has no follow-up |
+| Evidence | Each vague correction, with what Claude had just said, and whether you then had to correct Claude again on that task; those that needed another correction first. The report rewrites it as a clear correction (unchanged) |
+| Left for later | Messages right after a stop that have no correction line are not judged; see "Saved for the one-time review raise" |
+| Versions | Metric version raised to 15; review version stays 4 |
+| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **6 of 7 corrections clear: 86%, Advanced** (unchanged). The one vague correction, "but it is not showing that now", is now shown after Claude's reply ("Yes, it's still playable. Gmail users can click the attachment…"); no correction followed it. With 1 vague correction the cost line doesn't show, so it is checked by the unit tests only |
+| Tests | Clear share and bands; follow-up per task; comparison only with enough on each side and a real gap; Claude's reply quoted and left out when there is none; examples with a follow-up first |
 

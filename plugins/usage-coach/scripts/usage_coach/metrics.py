@@ -37,6 +37,7 @@ MAX_FILES_SHOWN = 3
 COMPARE_MINIMUM = 5  # tasks needed on each side before the cost with and without a goal, or a file, is compared
 PER_TASKS = 10  # corrections are shown per 10 tasks, so one decimal is enough: "2.5 per 10 tasks"
 QUOTE_LIMIT = 60  # characters of a correction quoted in an example
+REPLY_LIMIT = 100  # characters of Claude's reply quoted before a vague correction
 MAX_QUOTES = 3  # corrections quoted for one task
 LOOP_CORRECTIONS = 3  # corrections on one task that make a long loop: after 2 that don't work, a fresh start is better
 STOPPABLE_MS = MINUTE_MS  # a round of Claude's this long gave the person time to stop it before correcting it
@@ -408,6 +409,22 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         return Evidence(item, f"You let Claude finish a round of {_plural(round_half_up(minutes), 'minute')} before this correction. "
                               "Pressing Esc as soon as it went the wrong way could have saved part of it.", cost=minutes)
 
+    # Correction quality: whether the same task needed another correction afterwards, after a vague one and after a clear one.
+    followed = {correction for correction, task in owned.items() if any(later.number > correction.number for later in rework[task])}
+    clear_items = [item for item, clear in corrections if clear]
+    quality_why = f"{len(vague)} of {_plural(len(corrections), 'correction')} said something was wrong, but not what was expected."
+    if min(len(clear_items), len(vague)) >= COMPARE_MINIMUM:
+        after_vague, after_clear = (_percent(sum(item in followed for item in found), len(found)) for found in (vague, clear_items))
+        if after_vague > after_clear:
+            quality_why += (f" After a vague one, the task needed another correction {round_half_up(after_vague)}% of the time, "
+                            f"against {round_half_up(after_clear)}% after a clear one.")
+
+    def vague_correction(item: Item) -> Evidence:
+        reply = snippet(item.turn.before, REPLY_LIMIT)
+        said = f' Claude had just said: "{reply}".' if reply else ""
+        again = " You then had to correct Claude again on this task." if item in followed else ""
+        return Evidence(item, f"This correction said something was wrong, but not what was expected.{said}{again}", cost=1 if item in followed else 0)
+
     loops_why = f"{len(loops)} of the {_plural(len(tasks), 'task')} you started needed {LOOP_CORRECTIONS} or more corrections."
     if loops:
         loops_why += f" {_minutes_text(after_second)} went on the corrections after the 2nd, which a fresh start could have saved."
@@ -498,9 +515,8 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
                                   [corrected_task(task) for task in corrected_tasks]),
         "longLoops": (len(tasks), _percent(len(loops), len(tasks)), share(loops), loops_why, [looping_task(task) for task in loops]),
         "earlyStops": (redirects, _percent(len(stopped), redirects), share(let_finish), stops_why, [finished_round(item) for item in let_finish]),
-        "correctionQuality": (len(corrections), _percent(len(corrections) - len(vague), len(corrections)), share(vague),
-                              f"{len(vague)} of {_plural(len(corrections), 'correction')} said something was wrong, but not what was expected.",
-                              [Evidence(item, "This correction said something was wrong, but not what was expected.") for item in vague]),
+        "correctionQuality": (len(corrections), _percent(len(corrections) - len(vague), len(corrections)), share(vague), quality_why,
+                              [vague_correction(item) for item in vague]),
         "freshRestart": (stuck, _percent(len(restart_yes), stuck), share(first_items(restart_no)),
                          f"In {len(restart_no)} of {stuck} chats where 2 corrections still left a request wrong, a third correction was sent instead of a fresh start.",
                          [Evidence(item, "After 2 corrections that didn't work, a third was sent instead of a fresh start.") for item in first_items(restart_no)]),

@@ -1017,14 +1017,16 @@ class PlanningCard(unittest.TestCase):
 class SteeringCard(unittest.TestCase):
     """S1, S4 and S5 come from the correction and restart lines of Claude's review; S2 and S3 have their own tests above."""
 
-    def analysis(self, reviews, continued=(), stopped=(), short=()):
-        """`stopped` holds the messages sent right after a stop; `short` the messages whose round took 30 seconds, not 2 minutes."""
+    def analysis(self, reviews, continued=(), stopped=(), short=(), replies=None):
+        """`stopped` holds the messages sent right after a stop; `short` the messages whose round took 30 seconds, not 2 minutes;
+        `replies` Claude's reply before a message, by its id."""
         sessions = [make_session(f"s{i}", [f"s{i}{t}" for t in "abcd"]) for i in range(len(reviews))]
         for session in sessions:
             session.continued = session.id in continued
             for turn in session.turns:
                 turn.interrupted = turn.id in stopped
                 turn.active_ms = MINUTE // 2 if turn.id in short else turn.active_ms
+                turn.before = (replies or {}).get(turn.id, turn.before)
         chats = chats_from(sessions)
         return analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
 
@@ -1161,6 +1163,29 @@ class SteeringCard(unittest.TestCase):
         self.assertEqual(result.why, "2 of 5 corrections said something was wrong, but not what was expected.")
         none = self.results([make_review()] * 5)["correctionQuality"]
         self.assertEqual((none.goal["now"], none.level), ("Not enough data yet", None), "no corrections, nothing to judge")
+
+    def test_a_vague_correction_shows_claudes_reply_and_what_followed(self):
+        reviews = [make_review(corrections=[("s0b", False), ("s0c", True)]),  # the task needed another correction after the vague one
+                   make_review(corrections=[("s1b", False)]),
+                   make_review(corrections=[("s2c", True)]), make_review(corrections=[("s3c", True)]), make_review()]
+        replies = {"s0b": "Done: the label now shows for every week.", "s1b": "x" * 200}
+        result = self.results(reviews, replies=replies)["correctionQuality"]
+        self.assertEqual((result.value, result.level["name"]), (60, "Practicing"))
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s0b", "s1b"], "the one that needed another correction first")
+        self.assertEqual(result.evidence[0].happened, 'This correction said something was wrong, but not what was expected. '
+                                                      'Claude had just said: "Done: the label now shows for every week.". You then had to correct Claude again on this task.')
+        self.assertEqual(result.evidence[1].happened, 'This correction said something was wrong, but not what was expected. Claude had just said: "' + "x" * 99 + '…".')
+        self.assertEqual(self.results(reviews)["correctionQuality"].evidence[1].happened,
+                         "This correction said something was wrong, but not what was expected.", "no reply, nothing quoted")
+
+    def test_correction_quality_compares_follow_ups_only_with_enough_on_each_side(self):
+        vague_first = [make_review(corrections=[(f"s{i}b", False), (f"s{i}c", True)]) for i in range(5)]
+        result = self.results(vague_first)["correctionQuality"]
+        self.assertEqual(result.why, "5 of 10 corrections said something was wrong, but not what was expected. "
+                                     "After a vague one, the task needed another correction 100% of the time, against 0% after a clear one.")
+        self.assertNotIn("After a vague one", self.results(vague_first[:4] + [make_review()])["correctionQuality"].why, "4 of each are too few")
+        clear_first = [make_review(corrections=[(f"s{i}b", True), (f"s{i}c", False)]) for i in range(5)]
+        self.assertNotIn("After a vague one", self.results(clear_first)["correctionQuality"].why, "vague corrections did no worse")
 
     def test_fresh_restart_looks_only_at_chats_that_got_stuck(self):
         reviews = [make_review(restart="yes")] * 2 + [make_review(restart="no")] * 3 + [make_review()] * 5
