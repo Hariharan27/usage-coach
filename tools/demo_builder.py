@@ -27,7 +27,7 @@ REPLY_TOKENS = 500
 COMPACTED_TOKENS = 6_000  # what is left of a chat after compaction
 FRESH_TOKENS = 40
 TOOL_SECONDS = 75  # one tool call with its result, including Claude's thinking before it
-ASK_FIELDS = ("done", "example", "restart")
+ASK_FIELDS = ("example", "restart")
 LEVEL_FIELDS = ("prompting", "steering")
 
 
@@ -46,7 +46,8 @@ class Turn:
     rule: str | None = None
     mistake: str | None = None
     routine: str | None = None
-    task: str | None = None  # "yes" or "no" when this message starts a new task later in the chat
+    task: str | None = None  # the goal answer, "yes" or "no", when this message starts a new task later in the chat
+    done: str = "no"  # for such a task: does it say how to tell it is finished
     better: dict[str, str] = field(default_factory=dict)  # metric id -> a better way to write this message
 
 
@@ -58,7 +59,7 @@ class Review:
     steering: str
     work: str
     goal: str  # the first message as a task: "yes", "no", or "none" when it is no task
-    done: str
+    done: str  # whether the first message, as a task, says how to tell it is finished
     example: str = "none"
     restart: str = "none"
 
@@ -224,9 +225,9 @@ class ChatLog:
         lines = [f"# {chat_number}", f"about: {review.about}", *(f"{name}: {getattr(review, name)}" for name in (*LEVEL_FIELDS, "work", *ASK_FIELDS))]
         for index, turn in enumerate(self.turns):
             number = first_message + index
-            task = review.goal if index == 0 else turn.task
-            if task in ("yes", "no"):
-                lines.append(f"task {number}: {task}")
+            goal, done = (review.goal, review.done) if index == 0 else (turn.task, turn.done)
+            if goal in ("yes", "no"):
+                lines.append(f"task {number}: goal {goal}, done {done}")
             if turn.correction:
                 lines.append(f"correction {number}: {turn.correction}")
             if turn.bundled:

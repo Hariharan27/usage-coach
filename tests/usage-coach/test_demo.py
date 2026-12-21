@@ -39,8 +39,8 @@ class ChatLogs(unittest.TestCase):
          .say("do a, b and c", bundled=True, routine="Lint, test, push")
          .reviewed("Fix a bug", "basic", "practicing", "demanding", "no", "no", restart="no"))
         self.assertEqual(self.log.review_lines(4, 20), [
-            "# 4", "about: Fix a bug", "prompting: basic", "steering: practicing", "work: demanding", "done: no", "example: none",
-            "restart: no", "task 20: no", "note 20 prompt: No file was named.", "correction 21: vague", "rule 21: Use pnpm, not npm", "mistake 21: Used npm",
+            "# 4", "about: Fix a bug", "prompting: basic", "steering: practicing", "work: demanding", "example: none",
+            "restart: no", "task 20: goal no, done no", "note 20 prompt: No file was named.", "correction 21: vague", "rule 21: Use pnpm, not npm", "mistake 21: Used npm",
             "bundled 22", "routine 22: Lint, test, push"])
 
     def test_a_chat_without_a_review_is_refused(self):

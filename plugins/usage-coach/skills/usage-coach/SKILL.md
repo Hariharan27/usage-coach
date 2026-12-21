@@ -55,8 +55,7 @@ about: Fix the wrong total on the checkout page
 prompting: practicing
 steering: advanced
 work: demanding
-task 1: no
-done: no
+task 1: goal no, done no
 example: none
 restart: none
 correction 5: vague
@@ -68,8 +67,7 @@ about: Plan a team lunch
 prompting: advanced
 steering: advanced
 work: simple
-task 16: yes
-done: yes
+task 16: goal yes, done yes
 example: none
 restart: none
 END

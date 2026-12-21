@@ -296,7 +296,6 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     def first_items(found: list[Chat]) -> list[Item]:
         return [chat.items[0] for chat in found]
 
-    done_yes, done_no = answered("done")
     example_yes, example_no = answered("example")
     restart_yes, restart_no = answered("restart")
     bundled = [by_turn[turn] for chat in chats for turn in reviews[chat.key].get("bundled", [])]
@@ -309,8 +308,10 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
 
     # Every request that starts a new task, with whether it said the outcome it was for. The first message of a chat that goes on
     # with earlier work (begun before the period, or resumed) only looks like a start, so it is left out.
-    tasks = sorted(((by_turn[entry["turn"]], entry["goal"]) for chat in chats for entry in reviews[chat.key].get("tasks", [])
-                    if not (chat.session.continued and by_turn[entry["turn"]].turn is chat.session.turns[0])), key=lambda task: task[0].number)
+    starts = sorted(((by_turn[entry["turn"]], entry) for chat in chats for entry in reviews[chat.key].get("tasks", [])
+                     if not (chat.session.continued and by_turn[entry["turn"]].turn is chat.session.turns[0])), key=lambda start: start[0].number)
+    tasks = [(item, entry["goal"]) for item, entry in starts]
+    done_of = {item: entry.get("done", False) for item, entry in starts}
     goal_yes = [item for item, goal in tasks if goal]
     goal_no = [item for item, goal in tasks if not goal]
     corrected_on = _corrections_per_task([item for item, _ in tasks], [item for item, _ in corrections])
@@ -336,22 +337,34 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         if without > with_file:
             context_why += f" Without one, Claude ran {without:.1f} searches before it started, against {with_file:.1f} when you named it."
 
+    # Definition of done: of the same tasks, those whose request said how to tell the work is finished.
+    done_yes = [item for item, _ in tasks if done_of[item]]
+    done_no = [item for item, _ in tasks if not done_of[item]]
+
+    def task_without_done(item: Item) -> Evidence:
+        times = corrected_on[item]
+        after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
+        return Evidence(item, "This request didn't say how to tell the task was done." + after)
+
+    done_why = f"{len(done_no)} of the {_plural(len(tasks), 'task')} you started didn't say how to check the result."
+    if min(len(done_yes), len(done_no)) >= COMPARE_MINIMUM:
+        without, with_done = (sum(corrected_on[item] for item in found) / len(found) for found in (done_no, done_yes))
+        if without > with_done:
+            done_why += f" Those tasks needed {without:.1f} corrections each on average, against {with_done:.1f} when you said how to check."
+
     asked = len(tasks)
     goal_why = f"{len(goal_no)} of the {_plural(asked, 'task')} you started didn't say the outcome they were for."
     if min(len(goal_yes), len(goal_no)) >= COMPARE_MINIMUM:
         without, with_goal = (sum(corrected_on[item] for item in found) / len(found) for found in (goal_no, goal_yes))
         if without > with_goal:
             goal_why += f" Those tasks needed {without:.1f} corrections each on average, against {with_goal:.1f} when you said the goal."
-    checked = len(done_yes) + len(done_no)
     styled = len(example_yes) + len(example_no)
     stuck = len(restart_yes) + len(restart_no)
     messages = len(by_turn)
     return {
         "goalStated": (asked, _percent(len(goal_yes), asked), share(goal_no), goal_why, [task_without_goal(item) for item in goal_no]),
         "contextGiven": (len(file_tasks), _percent(len(named), len(file_tasks)), share(unnamed), context_why, [task_without_file(item) for item in unnamed]),
-        "definitionOfDone": (checked, _percent(len(done_yes), checked), share(first_items(done_no)),
-                             f"In {len(done_no)} of {checked} chats, the first request didn't say how to check the result.",
-                             [Evidence(item, "The first request didn't say how to check the result.") for item in first_items(done_no)]),
+        "definitionOfDone": (len(tasks), _percent(len(done_yes), len(tasks)), share(done_no), done_why, [task_without_done(item) for item in done_no]),
         "exampleShown": (styled, _percent(len(example_yes), styled), share(first_items(example_no)),
                          f"In {len(example_no)} of {styled} chats that asked for a format or style, no example was given to follow.",
                          [Evidence(item, "A format or style was asked for here without an example to follow.") for item in first_items(example_no)]),

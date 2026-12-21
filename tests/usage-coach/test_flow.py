@@ -23,7 +23,7 @@ def review(text):
         first, *_, last = re.findall(r"^(\d+)(?: \([^)]*\))*:", messages, re.MULTILINE)
         later_part = re.match(r", part (\d+) of", messages) and not messages.startswith(", part 1 of")
         blocks += [f"# {number}", "about: Fix a bug", "prompting: basic", "steering: advanced", "work: demanding", f"note {first} prompt: The wrong bug was fixed",
-                   f"rule {last}: Keep it short", *([] if later_part else [f"task {first}: no", "done: yes"]), "example: none", "restart: none", f"correction {last}: clear"]
+                   f"rule {last}: Keep it short", *([] if later_part else [f"task {first}: goal no, done yes"]), "example: none", "restart: none", f"correction {last}: clear"]
     return "\n".join(blocks)
 
 
