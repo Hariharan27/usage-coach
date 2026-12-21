@@ -10,7 +10,7 @@ from typing import Any, Callable
 from .activity import HEADLESS, is_top_model
 from .delivery import delivery_metrics
 from .goals import CARDS, CHAT_SHARE, CHATS, METRICS, SHARE, Metric, card_level, goal_for, level_for, progress_for, round_half_up
-from .logs import Session
+from .logs import Session, is_list
 from .review import REPEATS, Chat, Item
 from .setup import HOOKS, MAX_LINES, MCP, Setup, is_connector
 
@@ -297,7 +297,11 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         return [chat.items[0] for chat in found]
 
     restart_yes, restart_no = answered("restart")
-    bundled = [by_turn[turn] for chat in chats for turn in reviews[chat.key].get("bundled", [])]
+    # A message laid out as a list is easy to follow, whatever the review says, so it is never a bundle.
+    marked = [(by_turn[entry["turn"]], entry["missed"]) for chat in chats for entry in reviews[chat.key].get("bundled", [])
+              if isinstance(entry, dict) and not is_list(by_turn[entry["turn"]].turn.text)]
+    bundled = [item for item, _ in marked]
+    missed = {item for item, was_missed in marked if was_missed}
     corrections = [(by_turn[entry["turn"]], entry["clear"]) for chat in chats for entry in reviews[chat.key].get("corrections", [])]
     vague = [item for item, clear in corrections if not clear]
     corrected: dict[Session, int] = defaultdict(int)
@@ -371,6 +375,15 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         if without > with_example:
             example_why += f" Those needed {without:.1f} corrections each on average, against {with_example:.1f} when you gave an example."
 
+    # Bundled asks are a share of the messages that ask for work: those that start a task, and the bundled ones.
+    asking = len({*(item for item, _ in tasks), *bundled})
+    bundled_why = f"{len(bundled)} of the {_plural(asking, 'message')} that asked for work bundled 3 or more unrelated things."
+    if missed:
+        bundled_why += f" In {len(missed)} of them, Claude skipped or half-did one of the asks."
+
+    def bundle(item: Item) -> Evidence:
+        return Evidence(item, "This message asked for 3 or more unrelated things at once." + (" Claude skipped or half-did one of them." if item in missed else ""))
+
     asked = len(tasks)
     goal_why = f"{len(goal_no)} of the {_plural(asked, 'task')} you started didn't say the outcome they were for."
     if min(len(goal_yes), len(goal_no)) >= COMPARE_MINIMUM:
@@ -378,16 +391,13 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         if without > with_goal:
             goal_why += f" Those tasks needed {without:.1f} corrections each on average, against {with_goal:.1f} when you said the goal."
     stuck = len(restart_yes) + len(restart_no)
-    messages = len(by_turn)
     return {
         "goalStated": (asked, _percent(len(goal_yes), asked), share(goal_no), goal_why, [task_without_goal(item) for item in goal_no]),
         "contextGiven": (len(file_tasks), _percent(len(named), len(file_tasks)), share(unnamed), context_why, [task_without_file(item) for item in unnamed]),
         "definitionOfDone": (len(tasks), _percent(len(done_yes), len(tasks)), share(done_no), done_why, [task_without_done(item) for item in done_no]),
         "exampleShown": (len(styles), _percent(len(example_yes), len(styles)), share(example_no), example_why,
                          [style_without_example(item) for item in example_no]),
-        "bundledAsks": (messages, _percent(len(bundled), messages), share(bundled),
-                        f"{_plural(len(bundled), 'message')} asked for 3 or more unrelated things at once.",
-                        [Evidence(item, "This message asked for 3 or more unrelated things at once.") for item in bundled]),
+        "bundledAsks": (asking, _percent(len(bundled), asking), share(bundled), bundled_why, [bundle(item) for item in bundled]),
         "correctionsPerSession": (total, len(corrections) / total if total else None, share(often),
                                   f"Claude's review found {_plural(len(corrections), 'correction')} in {_plural(total, 'chat')}.",
                                   [Evidence(item, "One of several corrections in this chat.") for item in often]),

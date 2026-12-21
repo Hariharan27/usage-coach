@@ -52,7 +52,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | P2 | Context given | E + J | Done (21 Dec) |
 | P3 | Definition of done | J | Done (21 Dec) |
 | P4 | Example shown | J | Done (21 Dec) |
-| P5 | Bundled asks | J | Not started |
+| P5 | Bundled asks | J + E | Done (21 Dec) |
 | P6 | Long pastes | E | Not started |
 | S1 | Corrections per session | H | Not started |
 | S2 | Long loops | H | Not started |
@@ -159,4 +159,19 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Evidence | The format ask itself (fixes the old bug that quoted the chat's first message), with the corrections it needed; the report adds a rewrite that points to an example |
 | Versions | Metric version raised; review version stays 4 |
 | Real-log check (21 Dec) | The 3 sample chats with a format ask were re-reviewed (about 76k tokens). 8 format asks, **0 with an example: 0%, Basic**. Open: 4 of the 8 are short length or tone asks ("make it short", "explain simply", "answer short"), where an example doesn't help; they are rules for CLAUDE.md (M4), not format asks. **Decided 21 Dec: keep counting them**; the review guide says so |
+
+### P5 · Bundled asks (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: every typed message |
+| Method | J: `bundled N: missed yes|no` for each message with 3 or more unrelated asks; `missed yes` when Claude skipped or half-did one of them. E: a message written as a numbered or bulleted list of 3 or more items is never counted as bundled |
+| Unit and denominator | Messages that ask for work: those that start a task, plus the bundled ones. "yes", "continue", thanks and follow-ups are no longer in the divisor |
+| Rubric | Bundled: 3 or more unrelated asks in running text. Not bundled: a numbered list, or steps of one task ("create a branch, fix the bug and raise a PR") |
+| Bands | Basic over 15% · Practicing 5% to 15% · Advanced under 5% (*proposed*) |
+| Minimum data | 5 messages that ask for work |
+| Impact link | Of the bundled messages, how many had an ask that Claude skipped or half-did. Shown whenever there is at least one |
+| Evidence | The bundled message, and whether Claude missed part of it; the report adds a rewrite as a numbered list or separate messages |
+| Versions | Metric version raised; review version stays 4 |
+| Real-log check (21 Dec) | Code only on the saved sample: no message was marked bundled, so no re-review was needed. 33 work requests, 0 bundled: **0%, Advanced**. The divisor dropped from 191 messages to 33. None of the 30 days of messages was written as a list |
 

@@ -135,6 +135,16 @@ def is_continuation(record: dict[str, Any]) -> bool:
     return bool(text) and text.lstrip().startswith(_CONTINUED)
 
 
+# One item of a numbered or bulleted list: "1. ...", "2) ...", "- ...", "* ...", "• ...".
+_LIST_ITEM = re.compile(r"^[ \t]*(?:[0-9]{1,2}[.)]|[-*•])[ \t]+\S", re.MULTILINE)
+LIST_ITEMS = 3
+
+
+def is_list(text: str) -> bool:
+    """Written as a list of 3 or more items: several asks laid out this way are easy to follow, so they are not a bundle."""
+    return len(_LIST_ITEM.findall(text)) >= LIST_ITEMS
+
+
 def points_to_source(text: str) -> bool:
     return bool(_POINTED.search(text))
 

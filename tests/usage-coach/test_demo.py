@@ -41,7 +41,7 @@ class ChatLogs(unittest.TestCase):
         self.assertEqual(self.log.review_lines(4, 20), [
             "# 4", "about: Fix a bug", "prompting: basic", "steering: practicing", "work: demanding",
             "restart: no", "task 20: goal no, done no", "note 20 prompt: No file was named.", "correction 21: vague", "rule 21: Use pnpm, not npm", "mistake 21: Used npm",
-            "bundled 22", "routine 22: Lint, test, push"])
+            "bundled 22: missed no", "routine 22: Lint, test, push"])
 
     def test_a_chat_without_a_review_is_refused(self):
         with self.assertRaises(ValueError):

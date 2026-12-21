@@ -18,7 +18,7 @@ style 9: example no
 restart: none
 correction 5: vague
 correction 7: clear
-bundled 9
+bundled 9: missed yes
 note 3 prompt: The page wasn't named, so Claude changed the wrong one first.
 rule 12: Keep it short
 routine 15: Build, install and open the app
@@ -57,7 +57,9 @@ The number after `task`, `style`, `note`, `rule`, `routine`, `mistake`, `correct
   - A message with no format or style ask gets no line. A message can have both a `task` and a `style` line.
 - **restart:** did one request get 2 corrections that still left it wrong? `yes` if the person then started fresh (asked for a new chat or a /clear, or rewrote the whole request from scratch) instead of a third correction; `no` if they sent a third correction; `none` if it never happened.
 - **correction:** one line for each message that redirects Claude after it acted, because Claude got it wrong: it misunderstood the request, did something that wasn't asked, or the result doesn't work. These are not corrections: a new wish or next step ("also add a logo"), an edit to a draft that met the request ("make the email shorter", "remove that line"), and a question about the result ("does this use real data?"). When unsure, it is not a correction. `clear` when the message says what is wrong and what is expected ("Not that: empty lists must return []"), `vague` when it only says it is wrong ("no", "still broken", "try again").
-- **bundled:** one line for each message that asks for 3 or more unrelated things at once. Steps of one task are not unrelated.
+- **bundled:** one line for each message that asks for 3 or more unrelated things at once in running text: `bundled 12: missed yes` when Claude then skipped or half-did one of them, otherwise `bundled 12: missed no`.
+  - "fix the label bug, add a dark mode and write the release notes" is bundled.
+  - Not bundled: steps of one task ("create a branch, fix the bug and raise a PR"), and asks laid out as a numbered or bulleted list.
 - **mistake:** a mistake of Claude's that the person had to correct and that could happen again in other chats, such as "Added a co-author tag" or "Used npm instead of pnpm". Leave out one-off slips about this chat's content. Like rules, use exactly the same words for the same mistake in every chat.
 - **note:** a moment worth learning from, with its message number and one word for the topic. Say what happened and what it cost, in one sentence. Write at most 8 for each chat, the most useful ones, and none if the chat went well.
 - **rule:** a wish about how Claude should work or write, which would also make sense in other chats, such as "don't send, only draft". A wish about length, tone or format counts too, also when it is part of a longer request. Leave out wishes that fit only this one result.

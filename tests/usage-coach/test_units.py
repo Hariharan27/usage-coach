@@ -20,7 +20,7 @@ from usage_coach.activity import is_top_model
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
-from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_paste, is_real_project, memory_changed, points_to_source, project_for, read_sessions
+from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, is_real_project, memory_changed, points_to_source, project_for, read_sessions
 from usage_coach.metrics import analyse, is_custom_skill
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
@@ -535,7 +535,8 @@ def reviews_for(chats, reviews):
 def make_review(prompting=2, steering=2, about="Fix a bug", work="demanding", goal="yes", done="yes", example="none", restart="none", corrections=(), bundled=(),
                 tasks=(), styles=(), **found):
     """A review with nothing to fix, unless told otherwise. `prompt=["t1"]` is a note about prompting on turn t1, `rule=[("t1", "Keep it short")]`
-    a rule (or routine, or mistake), `corrections=[("t1", True)]` a clear correction on t1 and `bundled=["t1"]` a message with 3 or more asks.
+    a rule (or routine, or mistake), `corrections=[("t1", True)]` a clear correction on t1 and `bundled=["t1"]` a message with 3 or more asks
+    (`bundled=[("t1", True)]`: Claude missed part of it).
     `goal` and `done` are the answers for the chat's first message as a task (`goal=None` or "none": it starts no task); `reviews_for`
     fills in its turn. `tasks=[("t5", False)]` adds later tasks, with no finish line, or `("t5", False, True)` with one.
     `example` ("yes" or "no") is a format or style ask on the first message; `styles=[("t5", False)]` adds later ones."""
@@ -546,7 +547,8 @@ def make_review(prompting=2, steering=2, about="Fix a bug", work="demanding", go
     return {"about": about, "prompting": prompting, "steering": steering, "work": work, "notes": notes, **asks,
             "tasks": [{"turn": turn, "goal": said, "done": finished} for turn, said, finished in starts],
             "styles": [{"turn": turn, "example": shown} for turn, shown in asked],
-            "corrections": [{"turn": turn, "clear": clear} for turn, clear in corrections], "bundled": list(bundled),
+            "corrections": [{"turn": turn, "clear": clear} for turn, clear in corrections],
+            "bundled": [{"turn": entry, "missed": False} if isinstance(entry, str) else {"turn": entry[0], "missed": entry[1]} for entry in bundled],
             **{kind: [{"turn": turn, "label": label} for turn, label in found.get(kind, [])] for kind in REPEAT_KINDS}}
 
 
@@ -726,6 +728,14 @@ class PromptingCard(SandboxCase):
         for text in ("fix the bug", "and/or both", "PR/CI is red", "/clear", "</pasted_content>", "mail me@example", "1/2 done", "make it faster."):
             with self.subTest(text):
                 self.assertFalse(points_to_source(text))
+
+    def test_a_list_has_three_or_more_items_on_their_own_lines(self):
+        for text in ("1. a\n2. b\n3. c", "intro\n  1) a\n  2) b\n  3) c", "- a\n* b\n• c", "1. a\n- b\n2. c and more"):
+            with self.subTest(text):
+                self.assertTrue(is_list(text))
+        for text in ("1. a\n2. b", "do a, b and c", "1/2 done, 3/4 left, 5/6 next", "-a\n-b\n-c", "fix 1. then 2. then 3."):
+            with self.subTest(text):
+                self.assertFalse(is_list(text))
 
     def test_a_long_paste_is_two_pages_of_text(self):
         self.assertFalse(is_paste("x" * (PASTE_CHARACTERS - 1)))
@@ -929,12 +939,26 @@ class PromptingJudged(unittest.TestCase):
         self.assertEqual(result.why, "13 of the 18 format or style requests didn't point to an example to follow. "
                                      "Those needed 1.0 corrections each on average, against 0.0 when you gave an example.")
 
-    def test_bundled_asks_are_a_share_of_all_messages(self):
-        reviews = [make_review(bundled=["s0a"]), make_review(bundled=["s1b"])] + [make_review()] * 8
+    def test_bundled_asks_are_a_share_of_the_messages_that_ask_for_work(self):
+        # Every chat's first message starts a task: 10 work requests, plus s1b, which is bundled but starts no task.
+        reviews = [make_review(bundled=[("s0a", True)]), make_review(bundled=["s1b"])] + [make_review()] * 8
         result = self.results(reviews)["bundledAsks"]
-        self.assertEqual((result.value, result.goal["now"], result.level["name"], result.goal["target"]), (10, "10%", "Practicing", "Under 5%"))
-        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s0a", "s1b"])
+        self.assertEqual((round(result.value, 1), result.goal["now"], result.level["name"], result.goal["target"]), (18.2, "18%", "Basic", "Under 5%"),
+                         "2 of 11: replies such as the second message of each chat are not in the divisor")
+        found = {item.item.turn.id: item.happened for item in result.evidence}
+        self.assertEqual(found, {"s0a": "This message asked for 3 or more unrelated things at once. Claude skipped or half-did one of them.",
+                                 "s1b": "This message asked for 3 or more unrelated things at once."})
+        self.assertEqual(result.why, "2 of the 11 messages that asked for work bundled 3 or more unrelated things. In 1 of them, Claude skipped or half-did one of the asks.")
         self.assertEqual(self.results([make_review()] * 10)["bundledAsks"].level["name"], "Advanced")
+
+    def test_a_list_is_never_a_bundle(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(10)]
+        sessions[0].turns[0].text = "Please:\n1. fix the label bug\n2. add dark mode\n3. write the release notes"
+        sessions[1].turns[0].text = "- fix the label\n- add dark mode\n* write notes"
+        sessions[2].turns[0].text = "fix the label bug, add a dark mode and write the release notes"
+        reviews = [make_review(bundled=[f"s{i}a"]) for i in range(3)] + [make_review()] * 7
+        result = self.results(reviews, sessions)["bundledAsks"]
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s2a"], "the two lists are left out, whatever the review said")
 
 
 class PlanningCard(unittest.TestCase):
@@ -1206,7 +1230,7 @@ class ResultsCard(SandboxCase):
 
 class Reviews(unittest.TestCase):
     GOOD = ["# 1", "about: Fix the total. password: hunter2", "prompting: Practicing", "steering: advanced", "work: Simple", "note 2 prompt: The page: not named", "rule #1: Keep it short",
-            "routine 2: Build and install", "task 1: Goal Yes, done No", "task 2: done yes; goal no", "style 2: Example No", "restart: none", "correction 2: Clear", "bundled #1", "mistake 2: Edited the wrong file",
+            "routine 2: Build and install", "task 1: Goal Yes, done No", "task 2: done yes; goal no", "style 2: Example No", "restart: none", "correction 2: Clear", "bundled #1: Missed Yes", "mistake 2: Edited the wrong file",
             "# Chat 2 · app", "about: Ask", "prompting: advanced", "steering: advanced", "work: demanding", "task 3: goal no, done yes", "style 3: example yes", "restart: no"]
 
     def setUp(self):
@@ -1216,7 +1240,7 @@ class Reviews(unittest.TestCase):
         [page] = pages(self.chats, {})
         saved = parse_reviews("\r\n".join(self.GOOD), page)
         self.assertEqual(saved["t1:t2"], {"about": "Fix the total. password: [hidden]", "prompting": 1, "steering": 2, "work": "simple", "notes": [{"turn": "t2", "topic": "prompt", "happened": "The page: not named"}],
-                                          "tasks": [{"turn": "t1", "goal": True, "done": False}, {"turn": "t2", "goal": False, "done": True}], "styles": [{"turn": "t2", "example": False}], "restart": "none", "corrections": [{"turn": "t2", "clear": True}], "bundled": ["t1"],
+                                          "tasks": [{"turn": "t1", "goal": True, "done": False}, {"turn": "t2", "goal": False, "done": True}], "styles": [{"turn": "t2", "example": False}], "restart": "none", "corrections": [{"turn": "t2", "clear": True}], "bundled": [{"turn": "t1", "missed": True}],
                                           "rule": [{"turn": "t1", "label": "Keep it short"}], "routine": [{"turn": "t2", "label": "Build and install"}],
                                           "mistake": [{"turn": "t2", "label": "Edited the wrong file"}]})
         self.assertEqual({key: saved["t3:t3"][key] for key in ("tasks", "styles", "restart", "corrections", "bundled")},
@@ -1249,8 +1273,9 @@ class Reviews(unittest.TestCase):
             (8, "task 1: maybe", 'task 1 must say goal and done, such as "task 12: goal yes, done no"'), (8, "task 1: yes", "task 1 must say goal and done"),
             (8, "task 1: goal yes, goal no", "task 1 must say goal and done"), (8, "task: goal yes, done no", 'such as "task 12: goal yes, done no"'),
             (8, "task 5: goal yes, done no", "message 5 is not in chat 1"), (8, "task 1: goal yes, done no\ntask 1: goal no, done no", "marks the same message as task twice"), (12, "correction 2: wrong", "correction 2 must be clear or vague"),
-            (12, "correction: clear", 'such as "correction 12: clear"'), (13, "bundled", 'such as "bundled 12"'), (13, "bundled 7", "message 7 is not in chat 1"),
-            (13, "bundled 1\nbundled 1", "marks the same message as bundled twice"), (12, "correction 2: clear\ncorrection 2: vague", "marks the same message as correction twice"),
+            (12, "correction: clear", 'such as "correction 12: clear"'), (13, "bundled", 'such as "bundled 12: missed no"'), (13, "bundled 7: missed no", "message 7 is not in chat 1"),
+            (13, "bundled 1", 'must say whether Claude missed part of it, such as "bundled 12: missed no"'), (13, "bundled 1: maybe", "bundled 1 must say whether Claude missed part of it"),
+            (13, "bundled 1: missed no\nbundled 1: missed yes", "marks the same message as bundled twice"), (12, "correction 2: clear\ncorrection 2: vague", "marks the same message as correction twice"),
         ):
             with self.subTest(line or index), self.assertRaises(CoachError) as caught:
                 parse_reviews("\n".join([*self.GOOD[:index], line, *self.GOOD[index + 1:]]), page)

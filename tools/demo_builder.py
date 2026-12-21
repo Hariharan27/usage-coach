@@ -42,6 +42,7 @@ class Turn:
     text: str
     correction: str | None = None  # "clear" or "vague"
     bundled: bool = False
+    missed: bool = False  # for a bundled message: Claude skipped or half-did one of its asks
     notes: list[tuple[str, str]] = field(default_factory=list)  # (topic, what happened)
     rule: str | None = None
     mistake: str | None = None
@@ -235,7 +236,7 @@ class ChatLog:
             if turn.correction:
                 lines.append(f"correction {number}: {turn.correction}")
             if turn.bundled:
-                lines.append(f"bundled {number}")
+                lines.append(f"bundled {number}: missed {'yes' if turn.missed else 'no'}")
             lines += [f"note {number} {topic}: {text}" for topic, text in turn.notes]
             lines += [f"{kind} {number}: {label}" for kind, label in (("rule", turn.rule), ("mistake", turn.mistake), ("routine", turn.routine)) if label]
         return lines

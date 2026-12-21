@@ -34,6 +34,8 @@ TASK = re.compile(r"(?:(goal|done)\s*[:=]?\s*(yes|no)\s*(?:,|;|\s)\s*)(goal|done
 TASK_EXAMPLE = "task 12: goal yes, done no"
 STYLE = re.compile(r"example\s*[:=]?\s*(yes|no)", re.IGNORECASE)  # `style 12: example no`: a format or style ask, and whether it points to one
 STYLE_EXAMPLE = "style 12: example no"
+MISSED = re.compile(r"missed\s*[:=]?\s*(yes|no)", re.IGNORECASE)  # `bundled 12: missed yes`: Claude skipped or half-did one of the asks
+BUNDLED_EXAMPLE = "bundled 12: missed no"
 CORRECTION = ("clear", "vague")
 # Claude Code cuts command output at 30,000 characters.
 PAGE_CHARACTERS = 18000
@@ -154,8 +156,7 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
                 result[number] = review
             continue
         field = re.fullmatch(r"(about|prompting|steering|work|restart)\s*:\s*(.+)", line, re.IGNORECASE)
-        moment = (re.fullmatch(r"(note|rule|routine|mistake|correction|task|style)\s+#?([0-9]{1,9})(?:\s+([a-z]+))?\s*:\s*(.+)", line, re.IGNORECASE)
-                  or re.fullmatch(r"(bundled)\s+#?([0-9]{1,9})()()\s*", line, re.IGNORECASE))
+        moment = re.fullmatch(r"(note|rule|routine|mistake|correction|task|style|bundled)\s+#?([0-9]{1,9})(?:\s+([a-z]+))?\s*:\s*(.+)", line, re.IGNORECASE)
         unnumbered = re.match(r"(note|rule|routine|mistake|correction|bundled|task|style)\b", line, re.IGNORECASE)
         if review is not None and re.match(r"(goal|done)\s*:", line, re.IGNORECASE):
             errors.append(f'there is no {line.split(":")[0].strip().lower()} line any more: write "{TASK_EXAMPLE}" for each message that starts a new task')
@@ -163,8 +164,11 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
         if review is not None and re.match(r"example\s*:", line, re.IGNORECASE):
             errors.append(f'there is no example line any more: write "{STYLE_EXAMPLE}" for each message that asks for a format or style')
             continue
+        if review is not None and re.fullmatch(r"bundled\s+#?([0-9]{1,9})\s*", line, re.IGNORECASE):
+            errors.append(f'"{snippet(line, 60)}" must say whether Claude missed part of it, such as "{BUNDLED_EXAMPLE}"')
+            continue
         if review is not None and unnumbered and not moment:
-            example = {"note": "note 12 prompt: ...", "correction": "correction 12: clear", "bundled": "bundled 12", "task": TASK_EXAMPLE, "style": STYLE_EXAMPLE}.get(
+            example = {"note": "note 12 prompt: ...", "correction": "correction 12: clear", "bundled": BUNDLED_EXAMPLE, "task": TASK_EXAMPLE, "style": STYLE_EXAMPLE}.get(
                 unnumbered[1].lower(), f"{unnumbered[1].lower()} 12: ...")
             errors.append(f'"{snippet(line, 60)}" needs the number of its message, such as "{example}"')
             continue
@@ -196,7 +200,11 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
             elif kind in REPEATS:
                 review[kind].append({"turn": turn, "label": snippet(moment[4], LABEL_LIMIT)})
             elif kind == "bundled":
-                review["bundled"].append(turn)
+                answer = MISSED.fullmatch(moment[4].strip())
+                if answer:
+                    review["bundled"].append({"turn": turn, "missed": answer[1].lower() == "yes"})
+                else:
+                    errors.append(f'bundled {number} must say whether Claude missed part of it, such as "{BUNDLED_EXAMPLE}"')
             elif kind == "task":
                 answer = TASK.fullmatch(moment[4].strip())
                 said = {answer[1].lower(): answer[2].lower(), answer[3].lower(): answer[4].lower()} if answer else {}
