@@ -102,16 +102,18 @@ M3 *Kept up to date* (projects whose CLAUDE.md changed in the last 90 days) was 
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
 | A1 | Power features used | Of the 10 that leave a trace, those you chose yourself: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP, allow rules, `/compact`, headless runs. What Claude does by itself doesn't count | Logs + Config · E | 0–3 | 4–7 | 8 or more | Start with the unused feature the report names as the one that would have helped most |
-| A2 | Repeated steps | Chats where you asked for the same steps as in another chat | Logs · H | 3 or more chats | 2 chats | 1 chat or fewer | Turn the steps into a skill, such as `/release-notes` |
+| A2 | Repeated steps | Reviewed chats where you asked for steps you also asked for in another chat, out of all reviewed chats | Logs · J + H | Over 30% | Over 10% to 30% | 10% or less | Turn the steps into a skill, such as `/release-notes`: in the project's `.claude/skills`, or `~/.claude/skills` if it fits every project |
 | A3 | Skills and hooks in use | Custom skills run, and hooks set up, in the period | Logs + Config · E | Neither | One of them | Both *(proposed)* | A skill for repeated steps; a hook for checks that must always run |
 | A4 | Headless runs | Repeatable jobs run with `claude -p` | Logs · E | None | Used at least once | Used 4 or more times *(proposed)* | Run a weekly report with `claude -p "…"` or a scheduled task |
 | A5 | Model fit | Short, simple sessions (3 messages or fewer, 2 files or fewer) run on a top model | Logs · E | Over 30% | 10% to 30% | Under 10% | Use the everyday model for routine work; `/model` at the start |
 
 **What each finding shows as its cost:**
 - **A1:** for each unused feature, what going without it cost, from the metric that measures it (X6, C1, X1, M1, A2, M5), with its costliest example; for worktrees, times two chats changed one copy of a repository at once.
+- **A2:** times you typed each routine, in how many chats.
 
 **Changed since 17 Dec:**
 - **A1:** only features you chose count: plan mode you turned on, skills you typed or wrote, subagents you asked for or wrote. Needs 5 chats. Each unused feature shows its cost and an example, costliest first.
+- **A2:** a share of reviewed chats, not a count of chats, with the same bands as M4 and M5. One example per routine, not per message, saying where to save the skill. Needs 5 reviewed chats.
 
 ## 7. Results
 
@@ -150,4 +152,4 @@ Read from the git history of the repositories the logs show the person worked in
 2. **Results has only 2 sub-parameters.** Keep it as its own main parameter, or join it to Planning and checking?
 3. **Proposed bars:** fine as a starting point for discovery?
 4. **DORA:** how does the pilot team release to production? That picks option 1, 2 or 3.
-5. **Same score on the same logs:** 8 sub-parameters still use Claude's yes/no answers (P1, P3, P4, P5, S4, M4, M5, and S1/S2 through the correction rule). Answers are saved and reused; is that enough, or should the level use only E sub-parameters?
+5. **Same score on the same logs:** 9 sub-parameters still use Claude's yes/no answers (P1, P3, P4, P5, S4, M4, M5, A2, and S1/S2 through the correction rule). Answers are saved and reused; is that enough, or should the level use only E sub-parameters?

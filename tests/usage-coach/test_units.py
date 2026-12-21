@@ -432,7 +432,7 @@ class Goals(unittest.TestCase):
             ("overlong", 14, 15, "Under 10%"),  # met: a new target is set
             ("overlong", 10, 10, "Under 10%"),  # exactly 10% does not meet "under 10%"
             ("rating", 0.4, None, "Practicing"), ("rating", 0.5, None, "Practicing"), ("rating", 1.5, None, "Advanced"), ("rating", 1.6, None, "Keep it"),
-            ("pastedProcedures", 0, None, "Keep it"), ("pastedProcedures", 1, None, "Keep it"), ("pastedProcedures", 2, None, "1 chat or fewer"),
+            ("pastedProcedures", 10, None, "Keep it"), ("pastedProcedures", 22, None, "16% or less"), ("pastedProcedures", 40, None, "25% or less"),
             ("repeatedMistakes", 40, None, "25% or less"), ("repeatedMistakes", 20, None, "10% or less"),
             ("repeatedInstructions", 40, None, "25% or less"), ("repeatedInstructions", 20, None, "10% or less"),
             ("longLoops", 20, None, "11% or less"), ("longLoops", 12, None, "Under 3%"), ("longLoops", 2, None, "Keep it"),  # 2% of 50 is one task
@@ -451,7 +451,7 @@ class Goals(unittest.TestCase):
 
     def test_what_is_judged_never_shows_an_exact_score(self):
         self.assertEqual([goal_for(METRIC["rating"], value, 9)["now"] for value in (0.2, 1.1, 1.9)], ["Basic", "Practicing", "Advanced"])
-        self.assertEqual([goal_for(METRIC["pastedProcedures"], value, 9)["now"] for value in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
+        self.assertEqual(goal_for(METRIC["pastedProcedures"], 22.2, 9)["now"], "22%", "a share of reviewed chats, like M4 and M5")
         self.assertEqual({name: METRIC[name].source for name in ("goalStated", "correctionsPerSession", "modelFit", "timeToResult")}, {
             "goalStated": "Claude's review of each chat", "correctionsPerSession": "Claude's review of each chat",
             "modelFit": "Claude's review of each chat, together with what your logs show", "timeToResult": "Counted exactly"})
@@ -479,7 +479,7 @@ class Goals(unittest.TestCase):
             self.assertIsNone(level_for(METRIC[metric], 1, 4))
         self.assertTrue(goal_for(METRIC["memoryCoverage"], 100, 5)["met"])
         self.assertFalse(goal_for(METRIC["memoryCoverage"], 100, 4)["enough"], "CLAUDE.md coverage needs 5 project chats")
-        for metric, value in (("overlong", 101), ("rating", 2.1), ("pastedProcedures", 10), ("longLoops", 101), ("overlong", -1), ("timeToResult", -1)):
+        for metric, value in (("overlong", 101), ("rating", 2.1), ("pastedProcedures", 101), ("longLoops", 101), ("overlong", -1), ("timeToResult", -1)):
             with self.subTest(metric), self.assertRaises(ValueError):
                 goal_for(METRIC[metric], value, 9)
 
@@ -518,7 +518,7 @@ class Goals(unittest.TestCase):
             "repeatedInstructions": ((30.1, "Basic"), (30, "Practicing"), (10.1, "Practicing"), (10, "Advanced")),
             "repeatedMistakes": ((30.1, "Basic"), (30, "Practicing"), (10.1, "Practicing"), (10, "Advanced")),
             "powerFeatures": ((30, "Basic"), (40, "Practicing"), (77.8, "Practicing"), (80, "Advanced")),
-            "pastedProcedures": ((3, "Basic"), (2, "Practicing"), (1, "Advanced")),
+            "pastedProcedures": ((30.1, "Basic"), (30, "Practicing"), (10.1, "Practicing"), (10, "Advanced")),
             "skillsAndHooks": ((0, "Basic"), (50, "Practicing"), (100, "Advanced")),
             "headlessRuns": ((0, "Basic"), (1, "Practicing"), (3, "Practicing"), (4, "Advanced")),
             "modelFit": ((30.1, "Basic"), (30, "Practicing"), (10, "Practicing"), (9.9, "Advanced")),
@@ -554,7 +554,7 @@ class Goals(unittest.TestCase):
         self.assertEqual(level_for(METRIC["cacheBreaks"], 3, 50)["closeTo"], "Advanced")
         self.assertEqual(level_for(METRIC["cacheBreaks"], 12, 50)["closeTo"], "Practicing")
         self.assertEqual(level_for(METRIC["longLoops"], 12, 50)["closeTo"], "Practicing")
-        for metric, value in (("cacheBreaks", 0), ("memoryCoverage", 100), ("pastedProcedures", 2), ("pastedProcedures", 3), ("secretFiles", 2), ("skipPermissions", 1),
+        for metric, value in (("cacheBreaks", 0), ("memoryCoverage", 100), ("secretFiles", 2), ("skipPermissions", 1),
                               ("destructiveCommands", 2), ("timeToResult", 21), ("correctionsPerSession", 1.6), ("deployFrequency", 6.9)):
             with self.subTest(metric=metric, value=value):
                 self.assertIsNone(level_for(METRIC[metric], value, 50)["closeTo"])
@@ -579,14 +579,14 @@ class Goals(unittest.TestCase):
         for metric, previous, cases in (
             ("overlong", {"value": 30, "nextValue": 20}, ((20, "Target met"), (24, "Improved"), (26, "No change yet"), (40, "Slipped"))),
             ("rating", {"value": 0.8, "nextValue": 2}, ((1.6, "Target met"), (1.2, "No change yet"), (0.3, "Slipped"))),
-            ("pastedProcedures", {"value": 4, "nextValue": 1}, ((1, "Target met"), (3, "Improved"), (4, "No change yet"), (5, "Slipped"))),
+            ("pastedProcedures", {"value": 40, "nextValue": 25}, ((25, "Target met"), (32, "Improved"), (38, "No change yet"), (46, "Slipped"))),
             ("longLoops", {"value": 40, "nextValue": 25}, ((25, "Target met"), (32, "Improved"), (38, "No change yet"), (46, "Slipped"))),
             ("timeToResult", {"value": 60, "nextValue": 40}, ((40, "Target met"), (50, "Improved"), (60, "No change yet"), (70, "Slipped"))),
         ):
             for value, expected in cases:
                 self.assertEqual(progress_for(METRIC[metric], value, previous)["status"], expected, (metric, value))
-        shown = progress_for(METRIC["pastedProcedures"], 3, {"value": 4, "nextValue": 1})
-        self.assertEqual((shown["change"], shown["target"]), ("4 chats to 3 chats", "1 chat or fewer"))
+        shown = progress_for(METRIC["pastedProcedures"], 22, {"value": 40, "nextValue": 10})
+        self.assertEqual((shown["change"], shown["target"]), ("40% to 22%", "10% or less"))
         shown = progress_for(METRIC["longLoops"], 32, {"value": 40, "nextValue": 25})
         self.assertEqual((shown["change"], shown["target"]), ("40% to 32%", "25% or less"))
         shown = progress_for(METRIC["timeToResult"], 50, {"value": 60, "nextValue": 40})
@@ -726,7 +726,36 @@ class Numbers(unittest.TestCase):
         self.assertEqual([found.item.turn.id for found in result.evidence], ["s0t0"], "one example for each rule, on its shortest message")
         self.assertEqual(result.evidence[0].happened, 'Keep it short: you asked for this in 2 chats in app, 2 times, such as "text s0t0". '
                                                       "Add it to app's CLAUDE.md, or to your personal one if it fits every project.")
-        self.assertEqual(results["pastedProcedures"].goal["now"], "Not seen")
+        self.assertEqual((results["pastedProcedures"].goal["now"], results["pastedProcedures"].level["name"]), ("0%", "Advanced"),
+                         "steps asked for in only one chat are not repeated")
+
+    def test_repeated_steps_are_a_share_of_chats_with_one_example_per_routine(self):
+        routine = "Commit, push and open the PR"
+        analysis, results = self.analyse(make_review(routine=[("s0t0", routine), ("s0t2", routine)]), make_review(routine=[("s1t1", routine.upper())]),
+                                         make_review(routine=[("s2t0", "Build and install")]), make_review(routine=[("s3t0", "Build and install")]),
+                                         make_review(routine=[("s4t0", "Run the release")]))
+        result = results["pastedProcedures"]
+        self.assertEqual((result.goal["now"], result.level["name"], result.goal["target"]), ("67%", "Basic", "10% or less"),
+                         "4 of the 6 reviewed chats; a routine in one chat only doesn't count")
+        self.assertEqual(result.why, 'You asked for 2 sets of steps again in later chats, 5 times in all: "Commit, push and open the PR" (2 chats), '
+                                     '"Build and install" (2 chats). Make each a skill and run it with one command.')
+        self.assertEqual(len(result.evidence), 2, "one example for each routine, not one for each message")
+        self.assertEqual(result.evidence[0].happened, 'Commit, push and open the PR: you asked for this in 2 chats in app, 3 times, such as "text s0t0". '
+                                                      "Make it a skill in app's .claude/skills, or in ~/.claude/skills if it fits every project, and run it with /its-name.")
+        self.sessions[3].project, self.sessions[3].name = "/work/shop", "shop"
+        result = self.analyse(make_review(), make_review(), make_review(routine=[("s2t0", "Build and install")]), make_review(routine=[("s3t0", "Build and install")]),
+                              projects=({"folder": "/work/app", "name": "app", "covered": True}, {"folder": "/work/shop", "name": "shop", "covered": True}))[1]["pastedProcedures"]
+        self.assertEqual(result.evidence[0].happened, 'Build and install: you asked for this in 2 chats in app and shop, 2 times, such as "text s2t0". '
+                                                      "Make it a skill in ~/.claude/skills, since it fits every project, and run it with /its-name.")
+        self.assertEqual((result.goal["now"], result.level["name"]), ("33%", "Basic"))
+
+    def test_repeated_steps_need_5_reviewed_chats(self):
+        sessions = self.sessions[:4]
+        chats = chats_from(sessions)
+        reviews = [make_review(routine=[(f"s{s}t0", "Build")]) for s in range(4)]
+        result = next(found for found in analyse(chats, reviews_for(chats, reviews), [], None, Setup()).results if found.metric.id == "pastedProcedures")
+        self.assertFalse(result.goal["enough"])
+        self.assertIsNone(result.level)
 
     def test_a_rule_from_several_projects_belongs_in_the_personal_claude_md(self):
         self.sessions[1].project, self.sessions[1].name = "/work/shop", "shop"
@@ -1779,7 +1808,8 @@ class PowerFeatures(SandboxCase):
         self.assertEqual([found.happened.split(":", 1)[0] for found in result.evidence],
                          ["A skill runs steps you ask for again with one command", "/compact at a natural stop keeps a long chat from filling up"],
                          "costliest first: the routine touches as many chats and is easier to fix")
-        self.assertIn('Repeated steps (In 2 of 6 chats): You asked for this in 2 chats: "Commit and push".', result.evidence[0].happened)
+        self.assertIn('Repeated steps (33%): Commit and push: you asked for this in 2 chats in app, 2 times, such as "text s0t0". '
+                      "Make it a skill in ~/.claude/skills", result.evidence[0].happened)
         self.assertIn("Overlong sessions (33%): This chat grew to 3 messages", result.evidence[1].happened)
         self.assertGreater(result.evidence[0].cost, result.evidence[1].cost)
         analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=["CLAUDE.md", "/compact"], skills=[OWN_SKILL]))

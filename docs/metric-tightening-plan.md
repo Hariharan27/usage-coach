@@ -46,6 +46,7 @@ Review-guide changes that need every chat read again. They wait until all the ju
 - **S4 (21 Dec):** give every message sent right after a stop (Esc or a refused tool) a `correction` line, `clear` or `vague`. Today such a message often has none, so S3 counts it as a redirect but S4 can't judge how clear it was.
 - **S5 (21 Dec):** drop the chat-level `restart: yes|no|none` line. S5 is now worked out from the correction lines and the chat times, so the line is read but not used.
 - **S1/S2 task grouping (21 Dec):** each `correction` line names the task it belongs to, e.g. `correction 9: clear, task 1`. Today code gives a correction to the latest task started before it, so going back to an earlier task ("the login from before is still broken") charges the wrong task. Also count corrections in a continued chat that come before its first counted task, which are dropped today. Affects S1, S2, S3, S5 and P1's impact line (all use `_corrections_per_task`). **Verify at the end:** on the real-log sample, compare per-task corrections and loops before and after, and spot-check that each correction's task is right.
+- **A2 (22 Dec):** don't mark a `routine` on a short yes to Claude's own offer ("Yes, push and update" after Claude asked whether to push). The person typed no steps, so it is not a routine they repeat. Today one of the 4 messages behind "Commit, push and open or update the PR" is such a yes; the routine still shows in 2 chats without it.
 
 ## Later (lowest priority, after the review raise)
 
@@ -91,7 +92,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | M4 | Repeated instructions | H + J | Done (22 Dec) |
 | M5 | Repeated mistakes | J | Done (22 Dec) |
 | A1 | Power features used | E | Done (22 Dec) |
-| A2 | Repeated steps | H | Not started |
+| A2 | Repeated steps | J + H | Done (22 Dec) |
 | A3 | Skills and hooks in use | E | Not started |
 | A4 | Headless runs | E | Not started |
 | A5 | Model fit | E | Not started |
@@ -409,6 +410,25 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### A2 · Repeated steps (agreed 22 Dec 2026)
+
+Judged for all users: a raw count of chats grows with how much someone uses Claude, so a heavy user with 3 repeated chats in 200 is Basic while a light user with the same habit isn't. M4 and M5 moved to a share for the same reason. The Claude Code docs describe skills as saved instructions run with `/name`, the fix for steps typed again, so the metric stays.
+
+| Field | Decision |
+|---|---|
+| Source, method | Logs · J + H (was written as H): the review marks each `routine`, in the same words for the same steps; code groups the labels, and a routine in 2 or more chats is repeated. Review guide unchanged (review version 4) |
+| Unit and divisor | Reviewed chats with a repeated routine ÷ all reviewed chats (was a raw count of chats) |
+| Bands | Advanced 10% or less, Practicing over 10% to 30%, Basic over 30% (was 1 chat or fewer / 2 / 3 or more), as M4 and M5 |
+| Minimum data | 5 reviewed chats (was none) |
+| Cost | Times the person typed each routine, in how many chats: "You asked for 1 set of steps again in later chats, 4 times in all: "Commit, push and open or update the PR" (2 chats). Make each a skill and run it with one command." |
+| Evidence | One per routine (was one per message), most chats first (cost = chats), on its shortest message: "Commit, push and open or update the PR: you asked for this in 2 chats in Ascend and mvp, 4 times, such as "Commit and push". Make it a skill in ~/.claude/skills, since it fits every project, and run it with /its-name." |
+| Advice | Where to save the skill: one project → `<project>/.claude/skills`, or `~/.claude/skills` if it fits every project; several projects, or chats outside one → `~/.claude/skills` |
+| Code | Shares M4 and M5's counting function (`_told_again`). A2 was the last metric counted as a number of chats, so that kind (`chats`) was removed from the goals code. A1's skills line picks up the new example |
+| Left out | Matching a routine to a skill the person already has (a skill's name is no reliable match); headless runs (code can't tell a routine needs no decisions). A yes to Claude's offer counted as a routine waits for the review raise (see "Saved for the one-time review raise") |
+| Version | Metric version 37; review version stays 4. No new collect or review |
+| Real-log check (22 Dec) | Saved reviews, 0 tokens (`verify-data/scripts/a2_v37_after.py`). **2 of 9 chats, 22%, Practicing** (was "In 2 of 9 chats", Practicing), next month 16% or less. 1 example instead of 4, the one above. Every other metric gives the same result as before the change (compared against the A1 commit's code) |
+| Today (22 Dec, code only) | 10 reviewed chats in 9 sessions; 4 routine notes, all "Commit, push and open or update the PR" (Ascend 3, mvp 1); one of them is "Yes, push and update", a yes to Claude's offer |
 
 ### A1 · Power features used (agreed 22 Dec 2026)
 
