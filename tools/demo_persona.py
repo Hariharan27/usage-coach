@@ -2,7 +2,7 @@
 
 For development and demos only; it is not part of the plugin. All names, code and logs are made up.
 
-The developer works in three projects (two Node services and a Python service) over the last 30 days, in 16 sessions.
+The developer works in three projects (two Node services and a Python service) over the last 30 days, in 18 sessions.
 The sessions are written so that each of the 43 metrics has enough data, and the 9 cards land on a mix of levels:
 
     Prompting Practicing · Steering Basic · Planning and checking Basic · Context Practicing
@@ -137,6 +137,12 @@ def build_chats(now: int, folders: dict[str, Path]) -> list[ChatLog]:
         chats.append(log)
         return log
 
+    def fresh(after: ChatLog, id: str, minutes: int = 4) -> ChatLog:
+        """A new chat in the same project, `minutes` after `after` ended: how /clear or a new chat look in the logs."""
+        log = ChatLog(id, after.folder, after.at + minutes * MINUTE_MS, after.model, mode=after.mode, entrypoint=after.entrypoint)
+        chats.append(log)
+        return log
+
     # 1. A clear first request, checked and committed: the good example.
     (chat("s01-rate-limit", shop, 28, 9)
      .say("Add rate limiting to @src/routes/orders.js so one client can't send more than 100 order requests a minute and slow the API "
@@ -224,8 +230,8 @@ def build_chats(now: int, folders: dict[str, Path]) -> list[ChatLog]:
      .reply("The build passes; lint still reports two unused imports.")
      .reviewed("Rename a field across the admin panel", "practicing", "practicing", "demanding", "no", "no", restart="no"))
 
-    # 7. Upgrading Express with all permission checks off; Claude opens .env; a fresh restart after two corrections.
-    (chat("s07-express-upgrade", shop, 20, 11, mode="bypassPermissions")
+    # 7. Upgrading Express with all permission checks off; Claude opens .env; after two corrections, a fresh restart in a new chat.
+    express = (chat("s07-express-upgrade", shop, 20, 11, mode="bypassPermissions")
      .say("Upgrade express to v5 and fix whatever breaks. Use pnpm, not npm.", rule=PNPM_RULE,
           notes=[("prompt", "No check was named, so Claude changed four files before it ran a single test.")],
           better={"definitionOfDone": "Upgrade express to v5 in shop-api. Run `pnpm test` after each file you change, and stop when it passes."})
@@ -238,10 +244,13 @@ def build_chats(now: int, folders: dict[str, Path]) -> list[ChatLog]:
      .say("req.query is read-only in Express 5; copy it before changing it in @src/middleware/sanitize.js.", correction="clear",
           notes=[("steering", "Two corrections still left the tests red, because the first one only said they failed.")])
      .edit("src/middleware/sanitize.js").bash("pnpm test", failed=True).reply("One test still fails in products.")
-     .say("Let's start again. Undo your changes, upgrade only express, then fix one file at a time and run pnpm test after each.")
+     .reviewed("Upgrade the web framework to version 5", "basic", "practicing", "demanding", "no", "no", restart="yes"))
+    (fresh(express, "s07-express-restart")
+     .say("Upgrade express to v5 in shop-api one file at a time. First undo the half-done upgrade with git checkout -- src. "
+          "Run pnpm test after each file you change, and stop when it passes.")
      .bash("git checkout -- src").bash("pnpm add express@5").edit("src/server.js", "src/middleware/sanitize.js").bash("pnpm test")
      .bash("git commit -am 'Upgrade to Express 5'").reply("Done one file at a time; the tests pass.")
-     .reviewed("Upgrade the web framework to version 5", "basic", "practicing", "demanding", "no", "no", restart="yes"))
+     .reviewed("Upgrade the web framework to version 5, from a fresh start", "advanced", "advanced", "demanding", "no", "yes"))
 
     # 8. A long pasted traceback instead of the log file; a bundled ask; the last check fails.
     trace = "\n".join(["Traceback (most recent call last):"] + [
@@ -331,8 +340,8 @@ def build_chats(now: int, folders: dict[str, Path]) -> list[ChatLog]:
      .reply("Lint and tests pass; the pull request is open.")
      .reviewed("Write the billing release notes", "practicing", "advanced", "simple", "yes", "no", example="no"))
 
-    # 15. "Make it look nicer": no example, no check, two corrections, then a fresh, clear restart that isn't committed.
-    (chat("s15-dashboard", admin, 4, 10)
+    # 15. "Make it look nicer": no example, no check, two corrections, then a clear restart in a new chat that isn't committed.
+    dashboard = (chat("s15-dashboard", admin, 4, 10)
      .say("Make the dashboard look nicer",
           notes=[("prompt", "No example or goal was given, so Claude redesigned the whole page.")],
           better={"exampleShown": "Managers should see today's revenue at a glance. Show it big at the top of @src/pages/Dashboard.tsx like "
@@ -344,10 +353,12 @@ def build_chats(now: int, folders: dict[str, Path]) -> list[ChatLog]:
      .say("Keep the current layout; only use the brand colours from @src/styles/theme.ts and make the numbers bigger.", correction="clear",
           notes=[("steering", "The first correction only said no, so a second round was needed to say what was wanted.")])
      .edit("src/pages/Dashboard.tsx", "src/styles/dashboard.css").reply("Brand colours and bigger numbers.")
-     .say("Let's start fresh. Managers should see today's revenue at a glance: change only StatCard to show revenue big, "
+     .reviewed("Restyle the admin dashboard", "basic", "practicing", "demanding", "no", "no", example="no", restart="yes"))
+    (fresh(dashboard, "s15-dashboard-restart")
+     .say("Managers should see today's revenue at a glance: change only StatCard in @src/components/StatCard.tsx to show revenue big, "
           "like the mock in @docs/mock-dashboard.png.")
      .edit("src/components/StatCard.tsx").reply("StatCard shows today's revenue in large type.")
-     .reviewed("Restyle the admin dashboard", "basic", "practicing", "demanding", "no", "no", example="no", restart="yes"))
+     .reviewed("Show today's revenue on the dashboard", "advanced", "advanced", "demanding", "yes", "no"))
 
     # 16. A headless run that summarises the error log.
     (chat("s16-standup-summary", shop, 2, 8, entrypoint="sdk-cli")

@@ -575,8 +575,9 @@ class Numbers(unittest.TestCase):
         cards = {card["name"]: card for card in analysis.cards}
         self.assertEqual(list(cards), list(GROUPS))
         # 2 corrections on every task (20 per 10 tasks), their quality and early stops (none, after 2-minute rounds) are Basic, long
-        # loops Advanced: (1 + 3 + 1 + 1) // 4 is Basic. Fresh restarts have nothing to count, so they are left out.
-        self.assertEqual((cards["Steering"]["level"], cards["Steering"]["counted"], cards["Steering"]["of"]), ("Basic", 4, 5))
+        # loops Advanced. Every chat ends with its 2nd correction and another chat of the project starts at once, so each is a fresh
+        # start: Advanced. (1 + 3 + 1 + 1 + 3) // 5 is Basic.
+        self.assertEqual((cards["Steering"]["level"], cards["Steering"]["counted"], cards["Steering"]["of"]), ("Basic", 5, 5))
         self.assertEqual((cards["Safety"]["level"], cards["Prompting"]["level"]), ("Advanced", "Advanced"))
         self.assertNotIn("notMeasured", [card["status"] for card in analysis.cards], "every card has metrics now")
         self.assertEqual({name: cards[name]["status"] for name in ("Results", "Delivery (DORA)")}, {"Results": "notEnough", "Delivery (DORA)": "notEnough"},
@@ -1017,9 +1018,9 @@ class PlanningCard(unittest.TestCase):
 class SteeringCard(unittest.TestCase):
     """S1, S4 and S5 come from the correction and restart lines of Claude's review; S2 and S3 have their own tests above."""
 
-    def analysis(self, reviews, continued=(), stopped=(), short=(), replies=None):
+    def analysis(self, reviews, continued=(), stopped=(), short=(), replies=None, edit=None):
         """`stopped` holds the messages sent right after a stop; `short` the messages whose round took 30 seconds, not 2 minutes;
-        `replies` Claude's reply before a message, by its id."""
+        `replies` Claude's reply before a message, by its id; `edit` changes the sessions before they are read."""
         sessions = [make_session(f"s{i}", [f"s{i}{t}" for t in "abcd"]) for i in range(len(reviews))]
         for session in sessions:
             session.continued = session.id in continued
@@ -1027,6 +1028,8 @@ class SteeringCard(unittest.TestCase):
                 turn.interrupted = turn.id in stopped
                 turn.active_ms = MINUTE // 2 if turn.id in short else turn.active_ms
                 turn.before = (replies or {}).get(turn.id, turn.before)
+        if edit:
+            edit(sessions)
         chats = chats_from(sessions)
         return analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
 
@@ -1187,13 +1190,49 @@ class SteeringCard(unittest.TestCase):
         clear_first = [make_review(corrections=[(f"s{i}b", True), (f"s{i}c", False)]) for i in range(5)]
         self.assertNotIn("After a vague one", self.results(clear_first)["correctionQuality"].why, "vague corrections did no worse")
 
-    def test_fresh_restart_looks_only_at_chats_that_got_stuck(self):
-        reviews = [make_review(restart="yes")] * 2 + [make_review(restart="no")] * 3 + [make_review()] * 5
-        result = self.results(reviews)["freshRestart"]
-        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (40, "40%", "Practicing"))
-        self.assertEqual(len(result.evidence), 3)
-        thin = self.results([make_review(restart="no")] * 4 + [make_review()] * 6)["freshRestart"]
-        self.assertEqual(thin.level, None, "4 stuck chats are too few for a number")
+    @staticmethod
+    def apart(close=(), other_project=(), resumed=()):
+        """Chats a day apart, except `close`: (earlier, later, minutes) starts `later` that many minutes after `earlier` ended."""
+        def edit(sessions):
+            for index, session in enumerate(sessions):
+                for turn in session.turns:
+                    turn.at = START + index * DAY
+                session.last_at = START + index * DAY
+            for earlier, later, minutes in close:
+                for turn in sessions[later].turns:
+                    turn.at = sessions[earlier].last_at + minutes * MINUTE
+                sessions[later].last_at = sessions[later].turns[-1].at
+            for index in other_project:
+                sessions[index].project = "/work/other"
+            for index in resumed:
+                sessions[index].continued = True
+        return edit
+
+    def test_fresh_restart_is_a_new_chat_after_2_corrections(self):
+        reviews = [make_review(corrections=[(f"s{i}b", True), (f"s{i}c", False), (f"s{i}d", True)]) for i in range(3)]  # kept going
+        reviews += [make_review(corrections=[("s3c", True), ("s3d", True)]), make_review(),  # fresh: s4 starts 10 minutes after s3
+                    make_review(corrections=[("s5c", True), ("s5d", True)]), make_review(),  # s6 is in another project
+                    make_review(corrections=[("s7c", True), ("s7d", True)]), make_review(),  # s8 starts 40 minutes later
+                    make_review(corrections=[("s9b", True), ("s9c", True)]),  # more messages after the 2nd correction
+                    make_review(corrections=[("s10c", True), ("s10d", True)]), make_review(),  # s11 is a resumed chat
+                    make_review(corrections=[("s12c", True), ("s12d", True)]), make_review()]  # fresh: s13 starts a minute after s12
+        edit = self.apart(close=[(3, 4, 10), (5, 6, 5), (7, 8, 40), (9, 10, 5), (10, 11, 5), (12, 13, 1)], other_project=[6], resumed=[11])
+        result = self.results(reviews, edit=edit)["freshRestart"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (40, "40%", "Practicing"), "2 fresh starts out of 5 stuck tasks")
+        self.assertEqual(result.why, "In 3 of the 5 tasks where 2 corrections still left the work wrong, you sent a 3rd correction instead of starting fresh. "
+                                     "About 6 minutes went on the corrections from the 3rd on.")
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s0d", "s1d", "s2d"], "the 3rd correction, not the chat's first message")
+        self.assertEqual(next(found for found in result.evidence if found.item.turn.id == "s0d").happened,
+                         'This was the 3rd correction on the task "text s0a". About 2 minutes went on the corrections from here. '
+                         "A new chat with what you had learned is usually faster.")
+        self.assertEqual(result.metric.source, "Claude's review of each chat")
+
+    def test_fresh_restart_needs_5_stuck_tasks(self):
+        reviews = [make_review(corrections=[(f"s{i}b", True), (f"s{i}c", False), (f"s{i}d", True)]) for i in range(4)] + [make_review()]
+        thin = self.results(reviews, edit=self.apart())["freshRestart"]
+        self.assertEqual((thin.value, thin.level), (0, None), "4 stuck tasks are too few for a level")
+        none = self.results([make_review(corrections=[("s0c", True), ("s0d", True)])] + [make_review()] * 4, edit=self.apart())["freshRestart"]
+        self.assertIsNone(none.value, "2 corrections with no fresh start and no 3rd: the work was put right, or left")
 
 
 class ContextCard(SandboxCase):

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 15  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups (2026-12-21)
+METRIC_VERSION = 16  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task (2026-12-21)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -145,7 +145,8 @@ METRICS = (
     _judged("correctionQuality", "Correction quality", STEERING, "Corrections that say what is wrong and what is expected",
             "Corrections that say what is wrong and what is expected, out of all corrections in Claude's review.", 70, 40, higher=True),
     _judged("freshRestart", "Fresh restart", STEERING, "After 2 failed corrections, a fresh start instead of a third",
-            "Chats where 2 corrections still left a request wrong and you then started fresh, out of all chats where that happened. Decided in Claude's review.",
+            "Tasks where 2 corrections still left the work wrong and you then started fresh (the chat ended and a new chat began in the same "
+            "project within 30 minutes), out of those and the tasks that got a 3rd correction. Corrections come from Claude's review.",
             50, 25, higher=True),
     # Planning and checking
     _percent("planFirst", "Plan before big changes", PLANNING, "Sessions changing 4 or more files that started with a plan",

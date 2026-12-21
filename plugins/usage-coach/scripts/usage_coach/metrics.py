@@ -41,6 +41,7 @@ REPLY_LIMIT = 100  # characters of Claude's reply quoted before a vague correcti
 MAX_QUOTES = 3  # corrections quoted for one task
 LOOP_CORRECTIONS = 3  # corrections on one task that make a long loop: after 2 that don't work, a fresh start is better
 STOPPABLE_MS = MINUTE_MS  # a round of Claude's this long gave the person time to stop it before correcting it
+RESTART_MS = 30 * MINUTE_MS  # a new chat in the same project this soon after a chat ended is a fresh start of the same work
 
 Counted = "tuple[int, float | None, float, str, list[Evidence]]"  # instances, value, share of chats it touches, why, examples
 
@@ -317,15 +318,6 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     def share(found: Any) -> float:
         return len({item.session for item in found}) / total if total else 0
 
-    def answered(ask: str) -> tuple[list[Chat], list[Chat]]:
-        """The chats (or parts) answered for `ask` with yes, and with no. `none` and parts that weren't asked are left out."""
-        given = [(chat, reviews[chat.key].get(ask)) for chat in chats]
-        return [chat for chat, answer in given if answer == "yes"], [chat for chat, answer in given if answer == "no"]
-
-    def first_items(found: list[Chat]) -> list[Item]:
-        return [chat.items[0] for chat in found]
-
-    restart_yes, restart_no = answered("restart")
     # A message laid out as a list is easy to follow, whatever the review says, so it is never a bundle.
     marked = [(by_turn[entry["turn"]], entry["missed"]) for chat in chats for entry in reviews[chat.key].get("bundled", [])
               if isinstance(entry, dict) and not is_list(by_turn[entry["turn"]].turn.text)]
@@ -425,6 +417,33 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         again = " You then had to correct Claude again on this task." if item in followed else ""
         return Evidence(item, f"This correction said something was wrong, but not what was expected.{said}{again}", cost=1 if item in followed else 0)
 
+    # Fresh restart: of the tasks stuck after 2 corrections, those started fresh. Kept going: a 3rd correction. Fresh start: the
+    # 2nd correction ended its chat, and a new chat (not a resumed one) began in the same project soon after, which is how /clear
+    # and a new chat look in the logs. Tasks where neither happened were put right, or left, and are not counted.
+    starts_at = [session for session in sessions if session.turns and not session.continued]
+
+    def started_fresh(task: Item) -> bool:
+        second, session = fixes_of(task)[LOOP_CORRECTIONS - 2], task.session
+        if second.turn is not session.turns[-1]:
+            return False
+        ended = max(session.last_at, second.turn.at)
+        return any(other is not session and other.project == session.project and 0 <= other.turns[0].at - ended <= RESTART_MS
+                   for other in starts_at)
+
+    fresh = [task for task in corrected_tasks if len(rework[task]) == LOOP_CORRECTIONS - 1 and started_fresh(task)]
+    stuck = len(fresh) + len(loops)
+    restart_why = (f"In {len(loops)} of the {_plural(stuck, 'task')} where 2 corrections still left the work wrong, you sent a 3rd correction "
+                   "instead of starting fresh.")
+    if loops:
+        restart_why += f" {_minutes_text(after_second)} went on the corrections from the 3rd on."
+
+    def kept_going(task: Item) -> Evidence:
+        fixes = fixes_of(task)
+        minutes = minutes_of(fixes[LOOP_CORRECTIONS - 1:])
+        return Evidence(fixes[LOOP_CORRECTIONS - 1], f'This was the 3rd correction on the task "{snippet(task.turn.text, QUOTE_LIMIT)}". '
+                        f"{_minutes_text(minutes)} went on the corrections from here. A new chat with what you had learned is usually faster.",
+                        cost=minutes)
+
     loops_why = f"{len(loops)} of the {_plural(len(tasks), 'task')} you started needed {LOOP_CORRECTIONS} or more corrections."
     if loops:
         loops_why += f" {_minutes_text(after_second)} went on the corrections after the 2nd, which a fresh start could have saved."
@@ -503,7 +522,6 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         without, with_goal = (sum(corrected_on[item] for item in found) / len(found) for found in (goal_no, goal_yes))
         if without > with_goal:
             goal_why += f" Those tasks needed {without:.1f} corrections each on average, against {with_goal:.1f} when you said the goal."
-    stuck = len(restart_yes) + len(restart_no)
     return {
         "goalStated": (asked, _percent(len(goal_yes), asked), share(goal_no), goal_why, [task_without_goal(item) for item in goal_no]),
         "contextGiven": (len(file_tasks), _percent(len(named), len(file_tasks)), share(unnamed), context_why, [task_without_file(item) for item in unnamed]),
@@ -517,9 +535,7 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         "earlyStops": (redirects, _percent(len(stopped), redirects), share(let_finish), stops_why, [finished_round(item) for item in let_finish]),
         "correctionQuality": (len(corrections), _percent(len(corrections) - len(vague), len(corrections)), share(vague), quality_why,
                               [vague_correction(item) for item in vague]),
-        "freshRestart": (stuck, _percent(len(restart_yes), stuck), share(first_items(restart_no)),
-                         f"In {len(restart_no)} of {stuck} chats where 2 corrections still left a request wrong, a third correction was sent instead of a fresh start.",
-                         [Evidence(item, "After 2 corrections that didn't work, a third was sent instead of a fresh start.") for item in first_items(restart_no)]),
+        "freshRestart": (stuck, _percent(len(fresh), stuck), share(loops), restart_why, [kept_going(task) for task in loops]),
     }
 
 

@@ -58,7 +58,7 @@
 | S2 | Long loops | Tasks that needed 3 or more corrections, out of requests that start a new task | Logs · J + E | Over 10% | 3% to 10% | Under 3% *(proposed)* | Never send a third correction; start again with what you learned |
 | S3 | Early stops | Redirects made right after you stopped Claude (Esc or a refused tool), out of those and the corrections after a round of a minute or more you let finish | Logs · J + E | Under 25% | 25% to under 50% | 50% or more *(proposed)* | Press Esc as soon as Claude heads the wrong way |
 | S4 | Correction quality | Corrections that say what is wrong and what is expected, not just "no" | Logs · J | Under 40% | 40% to under 70% | 70% or more *(proposed)* | "Not that: empty lists must return []" instead of "wrong" |
-| S5 | Fresh restart | After 2 failed corrections, a `/clear` or new session instead of a third | Logs · E | Under 25% | 25% to under 50% | 50% or more *(proposed)* | After 2 misses, `/clear` and write one better prompt |
+| S5 | Fresh restart | After 2 failed corrections on a task, a `/clear` or new chat in the same project within 30 minutes instead of a third | Logs · J + E | Under 25% | 25% to under 50% | 50% or more *(proposed)* | After 2 misses, `/clear` and write one better prompt |
 
 ## 3. Planning and checking
 

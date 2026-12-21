@@ -44,6 +44,7 @@ their logs, with a rewrite that shows how to use Claude better next time.
 Review-guide changes that need every chat read again. They wait until all the judged metrics are tightened, then go in together with one raise of the review version.
 
 - **S4 (21 Dec):** give every message sent right after a stop (Esc or a refused tool) a `correction` line, `clear` or `vague`. Today such a message often has none, so S3 counts it as a redirect but S4 can't judge how clear it was.
+- **S5 (21 Dec):** drop the chat-level `restart: yes|no|none` line. S5 is now worked out from the correction lines and the chat times, so the line is read but not used.
 
 ## Order
 
@@ -64,7 +65,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | S2 | Long loops | J + E | Done (21 Dec) |
 | S3 | Early stops | J + E | Done (21 Dec) |
 | S4 | Correction quality | J | Done (21 Dec) |
-| S5 | Fresh restart | E | Not started (also: its examples quote the chat's first message, not the third correction; found in P4) |
+| S5 | Fresh restart | J + E | Done (21 Dec) — Steering card complete |
 | C1 | Plan before big changes | E | Not started |
 | C2 | Explore before edit | E | Not started |
 | C3 | Change size | E | Not started |
@@ -267,4 +268,23 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Versions | Metric version raised to 15; review version stays 4 |
 | Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **6 of 7 corrections clear: 86%, Advanced** (unchanged). The one vague correction, "but it is not showing that now", is now shown after Claude's reply ("Yes, it's still playable. Gmail users can click the attachment…"); no correction followed it. With 1 vague correction the cost line doesn't show, so it is checked by the unit tests only |
 | Tests | Clear share and bands; follow-up per task; comparison only with enough on each side and a real gap; Claude's reply quoted and left out when there is none; examples with a follow-up first |
+
+### S5 · Fresh restart (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: the review's existing `correction` and `task` lines; when each chat ended and the next began, and in which project |
+| Method | J + E: code decides from the correction lines and the chat times. No new review question, so the review version stays 4. Was: one `restart:` answer for each chat |
+| Unit and denominator | A task stuck after 2 corrections (each correction belongs to the latest task before it, as in S1 and S2), when what came next shows it was still wrong: a 3rd correction, or a fresh start. Tasks where neither happened (the 2nd correction fixed it, or the person moved on) are left out |
+| Fresh start (yes) | The 2nd correction was the last message of its chat, and a new chat in the same project began within 30 minutes of the old one's last activity. That is how /clear and a new chat look in the logs. A resumed chat is no fresh start. A rewrite inside the same chat doesn't count: the old context is still there |
+| Kept going (no) | The task got a 3rd correction (S2's loop) |
+| Bands | Basic under 25% · Practicing 25% to under 50% · Advanced 50% or more (*proposed*), unchanged numbers |
+| Minimum data | 5 stuck tasks |
+| Impact link | Minutes spent on the 3rd and later corrections of the tasks that kept going, in total and for each one |
+| Evidence | The 3rd correction itself (fixes the old bug that quoted the chat's first message), with the task it belonged to and its minutes, costliest first. The report rewrites it as a fresh-start request carrying what was learned |
+| `restart:` line | Still in the review guide and still parsed, but no longer used; see "Saved for the one-time review raise" |
+| Versions | Metric version raised to 16; review version stays 4 |
+| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **0 stuck tasks: "Not enough data yet"** (unchanged; every chat's `restart:` answer was `none`). The one task with 2 corrections (the team email) ended its chat with no new chat in the same project, so it is left out. Month: 24 of 87 chats were followed by a new chat in the same project within 30 minutes. The yes and no paths are checked by the unit tests only |
+| Demo persona | Its two restarts were rewrites inside the same chat, which no longer count; each is now a new chat a few minutes later (18 sessions, was 16) |
+| Tests | 3rd correction is "no"; chat ended after the 2nd and a new chat in the same project within 30 minutes is "yes"; another project, a later start, a resumed chat, or more messages in the old chat are not; tasks with 2 corrections and nothing after are left out; examples quote the 3rd correction; cost line; not enough stuck tasks |
 
