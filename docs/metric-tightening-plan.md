@@ -32,6 +32,13 @@ their logs, with a rewrite that shows how to use Claude better next time.
 | Tests | Unit cases (including edge cases) and the real-log check |
 | Open questions | Anything still undecided |
 
+## Cost rules
+
+- One review pass of a chat answers every judged metric at once. Code-only metrics cost no tokens.
+- Raise the review version once, after all the judged metrics are tightened, not for each metric: every raise means reading every chat again.
+- Check a metric on a sample of about 5 pages, not the whole month, unless the rule needs it.
+- Keep check data in a folder that lasts (not the session scratchpad), so review answers are not lost.
+
 ## Order
 
 We go card by card, in the report's order:
@@ -42,8 +49,8 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | # | Sub-parameter | Method | Status |
 |---|---|---|---|
 | P1 | Goal stated | J | Done (21 Dec). Later: rule problems 2–4 |
-| P2 | Context given | E | In discussion |
-| P3 | Definition of done | E + J | Not started |
+| P2 | Context given | E + J | Done (21 Dec) |
+| P3 | Definition of done | E + J | In discussion |
 | P4 | Example shown | J | Not started |
 | P5 | Bundled asks | J | Not started |
 | P6 | Long pastes | E | Not started |
@@ -106,3 +113,20 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Real-log check (21 Dec) | Review run on 20 of 40 pages (31 of 87 chats, about 250k tokens). 126 task lines, 122 counted: **52%, Practicing**. Up to 9 tasks in one chat. Corrections: 0.25 per task with a goal and 0.25 without, so no cost line is shown for this person |
 | Found in the run | (1) Commit, push, rebase and "open a PR" requests with two or more steps were counted as tasks. **Decided 21 Dec: keep counting them**; the review guide now says a request with two or more steps is a task, even when each step is small. (2) "New task" against "next step" is judged unevenly ("continue building… with a new option" got a line; "ok lets build the skill" did not). (3) Problem-only messages ("why does the label show for old weeks") count as `yes`, which may be generous. (4) A pasted document with no words of the person's own was judged both ways |
 | Hand-off to X1 | Several unrelated tasks in one chat is flagged under Context (X1 Overlong sessions), not in P1. Decide how when we reach X1 |
+
+### P2 · Context given (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: the message text, and what Claude did in the main chat after it (searches, reads, edits) |
+| Method | E for the file check; which messages start a task comes from P1's `task` lines (J), so the review costs nothing extra |
+| Unit and denominator | One request that starts a new task **and** involves files: Claude searched, read or changed a file before the next message. Tasks with no file work ("write a LinkedIn post") and everything P1 leaves out are not counted |
+| Counting rule | The request names a file or source: `@file`, a path, a file name with an extension, or a link. Unchanged from before |
+| Bands | Basic under 20% · Practicing 20% to under 50% · Advanced 50% or more (*proposed*) |
+| Minimum data | 5 counted tasks |
+| Impact link | Searches (Grep, Glob, grep/rg/find in the shell) Claude ran before it first opened or changed a file for the task. Average with no file named against with one; shown only when each side has 5 or more tasks and the unnamed side needed more |
+| Evidence | The request that named no file, with the searches Claude needed; the report adds a rewrite with `@file` |
+| Tests | Searches before the first file opened, per message; file work detected; only file tasks counted; cost line rules; evidence text |
+| Versions | Metric version raised; the review version is not, because the review is unchanged |
+| Real-log check (21 Dec) | Code only, with each chat's first request standing in for a task (the scratch folder holding the P1 review answers had been cleared). 80 chats: 59 worked on files, 21 left out ("hi", pasted data, planning). **5 of 59 named a file: 8%, Basic.** Searches before Claude first opened a file: 1.6 with no file named, 0.4 with one, so the cost line shows |
+

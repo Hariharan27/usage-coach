@@ -198,6 +198,11 @@ def _is_headless(words: list[str]) -> bool:
             and "/insights" not in words)
 
 
+def new_request() -> dict[str, Any]:
+    """What Claude did for one message of the person's, before the next one."""
+    return {"files": False, "opened": False, "searchesFirst": 0}
+
+
 class WorkWatch:
     """How the main chat of one session did its work. Fed every main-chat record in the period, in log order."""
 
@@ -216,6 +221,9 @@ class WorkWatch:
         self.widest_search_at: int | None = None  # when the person sent that request
         self._burst = 0  # searches since the person's last message
         self._asked_at: int | None = None
+        # What Claude did for the person's latest message: whether it touched files, and how many searches it ran before
+        # it first opened or changed one. Shared with that message's Turn, so it fills in as the log is read.
+        self.request: dict[str, Any] = new_request()
         self.destructive: list[dict[str, Any]] = []
         self._commits: list[list[Any]] = []  # [when, passed], in call order
         self._read: set[str] = set()
@@ -230,13 +238,22 @@ class WorkWatch:
         if name and name.strip().lstrip("/") not in self.skills_used:
             self.skills_used.append(name.strip().lstrip("/"))
 
-    def typed(self, at: int) -> None:
-        """The person sent a message: a new request starts, so its searches are counted from zero."""
+    def typed(self, at: int) -> dict[str, Any]:
+        """The person sent a message: a new request starts, so its searches are counted from zero. Returns its record."""
         self._burst, self._asked_at = 0, at
+        self.request = new_request()
+        return self.request
+
+    def _opened(self) -> None:
+        """Claude opened or changed a file for the current request."""
+        self.request["files"] = self.request["opened"] = True
 
     def _searched(self) -> None:
         self.searches += 1
         self._burst += 1
+        self.request["files"] = True
+        if not self.request["opened"]:
+            self.request["searchesFirst"] += 1
         if self._burst > self.widest_search:
             self.widest_search, self.widest_search_at = self._burst, self._asked_at
 
@@ -273,6 +290,7 @@ class WorkWatch:
             self._skill(given.get("skill") if isinstance(given.get("skill"), str) else None)
         elif name == "Read" and isinstance(given.get("file_path"), str):
             self._read.add(os.path.normpath(given["file_path"]))
+            self._opened()
         elif name in _CHANGES and isinstance(given.get(_CHANGES[name]), str):
             self._changed(name, given[_CHANGES[name]], at)
         elif name == "Bash" and isinstance(given.get("command"), str):
@@ -280,6 +298,7 @@ class WorkWatch:
 
     def _changed(self, name: str, path: str, at: int) -> None:
         path = os.path.normpath(path)  # one file, however the path is written
+        self._opened()
         if self.first_edit_at is None:
             self.first_edit_at, self.plan_before_edit = at, self._planned
         self.last_edit_at = at
@@ -313,8 +332,12 @@ class WorkWatch:
         if any(words[0] in _SEARCHERS for words in segments):
             self._searched()
         for words in segments:
+            # A search command such as grep also shows content, but finding where to look is not opening a file.
             if words[0] in _VIEWERS:
-                self._read.update(self._path(word) for word in words[1:] if not word.startswith("-") and "$" not in word and "`" not in word)
+                viewed = [self._path(word) for word in words[1:] if not word.startswith("-") and "$" not in word and "`" not in word]
+                self._read.update(viewed)
+                if viewed and words[0] not in _SEARCHERS:
+                    self._opened()
         if any(_is_headless(words) for words in segments):
             self.headless_runs += 1
         known = _assignments(command)

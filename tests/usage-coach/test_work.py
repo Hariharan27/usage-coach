@@ -197,6 +197,40 @@ class Searches(unittest.TestCase):
         self.assertEqual((summary["widestSearch"], summary["widestSearchAt"]), (4, None))
 
 
+class RequestWork(unittest.TestCase):
+    """What Claude did for each message: whether it touched files, and the searches it ran before it opened one."""
+
+    def feed(self, watcher, *items):
+        for item in items:
+            for one in item if isinstance(item, list) else [item]:
+                watcher.see(one, START)
+
+    def test_searches_count_until_a_file_is_opened(self):
+        watcher = WorkWatch()
+        request = watcher.typed(START)
+        self.feed(watcher, tool(START, "Grep", pattern="x"), bash(START, "rg foo"), tool(START, "Glob", pattern="*.py"),
+                  tool(START, "Read", file_path="/a.py"), tool(START, "Grep", pattern="y"))
+        self.assertEqual(request, {"files": True, "opened": True, "searchesFirst": 3}, "the search after the file was opened doesn't count")
+
+    def test_each_message_starts_its_own_record(self):
+        watcher = WorkWatch()
+        first = watcher.typed(START)
+        self.feed(watcher, tool(START, "Edit", file_path="/a.py", old_string="a", new_string="b"))
+        second = watcher.typed(START + MINUTE)
+        self.feed(watcher, reply(START + MINUTE, "Done"))
+        self.assertEqual((first["files"], first["searchesFirst"]), (True, 0))
+        self.assertEqual(second, {"files": False, "opened": False, "searchesFirst": 0}, "an answer with no tools did no file work")
+
+    def test_shell_commands_open_or_search(self):
+        for command, expected in (("cat src/a.py", (True, True, 0)), ("grep -r foo src", (True, False, 1)), ("ls", (False, False, 0)),
+                                  ("find . -name x | head", (True, False, 1))):
+            with self.subTest(command):
+                watcher = WorkWatch()
+                request = watcher.typed(START)
+                self.feed(watcher, bash(START, command))
+                self.assertEqual((request["files"], request["opened"], request["searchesFirst"]), expected)
+
+
 class Delegation(unittest.TestCase):
     def test_agent_and_task(self):
         self.assertTrue(watch(tool(START, "Agent", prompt="x"))["delegated"])

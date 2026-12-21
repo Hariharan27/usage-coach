@@ -47,6 +47,7 @@ class Turn:
     active_ms: int = 0
     pointed: bool = False  # points to a file or source
     pasted: bool = False  # holds a very large paste
+    work: dict[str, Any] = field(default_factory=dict)  # what Claude did for it: see WorkWatch.request
 
 
 @dataclass(eq=False)
@@ -298,10 +299,10 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
                 watches.cache.compacted()
             watches.cache.see(record, at, in_period)
             if kind == "turn":
-                watches.work.typed(at)
+                request = watches.work.typed(at)
                 # Reading and typing time before a message belongs to that message.
                 current = Turn(uuid if isinstance(uuid, str) and uuid else f"{session.id}:{at}", at, text, before, interrupted, gap,
-                               pointed=points_to_source(text), pasted=is_paste(text))
+                               pointed=points_to_source(text), pasted=is_paste(text), work=request)
                 interrupted, before = False, ""
                 if in_period:
                     session.turns.append(current)

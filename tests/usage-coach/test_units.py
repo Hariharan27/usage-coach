@@ -511,9 +511,10 @@ def work_summary(**changes):
             "toolCalls": 0, "toolErrors": 0, "searches": 0, "delegated": False, "destructive": [], "headlessRuns": 0, "skillsRun": 0, "skillsUsed": [], **changes}
 
 
-def make_session(name, ids, minutes=2, compactions=0, project="/work/app", pointed=True, work=None):
-    """A chat with nothing to fix: its first request names a file, a custom skill ran in it and so did claude -p once."""
-    turns = [Turn(i, START, f"text {i}", active_ms=minutes * MINUTE, pointed=pointed) for i in ids]
+def make_session(name, ids, minutes=2, compactions=0, project="/work/app", pointed=True, work=None, files=True):
+    """A chat with nothing to fix: its first request names a file, a custom skill ran in it and so did claude -p once.
+    `files`: Claude worked on files for every message, with no search before it opened one."""
+    turns = [Turn(i, START, f"text {i}", active_ms=minutes * MINUTE, pointed=pointed, work={"files": files, "opened": files, "searchesFirst": 0}) for i in ids]
     session = Session(name, project, project.rsplit("/", 1)[1], turns, compactions, START)
     session.work = work_summary(skillsRun=1, skillsUsed=[OWN_SKILL], headlessRuns=1) if work is None else work
     return session
@@ -744,15 +745,47 @@ class PromptingCard(SandboxCase):
         analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
-    def test_context_given_counts_only_the_first_request_of_each_chat(self):
-        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"], pointed=i < 2) for i in range(10)]
+    def judged(self, sessions, reviews):
+        chats = chats_from(sessions)
+        analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        return {result.metric.id: result for result in analysis.results}
+
+    def test_context_given_counts_every_new_task_that_worked_on_files(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b", f"s{i}c"], pointed=i < 2) for i in range(9)]
         for session in sessions[2:4]:
-            session.turns[1].pointed = True  # pointing later in the chat is too late for the first answer
-        result = self.results(sessions)["contextGiven"]
-        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (20, "20%", "Practicing"))
+            session.turns[2].pointed = True  # a later task that names its file counts too
+        for session in sessions[7:]:
+            session.turns[0].work = {"files": False, "opened": False, "searchesFirst": 0}  # a task with no file work is left out
+        reviews = [make_review(tasks=[(f"s{i}c", False)] if 2 <= i < 4 else []) for i in range(9)]
+        result = self.judged(sessions, reviews)["contextGiven"]
+        self.assertEqual((round(result.value), result.goal["now"], result.level["name"]), (44, "44%", "Practicing"), "4 of 9 file tasks: s0a, s1a, s2c, s3c")
         self.assertEqual(result.goal["target"], "50% or more")
-        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), sorted(f"s{i}a" for i in range(2, 10)))
-        self.assertIn("8 of 10 chats", result.why)
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s2a", "s3a", "s4a", "s5a", "s6a"])
+        self.assertEqual(result.why, "5 of the 9 tasks that worked on files didn't name the file or source.")
+
+    def test_context_given_shows_the_searches_a_missing_file_cost(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a"], pointed=i >= 6) for i in range(11)]
+        for i, session in enumerate(sessions):
+            session.turns[0].work["searchesFirst"] = 6 if i < 6 else 1
+        result = self.judged(sessions, [make_review()] * 11)["contextGiven"]
+        self.assertEqual(result.why, "6 of the 11 tasks that worked on files didn't name the file or source. "
+                                     "Without one, Claude ran 6.0 searches before it started, against 1.0 when you named it.")
+        self.assertEqual({found.happened for found in result.evidence},
+                         {"This request didn't name a file or source. Claude ran 6 searches before it found where to start."})
+
+    def test_context_given_hides_the_cost_without_a_real_gap_or_enough_tasks(self):
+        cases = {"no gap": (5, 2, 2), "fewer than 5 named": (4, 6, 1)}
+        for name, (named, unnamed_searches, named_searches) in cases.items():
+            with self.subTest(name):
+                sessions = [make_session(f"s{i}", [f"s{i}a"], pointed=i < named) for i in range(11)]
+                for i, session in enumerate(sessions):
+                    session.turns[0].work["searchesFirst"] = named_searches if i < named else unnamed_searches
+                result = self.judged(sessions, [make_review()] * 11)["contextGiven"]
+                self.assertTrue(result.why)
+                self.assertNotIn("searches before it started", result.why)
+        sessions = [make_session(f"s{i}", [f"s{i}a"], pointed=False) for i in range(6)]
+        result = self.judged(sessions, [make_review()] * 6)["contextGiven"]
+        self.assertEqual({found.happened for found in result.evidence}, {"This request didn't name a file or source."}, "no search, no cost in the example")
 
     def test_long_pastes_are_counted_per_message(self):
         sessions = [make_session(f"s{i}", [f"s{i}t{t}" for t in range(10)]) for i in range(5)]

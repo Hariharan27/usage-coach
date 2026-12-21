@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 6  # 6: Goal stated counts every request that starts a new task (2026-12-21)
+METRIC_VERSION = 7  # 6: Goal stated counts every request that starts a new task. 7: Context given counts new tasks on files (2026-12-21)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -117,8 +117,10 @@ METRICS = (
             "anywhere in a chat. Questions, follow-ups, corrections, small one-step actions and the first message of a chat that goes on "
             "from an earlier one are left out. Decided in Claude's review.",
             70, 40, higher=True),
-    _percent("contextGiven", "Context given", PROMPTING, "First requests that point to the file or source",
-             "Chats whose first request names a file with @, a path or a file name, out of all chats.", "Saves time", 50, 20, higher=True, ease=0.7),
+    _percent("contextGiven", "Context given", PROMPTING, "New tasks on files that point to the file or source",
+             "Requests that start a new task in which Claude searched, read or changed files, and that name a file with @, a path, "
+             "a file name or a link, out of all such requests. Which requests start a task comes from Claude's review.",
+             "Saves time", 50, 20, higher=True, ease=0.7),
     _judged("definitionOfDone", "Definition of done", PROMPTING, "First requests that say how to check the result",
             "Chats whose first request names a test, an expected output or a clear finish line, out of all chats. Decided in Claude's review.",
             50, 20, higher=True),

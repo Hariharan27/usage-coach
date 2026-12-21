@@ -27,7 +27,7 @@ WIDE_SEARCH = 5  # searches for one request of the person's: enough to hand to a
 MANY_ERRORS = 3  # failed tool calls in one session that are worth showing
 SLOW_RESULT_MINUTES = 45
 MAX_FILES_SHOWN = 3
-GOAL_COMPARE_MINIMUM = 5  # tasks needed on each side before corrections with and without a goal are compared
+COMPARE_MINIMUM = 5  # tasks needed on each side before the cost with and without a goal, or a file, is compared
 
 Counted = "tuple[int, float | None, float, str, list[Evidence]]"  # instances, value, share of chats it touches, why, examples
 
@@ -157,8 +157,8 @@ def _percent(part: float, whole: float) -> float | None:
     return part * 100 / whole if whole else None
 
 
-def _plural(count: int, word: str) -> str:
-    return f"{count} {word}{'' if count == 1 else 's'}"
+def _plural(count: int, word: str, many: str | None = None) -> str:
+    return f"{count} {word if count == 1 else many or word + 's'}"
 
 
 def _file_names(paths: list[str]) -> str:
@@ -188,7 +188,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     def first(session: Session) -> Item:
         return by_turn[session.turns[0].id]
 
-    unpointed = [session for session in sessions if not session.turns[0].pointed]
     messages = [turn for session in sessions for turn in session.turns]
     pasted = [(session, turn) for session in sessions for turn in session.turns if turn.pasted]
     edited = [session for session in sessions if work[session].get("edited")]
@@ -233,9 +232,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     kinds = list(dict.fromkeys(entry["kind"] for _, entry in destructive))
 
     return {
-        "contextGiven": (total, _percent(total - len(unpointed), total), share(unpointed),
-                         f"In {len(unpointed)} of {total} chats, the first request didn't name a file or source, so Claude had to find it.",
-                         [Evidence(first(session), "The first request didn't name a file or source.") for session in unpointed]),
         "longPastes": (len(messages), _percent(len(pasted), len(messages)), share({session for session, _ in pasted}),
                        f"{_plural(len(pasted), 'message')} held a very long paste, which Claude reads again with every later answer.",
                        [Evidence(by_turn[turn.id], "A very long text was pasted here instead of pointing to the file.") for _, turn in pasted]),
@@ -324,9 +320,25 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
         return Evidence(item, "This request started a task without saying the outcome it was for." + after)
 
+    # Context given: of the tasks where Claude searched, read or changed files, those whose request named the file or source.
+    file_tasks = [item for item, _ in tasks if item.turn.work.get("files")]
+    named = [item for item in file_tasks if item.turn.pointed]
+    unnamed = [item for item in file_tasks if not item.turn.pointed]
+
+    def task_without_file(item: Item) -> Evidence:
+        searches = item.turn.work.get("searchesFirst", 0)
+        after = f" Claude ran {_plural(searches, 'search', 'searches')} before it found where to start." if searches else ""
+        return Evidence(item, "This request didn't name a file or source." + after)
+
+    context_why = f"{len(unnamed)} of the {_plural(len(file_tasks), 'task')} that worked on files didn't name the file or source."
+    if min(len(named), len(unnamed)) >= COMPARE_MINIMUM:
+        without, with_file = (sum(item.turn.work.get("searchesFirst", 0) for item in found) / len(found) for found in (unnamed, named))
+        if without > with_file:
+            context_why += f" Without one, Claude ran {without:.1f} searches before it started, against {with_file:.1f} when you named it."
+
     asked = len(tasks)
     goal_why = f"{len(goal_no)} of the {_plural(asked, 'task')} you started didn't say the outcome they were for."
-    if min(len(goal_yes), len(goal_no)) >= GOAL_COMPARE_MINIMUM:
+    if min(len(goal_yes), len(goal_no)) >= COMPARE_MINIMUM:
         without, with_goal = (sum(corrected_on[item] for item in found) / len(found) for found in (goal_no, goal_yes))
         if without > with_goal:
             goal_why += f" Those tasks needed {without:.1f} corrections each on average, against {with_goal:.1f} when you said the goal."
@@ -336,6 +348,7 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     messages = len(by_turn)
     return {
         "goalStated": (asked, _percent(len(goal_yes), asked), share(goal_no), goal_why, [task_without_goal(item) for item in goal_no]),
+        "contextGiven": (len(file_tasks), _percent(len(named), len(file_tasks)), share(unnamed), context_why, [task_without_file(item) for item in unnamed]),
         "definitionOfDone": (checked, _percent(len(done_yes), checked), share(first_items(done_no)),
                              f"In {len(done_no)} of {checked} chats, the first request didn't say how to check the result.",
                              [Evidence(item, "The first request didn't say how to check the result.") for item in first_items(done_no)]),

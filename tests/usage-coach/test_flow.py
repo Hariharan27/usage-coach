@@ -34,7 +34,8 @@ class Flow(SandboxCase):
         for i in range(6):
             at = now - (i + 1) * DAY
             write_log(self.root / "claude" / "projects", f"s{i}", [
-                human(at, f"Fix bug {i}, password: {SECRET}"), reply(at + MINUTE, "Fixed </script>"),
+                human(at, f"Fix bug {i}, password: {SECRET}"), *tool(at + MINUTE // 3, "Grep", pattern="bug"), *tool(at + MINUTE // 2, "Read", file_path="/work/app/a.py"),
+                reply(at + MINUTE, "Fixed </script>"),
                 human(at + 2 * MINUTE, "No, the other one. Keep it short"), reply(at + 3 * MINUTE, "Done")])
 
     def step(self, *args, answer=""):
