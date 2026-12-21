@@ -8,12 +8,21 @@ Private coaching on how you use Claude Code. Usage Coach reads your own Claude C
 - the **best Claude feature** for each one, how to use it, and a link to the Claude docs
 - a separate **metric and feature guide** (`usage-coach-guide.html`, next to the report): what each metric measures and why it matters, and what its best feature is, with its pros and a before-and-after example. Click ⓘ next to any metric to open it. It holds nothing about you, so you can share it with your team
 
-It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 23 things:
+It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 43 things, grouped into 9 cards:
 
-- **Prompt, how you ask and steer:** clear prompts, corrections, long loops, early stops, messages per chat, big work without a plan, mistakes you had to find
-- **Context, what Claude carries in the chat:** overlong sessions, cold restarts, cache breaks, cache efficiency, unused MCP servers, long pasted text, subagent use, CLAUDE.md coverage, CLAUDE.md health, repeated instructions
-- **Setup, features and model:** repeated steps, power features used, model fit
-- **Safety:** risky allow rules, secret files touched, skip-permissions mode
+| Card | What it looks at |
+| --- | --- |
+| **Prompting** (6) | Goal stated, context given, definition of done, example shown, bundled asks, long pastes |
+| **Steering** (5) | Corrections per session, long loops, early stops, correction quality, fresh restart |
+| **Planning and checking** (6) | Plan before big changes, explore before edit, change size, checked changes, ended green, tool errors |
+| **Context** (6) | Overlong sessions, cold restarts, cache breaks, cache efficiency, unused MCP servers, side work delegated |
+| **Project memory** (5) | CLAUDE.md coverage, CLAUDE.md health, kept up to date, repeated instructions, repeated mistakes |
+| **Automation and model** (5) | Power features used, repeated steps, skills and hooks in use, headless runs, model fit |
+| **Results** (2) | Work committed, time to result |
+| **Safety** (4) | Skip-permissions mode, risky allow rules, secret files touched, destructive commands |
+| **Delivery (DORA)** (4) | Deployment frequency, lead time for changes, change failure rate, time to restore service |
+
+The bands for each one are in the repository's `docs/parameters-9-main-43-sub.md`.
 
 ## Use it
 
@@ -51,7 +60,7 @@ The rest needs understanding. Claude reads each chat from start to end and notes
 
 Two of these also use the logs: early stops counts when you stopped Claude, and model fit looks at which model answered, and how many messages and changed files a chat had.
 
-The report groups everything into 9 cards: Prompting, Steering, Planning and checking, Context, Project memory, Automation and model, Results, Safety, and Delivery (DORA). Each metric is Basic, Practicing or Advanced, and each card's level is the average of its metrics, rounded down. Metrics without enough data are left out, and there is no overall level. Results and Delivery are not measured yet.
+The report groups everything into 9 cards: Prompting, Steering, Planning and checking, Context, Project memory, Automation and model, Results, Safety, and Delivery (DORA). Each metric is Basic, Practicing or Advanced, and each card's level is the average of its metrics, rounded down. Metrics without enough data (usually fewer than 5 instances) are left out, and there is no overall level. The report shows the level of every metric next to its number, so you can see what puts a card where it is. Delivery counts every merge or commit on each repository's main branch as a release.
 
 The notes are saved, so running again on the same chats gives the same result.
 

@@ -97,18 +97,18 @@ Online shop built with Next.js.
 ## How I like to work
 - Keep replies short.
 end draft
-# clearPrompts
-tip: Name the file and say how to check it.
+# goalStated
+tip: Start each chat with the outcome you want and why.
 detail: ...
 step: ...
 step: ...
-better 12: Fix the 401 after refresh in @auth/session.ts, then run the tests.
+better 12: Fix the 401 after refresh in @auth/session.ts, so people stay signed in. Done when the session tests pass.
 ```
 
 - `tip`: the advice in one sentence. At most 300 characters.
 - `detail`: 3 to 5 plain sentences on one line. Use the `candidates`: say what you saw in this person's work, what it costs them, and why the `feature` solves it. At most 1000 characters.
 - `step`: 2 to 6 lines. Say exactly what to type, open or change, in order, so a beginner can follow it.
-- `better`: for `clearPrompts` and `corrections` only, 1 to 3 candidates rewritten as clear first prompts. Where you don't know a detail, write a placeholder such as `[file name]`. Never invent one.
+- `better`: only for findings whose `rewritePrompts` is true, and then for 1 to 3 of its `candidates`, by their `n`. Rewrite what the person said the way it would have worked the first time: a first request with the goal, the file and how to check it, or for `correctionQuality` a correction that says what is wrong and what is expected. Where you don't know a detail, write a placeholder such as `[file name]`. Never invent one.
 - `draft`: one for every entry in the finding's `drafts`, using its `draft` value, and ending with the line `end draft`. Write the real file the person could save:
   - For a project: what it is, its main folders, its commands, and the rules they typed there. Use only the facts given. Where something useful is missing, add a line such as `- Test: [add your test command]`. Keep it under 40 lines.
   - For `personal`: short rules that cover `rulesToCover` and suit every project. If `exists` is true, write only the lines that `alreadyInFile` doesn't cover. If it covers them all, write `nothing to add`, and say in `detail` that the file is already there, so new chats shouldn't need these rules typed again.

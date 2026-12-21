@@ -57,7 +57,7 @@ class Flow(SandboxCase):
         advice = []
         for finding in findings:
             advice += [f"# {finding['id']}", "tip: Do this", "detail: This is why", "step: First", "step: Then"]
-            for candidate in finding["candidates"][:1]:
+            for candidate in finding["candidates"][:1] if finding["rewritePrompts"] else []:
                 advice += [f"better {candidate['n']}: Better prompt"]
             for draft in finding["drafts"]:
                 advice += [f"draft {draft['draft']}", "# Rules", "- Keep it short", "end draft"]
@@ -166,6 +166,23 @@ class Flow(SandboxCase):
 
 
 class Package(unittest.TestCase):
+    def test_the_skill_names_only_metrics_and_fields_that_exist(self):
+        skill = (PLUGIN / "skills" / "usage-coach" / "SKILL.md").read_text(encoding="utf-8")
+        ids = {metric.id for metric in METRICS}
+        fields = {"rewritePrompts", "alreadyInFile", "rulesToCover", "inGit"}  # fields of a finding the skill tells Claude to read
+        named = set(re.findall(r"`([a-z]+[A-Z]\w*)`", skill)) | set(re.findall(r"^# ([a-z]+[A-Z]\w*)$", skill, re.MULTILINE))
+        self.assertTrue(named)
+        self.assertEqual(sorted(named - ids - fields), [])
+
+    def test_the_readme_lists_every_metric_under_its_card(self):
+        readme = (PLUGIN / "README.md").read_text(encoding="utf-8")
+        for group in GROUPS:
+            with self.subTest(group):
+                [row] = [line for line in readme.splitlines() if line.startswith(f"| **{group}**")]
+                for metric in (m for m in METRICS if m.group == group):
+                    self.assertIn(metric.name.lower(), row.lower())
+        self.assertIn(f"It looks at {len(METRICS)} things, grouped into {len(GROUPS)} cards", readme)
+
     def test_the_plugin_is_ready_for_the_marketplace(self):
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         market = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))

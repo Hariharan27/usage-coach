@@ -29,6 +29,10 @@ HEADING = re.compile(r"#+\s*(\w+)")
 HELPER = "usage-coach-guide.html"
 REACH = "Reach the target"
 GUIDE_TEXT = ("feature", "how", "related", "docs", "why", "about")
+# Findings whose examples are the person's own requests or corrections, so a better way to write them helps. For the
+# others (setup, safety, delivery, counts of what Claude did) a rewritten message would not be the fix.
+REWRITE = frozenset({"goalStated", "contextGiven", "definitionOfDone", "exampleShown", "bundledAsks", "longPastes",
+                     "correctionQuality", "freshRestart", "planFirst"})
 
 
 def findings_for(analysis: Analysis, guide: dict[str, Any], targets: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
@@ -40,6 +44,7 @@ def findings_for(analysis: Analysis, guide: dict[str, Any], targets: dict[str, l
         "id": result.metric.id, "name": result.metric.name, "now": result.goal["now"], "next": result.goal["next"], "why": result.why,
         "feature": guide["entries"][result.metric.id]["feature"], "howToUseIt": guide["entries"][result.metric.id]["how"],
         "candidates": [candidate(found) for found in result.evidence[:CANDIDATES]],
+        "rewritePrompts": result.metric.id in REWRITE,
         "drafts": targets.get(result.metric.id, []),
     } for result in analysis.ranked]
 
@@ -80,7 +85,7 @@ def _split_drafts(text: str) -> tuple[list[str], dict[tuple[str, str], str]]:
 def parse_advice(text: str, findings: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Reads the advice, which looks like this for each finding:
 
-        # clearPrompts
+        # goalStated
         tip: Name the file and say how to check it.
         detail: Why this matters for this person, in a few sentences.
         step: Start with the file.
@@ -116,6 +121,8 @@ def parse_advice(text: str, findings: list[dict[str, Any]]) -> dict[str, dict[st
             entry[kind] = words
         elif kind == "step":
             entry["steps"].append(words)
+        elif current not in REWRITE:
+            raise CoachError(f"{where}: better prompts are only for findings with rewritePrompts, not {current}.")
         elif number not in {candidate["n"] for candidate in by_id[current]["candidates"]}:
             raise CoachError(f"{where}: #{'?' if number is None else number} is not one of the examples given.")
         else:

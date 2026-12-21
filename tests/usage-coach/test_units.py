@@ -23,7 +23,7 @@ from usage_coach.insights import Facet, find_claude, read_facets, refresh_insigh
 from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_paste, is_real_project, memory_changed, points_to_source, project_for, read_sessions
 from usage_coach.metrics import analyse, is_custom_skill
 from usage_coach.redact import redact, snippet
-from usage_coach.report import HELPER, REACH, helper_data, next_shown, parse_advice, render_page
+from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
 from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name
 from usage_coach.setup import FEATURES, Setup, read_custom_skills, read_setup, repeated_lines, server_key
@@ -1172,9 +1172,23 @@ class Report(unittest.TestCase):
             (self.CLEAR, [], "memoryCoverage"), (self.CLEAR, self.MEMORY[:-1], "closing line"), (self.CLEAR, self.MEMORY[:5], "needs draft 1, for app"),
             (self.CLEAR, [*self.MEMORY, "draft 2", "x", "end draft"], "no file to draft called 2"), (self.CLEAR, [*self.MEMORY, "draft 1", "x", "end draft"], "draft 1 twice"),
             (self.CLEAR, [*self.MEMORY[:6], "x" * 4001, "end draft"], "over 4000"), ([*self.CLEAR, "draft 1", "x", "end draft"], self.MEMORY, "no file to draft"),
+            (self.CLEAR, [*self.MEMORY[:5], "better 1: x", *self.MEMORY[5:]], "only for findings with rewritePrompts"),
         ):
             with self.subTest(expected), self.assertRaisesRegex(CoachError, expected):
                 parse_advice("\n".join([*clear, *memory]), self.FINDINGS)
+
+    def test_better_prompts_belong_to_findings_about_what_the_person_wrote(self):
+        self.assertLessEqual(REWRITE, {metric.id for metric in METRICS})
+        self.assertIn("goalStated", REWRITE)
+        self.assertNotIn("memoryCoverage", REWRITE)
+
+    def test_the_metric_table_shows_each_metric_level_in_every_column_layout(self):
+        report = (REPO / "plugins" / "usage-coach" / "assets" / "report.html").read_text(encoding="utf-8")
+        [columns] = re.findall(r'header\(\["Metric", (.*?)\]\)', report)
+        self.assertEqual(columns, '"Now", "Level", "Next month", "Target"')
+        self.assertIn('cell("Level", metricLevel(m))', report)
+        # The group heading and the opened details span the whole table.
+        self.assertEqual(re.findall(r"colSpan: (\d)", report), ["5", "5"])
 
     def test_an_existing_file_may_need_nothing(self):
         finding = {"id": "repeatedInstructions", "candidates": [], "drafts": [{"draft": "personal", "label": "all", "path": "/x", "exists": True, "inGit": False}]}

@@ -147,19 +147,24 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
     return parts;
   }
 
+  // Each metric's own level, so the card's level can be traced to the metrics behind it.
+  const metricLevel = m => m.level
+    ? el("span", {}, badge(m.level.name, m.level.name.toLowerCase()), m.level.closeTo ? el("div", {className: "soft small"}, `Close to ${m.level.closeTo}`) : null)
+    : el("span", {className: "soft", title: "Not enough data yet, so this metric is left out of its card's level"}, "Left out");
+
   function metrics() {
-    const bodies = data.groups.filter(group => data.metrics.some(m => m.group === group)).map(group => el("tbody", {}, el("tr", {}, el("th", {scope: "rowgroup", colSpan: 4, className: "soft"}, group)),
+    const bodies = data.groups.filter(group => data.metrics.some(m => m.group === group)).map(group => el("tbody", {}, el("tr", {}, el("th", {scope: "rowgroup", colSpan: 5, className: "soft"}, group)),
       ...data.metrics.filter(m => m.group === group).flatMap(m => {
         const id = `detail-${m.id}`;
         const button = el("button", {type: "button", className: "open"}, m.name);
         button.setAttribute("aria-expanded", "false");
         button.setAttribute("aria-controls", id);
-        const detail = el("tr", {id, className: "detail", hidden: true}, el("td", {colSpan: 4}, ...drillDown(m)));
+        const detail = el("tr", {id, className: "detail", hidden: true}, el("td", {colSpan: 5}, ...drillDown(m)));
         button.addEventListener("click", () => { detail.hidden = !detail.hidden; button.setAttribute("aria-expanded", String(!detail.hidden)); });
         return [el("tr", {}, el("th", {scope: "row"}, button, " ", guideLink(m, "ⓘ"), el("div", {className: "soft small", style: "font-weight:400"}, m.measure)),
-          cell("Now", m.now), cell("Next month", m.met ? badge("Keep it", "advanced") : m.nextShown ?? "Set when there is enough data"), cell("Target", m.target)), detail];
+          cell("Now", m.now), cell("Level", metricLevel(m)), cell("Next month", m.met ? badge("Keep it", "advanced") : m.nextShown ?? "Set when there is enough data"), cell("Target", m.target)), detail];
       })));
-    return [el("h2", {}, "Your metrics: now, next month and target"), el("table", {}, el("caption", {}, "Click a metric to see your own examples and what to do. Click ⓘ for what it measures and the feature that helps."), header(["Metric", "Now", "Next month", "Target"]), ...bodies)];
+    return [el("h2", {}, "Your metrics: now, next month and target"), el("table", {}, el("caption", {}, "Click a metric to see your own examples and what to do. Click ⓘ for what it measures and the feature that helps. Each card's level is the average of the levels here."), header(["Metric", "Now", "Level", "Next month", "Target"]), ...bodies)];
   }
 
   function about() {
