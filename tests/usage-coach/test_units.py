@@ -2052,17 +2052,47 @@ class ResultsCard(SandboxCase):
         analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}["workCommitted"]
 
-    def test_time_to_result_is_the_middle_chat_to_a_passing_check_or_commit(self):
-        works = [{"checks": [{"at": START + 5 * MINUTE, "passed": False}, {"at": START + 8 * MINUTE, "passed": True}]},
-                 {"commits": [START - MINUTE, START + 12 * MINUTE]}, {"checks": [{"at": START + 90 * MINUTE, "passed": True}]},
-                 {"commits": [START + 15 * MINUTE]}, {"commits": [START + 4 * MINUTE]},
-                 {"checks": [{"at": START + 3 * MINUTE, "passed": False}]}, {}]
-        result = self.results(works)["timeToResult"]
-        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (12, "12 minutes", "Advanced"))
+    def timed(self, works, active=MINUTE, continued=()):
+        """Chats of two messages, at START and 30 minutes later, each `active` long; `works` as for results()."""
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"], work=work_summary(**work)) for i, work in enumerate(works)]
+        for index, session in enumerate(sessions):
+            session.turns[1].at = START + 30 * MINUTE
+            for turn in session.turns:
+                turn.active_ms = active
+            session.continued = index in continued
+        chats = chats_from(sessions)
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        return {result.metric.id: result for result in analysis.results}["timeToResult"]
+
+    def test_time_to_result_is_the_middle_new_chat_in_active_minutes(self):
+        changed = {"firstEditAt": START + MINUTE}
+        works = [dict(changed, checks=[{"at": START + 5 * MINUTE, "passed": False}, {"at": START + 8 * MINUTE, "passed": True}]),
+                 dict(changed, commits=[START, START + 12 * MINUTE]), dict(changed, checks=[{"at": START + 90 * MINUTE, "passed": True}]),
+                 dict(changed, commits=[START + 15 * MINUTE]), dict(changed, commits=[START + 4 * MINUTE]),
+                 dict(changed, checks=[{"at": START + 3 * MINUTE, "passed": False}]), {"commits": [START + 2 * MINUTE]}]
+        result = self.timed(works, active=40 * MINUTE)
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (12, "12 minutes", "Advanced"),
+                         "a commit before the first change doesn't count; a chat that changed nothing isn't timed")
         self.assertEqual(len(result.evidence), 0, "the middle chat meets the target, so no examples")
-        slow = self.results(works[:2] + [works[2]] * 3)["timeToResult"]
-        self.assertEqual((slow.value, slow.level["name"]), (90, "Basic"))
-        self.assertEqual({found.happened for found in slow.evidence}, {"It took 90 minutes to reach a passing check or a commit."})
+
+    def test_breaks_count_a_few_minutes_and_continued_chats_are_left_out(self):
+        late = {"firstEditAt": START + MINUTE, "checks": [{"at": START + 3 * DAY, "passed": True}]}
+        result = self.timed([late] * 5, active=25 * MINUTE)
+        self.assertEqual(result.value, 50, "3 days of wall clock, but 2 messages of 25 active minutes each")
+        result = self.timed([late] * 3 + [{"firstEditAt": START + MINUTE, "commits": [START + 10 * MINUTE]}] * 3, active=25 * MINUTE, continued=(0,))
+        self.assertEqual((result.value, result.goal["now"]), (10, "10 minutes"), "the continued chat is left out; 10 minutes in, the first message's 25 count as 10")
+        self.assertEqual(result.goal["enough"], True)
+
+    def test_slow_chats_are_examples_longest_first(self):
+        works = [{"firstEditAt": START + MINUTE, "checks": [{"at": START + 3 * DAY, "passed": True}]}] * 3 \
+            + [{"firstEditAt": START + MINUTE, "commits": [START + 40 * MINUTE]}] * 2 + [{"firstEditAt": START + MINUTE}]
+        sessions_active = self.timed(works, active=30 * MINUTE)
+        self.assertEqual((sessions_active.value, sessions_active.level["name"]), (60, "Basic"))
+        self.assertEqual(sessions_active.why, "Over 5 new chats that changed files and reached a passing check or a commit, the middle one took 60 active minutes. "
+                                              "1 more chat changed files and never reached a passing check or a commit: Checked changes shows where no check was run.")
+        self.assertEqual(sessions_active.evidence[0].happened, '"text s0a": 60 active minutes to the first passing check or commit. '
+                                                                'Give Claude a check to run in your first message, such as "…and run the tests when done".')
+        self.assertEqual([found.cost for found in sessions_active.evidence], [60, 60, 60], "only chats over 45 minutes, longest first")
 
 
 class Reviews(unittest.TestCase):

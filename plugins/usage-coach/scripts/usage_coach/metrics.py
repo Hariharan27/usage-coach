@@ -322,6 +322,22 @@ def _item_at(session: Session, at: int | None, by_turn: dict[str, Item]) -> Item
     return by_turn[max(turns, key=lambda turn: turn.at).id]
 
 
+def _active_until(session: Session, at: int) -> int:
+    """Active time from a chat's first message to a moment: the time between log entries, each gap capped (logs.IDLE_CAP_MS),
+    so a break counts as a few minutes at most."""
+    return sum(max(0, min(turn.active_ms, at - turn.at)) for turn in session.turns if turn.at <= at)
+
+
+def _result_why(reached: int, middle: float | None, never: int) -> str:
+    """R2's finding: the middle time, and the chats that changed files but never reached a result."""
+    why = (f"Over {_plural(reached, 'new chat')} that changed files and reached a passing check or a commit, "
+           f"the middle one took {_plural(round_half_up(middle or 0), 'active minute')}.") if reached else ""
+    if never:
+        why += (f" {_plural(never, 'more chat')} changed files and never reached a passing check or a commit: "
+                "Checked changes shows where no check was run.")
+    return why.strip()
+
+
 def _work_committed(in_git: list[Session], uncommitted: list[Session], by_turn: dict[str, Item], share: float) -> Counted:
     """R1: chats whose changes to tracked files were committed afterwards, by Claude or by the person within a day."""
     files = sum(session.git_work["files"] for session in uncommitted)
@@ -410,15 +426,21 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     in_git = [session for session in sessions if session.git_work]
     uncommitted = sorted((session for session in in_git if not session.git_work["by"]), key=lambda session: -session.git_work["files"])
 
+    # R2: new chats that changed files, timed in active minutes to their first passing check or commit after the first change.
     minutes: dict[Session, float] = {}
+    never: list[Session] = []
     for session in sessions:
-        start = session.turns[0].at
+        first_change = work[session].get("firstEditAt")
+        if session.continued or first_change is None:
+            continue
         done = [check["at"] for check in work[session].get("checks", []) if check["passed"]] + list(work[session].get("commits", []))
-        done = [at for at in done if at >= start]
+        done = [at for at in done if at >= first_change]
         if done:
-            minutes[session] = (min(done) - start) / MINUTE_MS
+            minutes[session] = _active_until(session, min(done)) / MINUTE_MS
+        else:
+            never.append(session)
     middle = statistics.median(minutes.values()) if minutes else None
-    slow = [session for session, taken in minutes.items() if taken > SLOW_RESULT_MINUTES]
+    slow = sorted((session for session, taken in minutes.items() if taken > SLOW_RESULT_MINUTES), key=lambda session: -minutes[session])
     destructive = [(session, entry) for session in sessions for entry in work[session].get("destructive", [])]
     risky = {session for session, _ in destructive}
     kinds = list(dict.fromkeys(entry["kind"] for _, entry in destructive))
@@ -435,9 +457,10 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                      [side_found(*one) for one in alone]),
         "modelFit": _model_fit(quick, oversized, setup, first, share(oversized)),
         "workCommitted": _work_committed(in_git, uncommitted, by_turn, share(uncommitted)),
-        "timeToResult": (len(minutes), middle, share(slow),
-                         f"Over {_plural(len(minutes), 'session')} that reached a passing check or a commit, the middle one took {round_half_up(middle or 0)} minutes.",
-                         [Evidence(first(session), f"It took {round_half_up(minutes[session])} minutes to reach a passing check or a commit.") for session in slow]),
+        "timeToResult": (len(minutes), middle, share(slow), _result_why(len(minutes), middle, len(never)),
+                         [Evidence(first(session), f'"{snippet(session.turns[0].text.strip(), QUOTE_LIMIT)}": {_plural(round_half_up(minutes[session]), "active minute")} '
+                                   'to the first passing check or commit. Give Claude a check to run in your first message, such as '
+                                   '"…and run the tests when done".', minutes[session]) for session in slow]),
         "destructiveCommands": (total, _percent(len(risky), total), 1,
                                 f"In {len(risky)} of {total} sessions, Claude ran {' or '.join(kinds) or 'a destructive command'}, which can't be undone.",
                                 [Evidence(_item_at(session, entry["at"], by_turn), f"Claude ran {entry['kind']}.") for session, entry in destructive]),

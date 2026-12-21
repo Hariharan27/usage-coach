@@ -97,7 +97,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | A4 | Headless runs | E | Done (22 Dec) |
 | A5 | Model fit | E + J | Done (22 Dec) — Automation and model card complete |
 | R1 | Work committed | E | Done (22 Dec) |
-| R2 | Time to result | E | Not started |
+| R2 | Time to result | E | Done (22 Dec) |
 | F1 | Skip-permissions mode | E | Not started |
 | F2 | Risky allow rules | E | Not started |
 | F3 | Secret files touched | E | Not started |
@@ -410,6 +410,24 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### R2 · Time to result (agreed 22 Dec 2026)
+
+Judged by kind of user and kept: a short path from a request to a checked result pays off for anyone who changes code. The count was wrong for people who run the tests before changing anything (an instant "result"), who leave a chat open across a break or a night (the wall clock counted it), and who resume chats (timed from the middle of the work). Chats that changed files and never reached a result were hidden.
+
+| Field | Decision |
+|---|---|
+| Source, method | Logs · E (unchanged) |
+| Unit | A **new** chat (not continued) that changed files, with a passing check (test, lint, type check, build) or a commit **after its first change** |
+| Time | **Active minutes** from the first message to that result: the time between log entries, each gap capped at 5 minutes (`IDLE_CAP_MS`), so a break counts a few minutes at most (was wall clock) |
+| Value, bands, minimum | Unchanged: the middle chat; PDF's bands, under 20 minutes Advanced, 20 to 45 Practicing, over 45 Basic; 5 chats |
+| Cost | Chats over 45 active minutes, with their minutes, and the chats that changed files and never reached a result: "16 more chats changed files and never reached a passing check or a commit: Checked changes shows where no check was run." |
+| Evidence | One per slow chat, longest first, quoting its first message: ""the next thing i want is the agent…": 119 active minutes to the first passing check or commit. Give Claude a check to run in your first message, such as "…and run the tests when done"." |
+| Per chat, not per task | Only a chat's first result is timed: timing each task needs the review's task split (J), and R2 stays code only |
+| Known gap | Commits made by hand outside Claude have no time in the chat's log, so they don't end the clock (R1 sees them, a day at a time) |
+| Collect | No change: the times are already kept |
+| Version | Metric version 42; review version stays 4 |
+| Real-log check (22 Dec) | 0 tokens (`verify-data/scripts/r2_v42_after.py`). Month, 91 chats: **31 active minutes, Practicing**, over 23 chats; 10 over 45 minutes; 16 changed files and never reached a result (was 12 minutes, Advanced, over 37 chats, 17 of whose "results" came before any change, and one read 4,166 minutes for about 72 active). Reviewed chats: not enough data (was 7.2 minutes). Every other metric gives the same result as before |
 
 ### R1 · Work committed (agreed 22 Dec 2026)
 
