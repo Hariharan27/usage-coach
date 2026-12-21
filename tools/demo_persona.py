@@ -3,9 +3,9 @@
 For development and demos only; it is not part of the plugin. All names, code and logs are made up.
 
 The developer works in three projects (two Node services and a Python service) over the last 30 days, in 18 sessions.
-The sessions are written so that each of the 43 metrics has enough data, and the 9 cards land on a mix of levels:
+The sessions are written so that each of the 42 metrics has enough data, and the 9 cards land on a mix of levels:
 
-    Prompting Practicing · Steering Basic · Planning and checking Basic · Context Practicing
+    Prompting Practicing · Steering Basic · Planning and checking Practicing · Context Practicing
     Project memory Basic · Automation and model Practicing · Results Advanced · Safety Practicing (with a skip-permissions
     finding at the top) · Delivery (DORA) Practicing
 
@@ -469,12 +469,6 @@ ADVICE: dict[str, dict[str, object]] = {
                   "invoice job, which you planned first, went through without a single correction.",
         "steps": ["Press Shift+Tab until the mode shows plan.", "Read the plan and correct it before any file changes.",
                   "Approve it, then let Claude edit."]},
-    "exploreFirst": {
-        "tip": "Ask Claude to read the code before it changes it.",
-        "detail": "Claude changed more than half of the existing files without reading them first, such as the 16 pages in the rename. Changes made "
-                  "without reading are the ones that break the build.",
-        "steps": ["Start bigger work with: read @src/search/ and explain how it works.", "Then ask for the change.",
-                  "Add \"read a file before you edit it\" to your CLAUDE.md."]},
     "changeSize": {
         "tip": "Split big changes into steps you can review.",
         "detail": "The rename changed 17 files at once, which is hard to review and hard to undo.",

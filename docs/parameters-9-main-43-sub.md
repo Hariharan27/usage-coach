@@ -1,4 +1,4 @@
-# Claude Usage Coach: parameters (9 main, 43 sub)
+# Claude Usage Coach: parameters (9 main, 42 sub)
 
 17 Dec 2026, updated 21 Dec as each metric is tightened (see [metric-tightening-plan.md](metric-tightening-plan.md)). Draft agreed in discussion; bars marked *proposed* are new and are checked in discovery.
 
@@ -13,14 +13,14 @@
 |---|---|---|
 | 1 | Prompting | 6 |
 | 2 | Steering | 5 |
-| 3 | Planning and checking | 6 |
+| 3 | Planning and checking | 5 |
 | 4 | Context | 6 |
 | 5 | Project memory | 5 |
 | 6 | Automation and model | 5 |
 | 7 | Results | 2 |
 | 8 | Safety (gate) | 4 |
 | 9 | Delivery (DORA) | 4 |
-| | **Total** | **43** |
+| | **Total** | **42** (C2 retired on 21 Dec) |
 
 ---
 
@@ -65,11 +65,12 @@
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
 | C1 | Plan before big changes | Tasks changing 4 or more files where plan mode was on, or Claude first answered without changing anything | Logs · J + E | Under 25% | 25% to under 50% | 50% or more | Shift+Tab for plan mode, correct the plan, then let Claude edit |
-| C2 | Explore before edit | Edited files that Claude read first | Logs · E | Under 50% | 50% to under 80% | 80% or more *(proposed)* | "Read @payments/ and explain the flow first" |
 | C3 | Change size | Sessions changing 15 or more files | Insights · E | Over 20% | 5% to 20% | Under 5% *(proposed)* | "Plan it, then do step 1 only": smaller, safer changes |
 | C4 | Checked changes | Sessions with edits where a test, lint or build ran after the last edit | Logs · E | Under 30% | 30% to under 60% | 60% or more | "…then run the tests and show me", then add a hook |
 | C5 | Ended green | Of sessions with a check, those where the last check passed | Logs · E | Under 60% | 60% to under 85% | 85% or more *(proposed)* | Don't stop on a failing check; ask Claude to fix it before you finish |
 | C6 | Tool errors | Tool calls that failed: wrong command, missing file, failed build | Logs · E | Over 15% | 5% to 15% | Under 5% *(proposed)* | Put the project's commands in CLAUDE.md ("use pnpm", "tests: `make test`") |
+
+C2 *Explore before edit* (edited files that Claude read first) was retired on 21 Dec 2026: Claude Code's Edit tool already refuses to change a file it hasn't read, so it measured a built-in guard, not a habit. Looking before building is covered by C1 and P2. The other IDs are not renumbered.
 
 ## 4. Context: what Claude carries in the chat
 

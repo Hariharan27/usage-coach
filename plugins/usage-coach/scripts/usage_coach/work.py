@@ -13,7 +13,6 @@ from typing import Any
 from .activity import COACH, TypedSkills
 
 _CHANGES = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
-_IN_PLACE = {"Edit", "MultiEdit", "NotebookEdit"}  # these change a file that is already there; Write may make a new one
 _PLAN_TOOLS = {"EnterPlanMode", "ExitPlanMode"}
 _DELEGATES = {"Agent", "Task"}
 _SEARCH_TOOLS = {"Grep", "Glob"}
@@ -209,8 +208,6 @@ class WorkWatch:
 
     def __init__(self) -> None:
         self.edited: list[str] = []
-        self.edited_existing: list[str] = []
-        self.read_first: list[str] = []
         self.first_edit_at: int | None = None
         self.last_edit_at: int | None = None
         self.checks: list[dict[str, Any]] = []
@@ -226,8 +223,6 @@ class WorkWatch:
         self.request: dict[str, Any] = new_request()
         self.destructive: list[dict[str, Any]] = []
         self._commits: list[list[Any]] = []  # [when, passed], in call order
-        self._read: set[str] = set()
-        self._created: set[str] = set()  # files this chat wrote whole, which Claude knows and which didn't exist before
         self._cwd = ""  # the folder the chat runs in, for relative paths in shell commands
         self._typed = TypedSkills()
         self._waiting: dict[str, dict[str, Any] | list[Any]] = {}  # tool call id -> the check or commit waiting for its result
@@ -297,14 +292,13 @@ class WorkWatch:
         elif name == "Skill" and COACH not in str(given.get("skill")):  # running the coach itself is not a habit
             self._skill(given.get("skill") if isinstance(given.get("skill"), str) else None)
         elif name == "Read" and isinstance(given.get("file_path"), str):
-            self._read.add(os.path.normpath(given["file_path"]))
             self._opened()
         elif name in _CHANGES and isinstance(given.get(_CHANGES[name]), str):
-            self._changed(name, given[_CHANGES[name]], at)
+            self._changed(given[_CHANGES[name]], at)
         elif name == "Bash" and isinstance(given.get("command"), str):
             self._bash(given["command"], call if isinstance(call, str) else None, at)
 
-    def _changed(self, name: str, path: str, at: int) -> None:
+    def _changed(self, path: str, at: int) -> None:
         path = os.path.normpath(path)  # one file, however the path is written
         self._opened()
         if self.first_edit_at is None:
@@ -314,12 +308,6 @@ class WorkWatch:
             self.edited.append(path)
         if path not in self.request["edited"]:
             self.request["edited"].append(path)
-        if name not in _IN_PLACE:
-            self._created.add(path)
-        elif path not in self.edited_existing and path not in self._created:
-            self.edited_existing.append(path)
-            if path in self._read:
-                self.read_first.append(path)
 
     def _path(self, word: str) -> str:
         """A path from a shell command, made absolute with the chat's folder, as the Edit tool gives it."""
@@ -345,7 +333,6 @@ class WorkWatch:
             # A search command such as grep also shows content, but finding where to look is not opening a file.
             if words[0] in _VIEWERS:
                 viewed = [self._path(word) for word in words[1:] if not word.startswith("-") and "$" not in word and "`" not in word]
-                self._read.update(viewed)
                 if viewed and words[0] not in _SEARCHERS:
                     self._opened()
         if any(_is_headless(words) for words in segments):
@@ -373,8 +360,6 @@ class WorkWatch:
             "edited": list(self.edited),
             # Only a change inside a git project can be committed, so Work committed counts these chats alone.
             "editedInGit": any(_in_git(os.path.dirname(path)) for path in self.edited if os.path.isabs(path)),
-            "editedExisting": list(self.edited_existing),
-            "readFirst": list(self.read_first),
             "firstEditAt": self.first_edit_at,
             "lastEditAt": self.last_edit_at,
             "checks": [dict(check) for check in self.checks],

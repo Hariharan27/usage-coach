@@ -418,7 +418,6 @@ class Goals(unittest.TestCase):
             "correctionQuality": ((39.9, "Basic"), (40, "Practicing"), (69.9, "Practicing"), (70, "Advanced")),
             "freshRestart": ((24.9, "Basic"), (25, "Practicing"), (49.9, "Practicing"), (50, "Advanced")),
             "planFirst": ((24.9, "Basic"), (25, "Practicing"), (49.9, "Practicing"), (50, "Advanced")),
-            "exploreFirst": ((49.9, "Basic"), (50, "Practicing"), (79.9, "Practicing"), (80, "Advanced")),
             "changeSize": ((20.1, "Basic"), (20, "Practicing"), (5, "Practicing"), (4.9, "Advanced")),
             "checkedChanges": ((29.9, "Basic"), (30, "Practicing"), (59.9, "Practicing"), (60, "Advanced")),
             "endedGreen": ((59.9, "Basic"), (60, "Practicing"), (84.9, "Practicing"), (85, "Advanced")),
@@ -450,7 +449,7 @@ class Goals(unittest.TestCase):
             "changeFailure": ((30.1, "Basic"), (30, "Practicing"), (15.1, "Practicing"), (15, "Advanced")),
             "timeToRestore": ((24.1, "Basic"), (24, "Practicing"), (1, "Practicing"), (0.9, "Advanced")),
         }
-        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 43 metrics, in order")
+        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 42 metrics, in order")
         for metric, pairs in cases.items():
             for value, expected in pairs:
                 with self.subTest(metric=metric, value=value):
@@ -518,7 +517,7 @@ OWN_SKILL = "release-notes"  # a skill the person wrote, set up in every sample 
 
 def work_summary(**changes):
     """What WorkWatch.summary gives for a chat in which Claude did nothing, with `changes` on top."""
-    return {"edited": [], "editedExisting": [], "readFirst": [], "firstEditAt": None, "lastEditAt": None, "checks": [], "commits": [],
+    return {"edited": [], "firstEditAt": None, "lastEditAt": None, "checks": [], "commits": [],
             "toolCalls": 0, "toolErrors": 0, "searches": 0, "delegated": False, "destructive": [], "headlessRuns": 0, "skillsRun": 0, "skillsUsed": [], **changes}
 
 
@@ -988,7 +987,7 @@ class PlanningCard(unittest.TestCase):
     @staticmethod
     def edits(count, **more):
         files = [f"/w/f{i}.py" for i in range(count)]
-        return {"edited": files, "editedExisting": files, "firstEditAt": START + MINUTE, "lastEditAt": START + 20 * MINUTE, **more}
+        return {"edited": files, "firstEditAt": START + MINUTE, "lastEditAt": START + 20 * MINUTE, **more}
 
     @staticmethod
     def planned(rounds, review=None):
@@ -1035,15 +1034,6 @@ class PlanningCard(unittest.TestCase):
     def test_plan_before_big_changes_needs_5_big_tasks(self):
         result = self.plan_results(*[self.planned([(4, False)])] * 4, self.planned([(1, False)]))
         self.assertEqual((result.value, result.level), (0, None))
-
-    def test_explore_before_edit_counts_existing_files(self):
-        works = [self.edits(2, readFirst=["/w/f0.py", "/w/f1.py"])] * 4 + [self.edits(2, readFirst=["/w/f0.py"])]
-        result = self.results(works)["exploreFirst"]
-        self.assertEqual((result.value, result.level["name"], result.evidence), (90, "Advanced", []), "examples only when the target is missed")
-        works = [self.edits(2, readFirst=["/w/f0.py"])] * 3 + [self.edits(2, readFirst=["/w/f0.py", "/w/f1.py"])] * 2
-        result = self.results(works)["exploreFirst"]
-        self.assertEqual((result.value, result.level["name"]), (70, "Practicing"))
-        self.assertEqual([found.happened for found in result.evidence], ["Claude changed 1 file it had not read first: f1.py."] * 3)
 
     def test_change_size_and_checked_changes_look_at_chats_that_changed_something(self):
         checked = {"checks": [{"at": START + 30 * MINUTE, "passed": True}]}
@@ -1666,9 +1656,9 @@ class GuidePage(unittest.TestCase):
         by_card = {group: [metric.id for metric in METRICS if metric.group == group] for group in GROUPS}
         self.assertEqual(sum(map(len, by_card.values())), len(METRICS), "no metric is outside the nine cards")
         self.assertEqual({group: len(ids) for group, ids in by_card.items()}, {
-            "Prompting": 6, "Steering": 5, "Planning and checking": 6, "Context": 6, "Project memory": 5, "Automation and model": 5,
-            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 43 sub-parameters of the parameters doc")
-        self.assertEqual(len({metric.id for metric in METRICS}), 43, "metric ids are unique")
+            "Prompting": 6, "Steering": 5, "Planning and checking": 5, "Context": 6, "Project memory": 5, "Automation and model": 5,
+            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 42 sub-parameters of the parameters doc")
+        self.assertEqual(len({metric.id for metric in METRICS}), 42, "metric ids are unique")
         self.assertEqual(by_card["Safety"], ["skipPermissions", "riskyRules", "secretFiles", "destructiveCommands"])
         self.assertEqual(by_card["Context"], ["overlong", "coldRestarts", "cacheBreaks", "cacheEfficiency", "unusedServers", "sideWork"])
         self.assertFalse({"messagesPerChat", "clearPrompts", "corrections", "pastedBulk", "planning", "checking", "subagentUse"} & {metric.id for metric in METRICS},

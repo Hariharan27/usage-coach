@@ -1,4 +1,4 @@
-# Metric tightening plan (43 sub-parameters)
+# Metric tightening plan (43 sub-parameters, now 42: C2 retired)
 
 21 Dec 2026. The working plan for tightening every sub-parameter in
 [parameters-9-main-43-sub.md](parameters-9-main-43-sub.md), one at a time, before and while refactoring the `usage-coach` skill.
@@ -74,7 +74,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | S4 | Correction quality | J | Done (21 Dec) |
 | S5 | Fresh restart | J + E | Done (21 Dec) — Steering card complete |
 | C1 | Plan before big changes | J + E | Done (21 Dec) |
-| C2 | Explore before edit | E | Not started |
+| C2 | Explore before edit | — | Retired (21 Dec) |
 | C3 | Change size | E | Not started |
 | C4 | Checked changes | E | Not started |
 | C5 | Ended green | E | Not started |
@@ -311,4 +311,13 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Versions | Metric version raised to 17; review version stays 4 |
 | Real-log check (21 Dec) | Sample collected again (no tokens; all 10 saved reviews still match, and S1 to S5 give the same results). **3 of 7 big tasks planned: 43%, Practicing** (was 0% of 28 chats in the month, because only plan mode counted and it was used in 1 chat). All 3 talked first; none used plan mode. Changed at once: "lets create a react package…" (40 files, 1 correction), the word-choice branch (5), "can we do that with sample one" (4), "incorporate the communication game…" (4, 1 correction). Too few for a cost line. The month has 6 messages sent in plan mode |
 | Tests | Files and plan mode recorded per message, including a message typed in plan mode; a task's files counted up to the next task; plan mode or talking first counts as planned; small tasks left out; cost line rules; examples most files first; not enough big tasks |
+
+### C2 · Explore before edit (retired 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| What it was | Existing files Claude read before its first change to them, out of all existing files it changed (Read tool and `cat`) |
+| Real-log check (21 Dec) | Month: 39 of 43 existing files read first, 91%. All 4 misses were in fact read first: two with `sed -n` in the shell, one with `grep -B/-A` around the lines it changed, and one where Claude's Edit failed with "File has not been read yet", then it read the file and the next edit worked. Fixed, the number is 43 of 43 |
+| Why retired | Claude Code's Edit tool already refuses to change a file it hasn't read, so the number measured a built-in guard, not the person's habit, and was nearly always 100% with no advice to give. Looking before building is already measured by C1 (a plan, or talking first, before big changes) and P2 (naming the file, and the searches Claude needed without it) |
+| Removed | The metric, its guide entry and demo text, and the log reader's `editedExisting` and `readFirst` lists, which nothing else used. Shell commands that show a file still count as opening it for P2. The other IDs (C3 to C6) are not renumbered |
 

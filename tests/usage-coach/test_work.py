@@ -52,46 +52,24 @@ def at_times(*pairs):
 class Edits(unittest.TestCase):
     def test_edited_in_order_without_duplicates(self):
         summary = at_times((START, tool(START, "Write", file_path="b.py")), (START + 1, tool(START + 1, "Edit", file_path="a.py")),
-                           (START + 2, tool(START + 2, "MultiEdit", file_path="b.py")),
+                           (START + 2, tool(START + 2, "MultiEdit", file_path="./b.py")),
                            (START + 3, tool(START + 3, "NotebookEdit", notebook_path="n.ipynb")))
         self.assertEqual(summary["edited"], ["b.py", "a.py", "n.ipynb"])
-        self.assertEqual(summary["editedExisting"], ["a.py", "n.ipynb"], "b.py was written whole first, so Claude made it")
         self.assertEqual((summary["firstEditAt"], summary["lastEditAt"]), (START, START + 3))
 
-    def test_write_is_not_an_existing_file(self):
-        summary = watch(tool(START, "Write", file_path="new.py"))
-        self.assertEqual(summary["edited"], ["new.py"])
-        self.assertEqual(summary["editedExisting"], [])
+    def test_a_file_shown_with_a_shell_command_is_opened(self):
+        def opened(command, cwd="/work/app"):
+            watcher = WorkWatch()
+            request = watcher.typed(START)
+            watcher.see(dict(call(START, "Bash", command=command), cwd=cwd), START)
+            return request["opened"]
 
-    def test_read_before_edit_counts_but_read_after_does_not(self):
-        summary = watch(tool(START, "Read", file_path="a.py"), tool(START, "Edit", file_path="a.py"),
-                        tool(START, "Edit", file_path="b.py"), tool(START, "Read", file_path="b.py"), tool(START, "Edit", file_path="b.py"))
-        self.assertEqual(summary["readFirst"], ["a.py"])
-
-    def test_read_must_name_the_same_file(self):
-        same = watch(tool(START, "Read", file_path="/w/./src/../a.py"), tool(START, "Edit", file_path="/w/a.py"))
-        self.assertEqual(same["readFirst"], ["/w/a.py"], "the same file, written another way")
-        other = watch(tool(START, "Read", file_path="/w/b.py"), tool(START, "Edit", file_path="/w/a.py"))
-        self.assertEqual(other["readFirst"], [])
-
-    def test_a_file_the_chat_wrote_itself_is_not_an_existing_file(self):
-        summary = watch(tool(START, "Write", file_path="/w/new.py"), tool(START, "Edit", file_path="/w/./new.py"), tool(START, "Edit", file_path="/w/old.py"))
-        self.assertEqual((summary["edited"], summary["editedExisting"], summary["readFirst"]), (["/w/new.py", "/w/old.py"], ["/w/old.py"], []))
-        later = watch(tool(START, "Edit", file_path="/w/a.py"), tool(START, "Write", file_path="/w/a.py"))
-        self.assertEqual(later["editedExisting"], ["/w/a.py"], "it was already there when Claude first changed it")
-
-    def test_a_file_shown_with_a_shell_command_was_read(self):
-        def edit_after(command, cwd="/work/app"):
-            return watch(dict(call(START, "Bash", command=command), cwd=cwd), tool(START, "Edit", file_path="/work/app/src/a.py"))["readFirst"]
-
-        for command in ("cat src/a.py", "sed -n 1,80p /work/app/src/a.py", "head -50 ./src/a.py", "grep -n def src/a.py | head",
-                        "cd x; tail -f src/a.py", "rg foo src/a.py src/b.py"):
+        for command in ("cat src/a.py", "sed -n 1,80p /work/app/src/a.py", "head -50 ./src/a.py", "cd x; tail -f src/a.py"):
             with self.subTest(command):
-                self.assertEqual(edit_after(command), ["/work/app/src/a.py"])
-        for command in ("ls src", "cat src/b.py", "python3 src/a.py", "cat $FILE", "echo src/a.py"):
+                self.assertTrue(opened(command))
+        for command in ("ls src", "python3 src/a.py", "cat $FILE", "echo src/a.py", "grep -n def src/a.py", "rg foo src/a.py"):
             with self.subTest(command):
-                self.assertEqual(edit_after(command), [])
-        self.assertEqual(edit_after("cat src/a.py", cwd="/other"), [], "a relative path belongs to the chat's folder")
+                self.assertFalse(opened(command), "a search finds where to look; it doesn't open the file")
 
     def test_no_edits(self):
         summary = watch(tool(START, "Read", file_path="a.py"), reply(START, "done"))
@@ -381,7 +359,7 @@ class Robustness(unittest.TestCase):
     def test_summary_keys_and_json(self):
         summary = at_times((START, human(START, "go", permissionMode="plan")), (START + MINUTE, tool(START, "Read", file_path="a.py")),
                            (START + 2 * MINUTE, tool(START, "Edit", file_path="a.py")), (START + 3 * MINUTE, bash(START, "pytest && git commit -m x")))
-        self.assertEqual(set(summary), {"edited", "editedExisting", "readFirst", "firstEditAt", "lastEditAt", "checks",
+        self.assertEqual(set(summary), {"edited", "firstEditAt", "lastEditAt", "checks",
                                         "editedInGit", "commits", "toolCalls", "toolErrors", "searches", "widestSearch", "widestSearchAt", "delegated", "destructive",
                                         "headlessRuns", "skillsRun", "skillsUsed"})
         self.assertEqual(json.loads(json.dumps(summary)), summary)

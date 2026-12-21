@@ -205,23 +205,6 @@
         "after": "In plan mode: Plan the demo. List the questions you will use and wait for my OK."
       }
     },
-    "exploreFirst": {
-      "feature": "Explore first, then edit",
-      "how": "Ask Claude to read the code and explain it before changing it",
-      "related": "Plan mode, subagents",
-      "docs": "https://code.claude.com/docs/en/common-workflows",
-      "why": "When Claude edits a file it has not read, it works from guesses and is more likely to break something nearby.",
-      "about": "Ask Claude to read the relevant files and explain how they work before it changes anything. Plan mode does this naturally, because Claude can only read until you approve the plan.",
-      "pros": [
-        "Changes fit the code that is already there",
-        "Fewer surprises in nearby code",
-        "You see Claude's understanding before it edits"
-      ],
-      "example": {
-        "before": "Add refunds to the payments code.",
-        "after": "Read @payments/ and explain the flow first. Then propose where refunds should go."
-      }
-    },
     "changeSize": {
       "feature": "Smaller steps",
       "how": "Split big work into steps and do one step at a time",

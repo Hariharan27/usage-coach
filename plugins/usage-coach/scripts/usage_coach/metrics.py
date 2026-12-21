@@ -1,7 +1,6 @@
 """Turns the logs and Claude's reviews into numbers, levels and a ranked list. All of it is worked out in code."""
 from __future__ import annotations
 
-import os
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass
@@ -33,7 +32,6 @@ LARGE_CHANGE = 15  # files: a change this size is hard to review
 WIDE_SEARCH = 5  # searches for one request of the person's: enough to hand to a subagent
 MANY_ERRORS = 3  # failed tool calls in one session that are worth showing
 SLOW_RESULT_MINUTES = 45
-MAX_FILES_SHOWN = 3
 COMPARE_MINIMUM = 5  # tasks needed on each side before the cost with and without a goal, or a file, is compared
 PER_TASKS = 10  # corrections are shown per 10 tasks, so one decimal is enough: "2.5 per 10 tasks"
 QUOTE_LIMIT = 60  # characters of a correction quoted in an example
@@ -175,11 +173,6 @@ def _plural(count: int, word: str, many: str | None = None) -> str:
     return f"{count} {word if count == 1 else many or word + 's'}"
 
 
-def _file_names(paths: list[str]) -> str:
-    names = list(dict.fromkeys(os.path.basename(path) or path for path in paths))
-    return ", ".join(names[:MAX_FILES_SHOWN]) + (" and more" if len(names) > MAX_FILES_SHOWN else "")
-
-
 def is_custom_skill(name: str, custom: list[str]) -> bool:
     """A skill the person added: one of their own skill folders, or from a plugin they installed ("plugin:skill")."""
     return any(name == own or name.startswith(f"{own}:") for own in custom)
@@ -219,9 +212,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
 
     reread_total = sum(tokens * later for tokens, later in (reread(session, turn) for session, turn in pasted))
     edited = [session for session in sessions if work[session].get("edited")]
-    existing = sum(len(work[session].get("editedExisting", [])) for session in sessions)
-    unread = {session: [path for path in work[session].get("editedExisting", []) if path not in work[session].get("readFirst", [])] for session in sessions}
-    unread = {session: paths for session, paths in unread.items() if paths}
     large = [session for session in edited if len(work[session]["edited"]) >= LARGE_CHANGE]
 
     def checked(session: Session) -> bool:
@@ -263,10 +253,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                        + (f": about {reread_total:,} tokens in all. Most of that comes from the cache, which costs less than new input, "
                           "but it still fills the chat." if reread_total else "."),
                        [paste_found(session, turn) for session, turn in pasted]),
-        "exploreFirst": (existing, _percent(existing - sum(map(len, unread.values())), existing), share(unread),
-                         f"Claude changed {_plural(sum(map(len, unread.values())), 'file')} it had not read first.",
-                         [Evidence(_item_at(session, work[session].get("firstEditAt"), by_turn),
-                                   f"Claude changed {_plural(len(paths), 'file')} it had not read first: {_file_names(paths)}.") for session, paths in unread.items()]),
         "changeSize": (len(edited), _percent(len(large), len(edited)), share(large),
                        f"In {len(large)} of {len(edited)} sessions with changes, Claude changed {LARGE_CHANGE} or more files at once.",
                        [Evidence(_item_at(session, work[session].get("lastEditAt"), by_turn), f"Claude changed {len(work[session]['edited'])} files in this chat.")
