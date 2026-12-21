@@ -65,7 +65,7 @@
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
 | C1 | Plan before big changes | Tasks changing 4 or more files where plan mode was on, or Claude first answered without changing anything | Logs · J + E | Under 25% | 25% to under 50% | 50% or more | Shift+Tab for plan mode, correct the plan, then let Claude edit |
-| C3 | Change size | Sessions changing 15 or more files | Insights · E | Over 20% | 5% to 20% | Under 5% *(proposed)* | "Plan it, then do step 1 only": smaller, safer changes |
+| C3 | Change size | Tasks changing 15 or more files | Logs · J + E | Over 20% | 5% to 20% | Under 5% *(proposed)* | "Plan it, then do step 1 only": smaller, safer changes |
 | C4 | Checked changes | Sessions with edits where a test, lint or build ran after the last edit | Logs · E | Under 30% | 30% to under 60% | 60% or more | "…then run the tests and show me", then add a hook |
 | C5 | Ended green | Of sessions with a check, those where the last check passed | Logs · E | Under 60% | 60% to under 85% | 85% or more *(proposed)* | Don't stop on a failing check; ask Claude to fix it before you finish |
 | C6 | Tool errors | Tool calls that failed: wrong command, missing file, failed build | Logs · E | Over 15% | 5% to 15% | Under 5% *(proposed)* | Put the project's commands in CLAUDE.md ("use pnpm", "tests: `make test`") |

@@ -75,7 +75,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | S5 | Fresh restart | J + E | Done (21 Dec) — Steering card complete |
 | C1 | Plan before big changes | J + E | Done (21 Dec) |
 | C2 | Explore before edit | — | Retired (21 Dec) |
-| C3 | Change size | E | Not started |
+| C3 | Change size | J + E | Done (21 Dec) |
 | C4 | Checked changes | E | Not started |
 | C5 | Ended green | E | Not started |
 | C6 | Tool errors | E | Not started |
@@ -311,6 +311,23 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Versions | Metric version raised to 17; review version stays 4 |
 | Real-log check (21 Dec) | Sample collected again (no tokens; all 10 saved reviews still match, and S1 to S5 give the same results). **3 of 7 big tasks planned: 43%, Practicing** (was 0% of 28 chats in the month, because only plan mode counted and it was used in 1 chat). All 3 talked first; none used plan mode. Changed at once: "lets create a react package…" (40 files, 1 correction), the word-choice branch (5), "can we do that with sample one" (4), "incorporate the communication game…" (4, 1 correction). Too few for a cost line. The month has 6 messages sent in plan mode |
 | Tests | Files and plan mode recorded per message, including a message typed in plan mode; a task's files counted up to the next task; plan mode or talking first counts as planned; small tasks left out; cost line rules; examples most files first; not enough big tasks |
+
+### C3 · Change size (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Unit | A task (P1's task lines) that changed at least one file. Its work runs from its first message to the next task in the chat, as in C1. Was: a whole chat, so a long chat built one small step at a time looked like one huge change |
+| Large | The task changed 15 or more different files (LARGE_CHANGE, unchanged) |
+| Value | Large tasks ÷ tasks that changed a file. Lower is better |
+| Bands | Unchanged: Advanced under 5%, Practicing 5% to 20%, Basic over 20% |
+| Minimum | 5 tasks that changed a file |
+| Source | Logs for the files, Claude's review for where tasks start (J + E, mixed). Was listed as Insights, which it never used |
+| Why | "In 1 of the 19 tasks that changed files, Claude changed 15 or more files in one go, which is hard to check." |
+| Evidence | The task's first message: "This task changed 41 files in one go, which is hard to check. You then corrected Claude N times on this task." Most files first (cost = files) |
+| Logs | No new fields: C1 already keeps the files changed by each message. No re-collect needed |
+| Version | Metric version 19; review version stays 4 |
+| Real-log check (21 Dec) | Sample, 0 tokens: **1 of 21 tasks that changed files was large: 4.8%, Advanced** (the proposal's quick count said 1 of 19, 5.3%; the report finds 2 more small tasks). The large one: "lets create a react package…", 40 files, 1 correction. Per chat the same sample was 2 of 8, 25%, Basic. C1 is unchanged at 43% |
+| Today (21 Dec, code only) | Month: 7 of 43 chats, 16%, Practicing. The 103-file chat was built "one step at a time" over 62 messages, and the 22-file chat held 13 tasks |
 
 ### C2 · Explore before edit (retired 21 Dec 2026)
 

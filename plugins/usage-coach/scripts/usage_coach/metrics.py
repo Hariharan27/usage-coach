@@ -212,7 +212,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
 
     reread_total = sum(tokens * later for tokens, later in (reread(session, turn) for session, turn in pasted))
     edited = [session for session in sessions if work[session].get("edited")]
-    large = [session for session in edited if len(work[session]["edited"]) >= LARGE_CHANGE]
 
     def checked(session: Session) -> bool:
         last = work[session].get("lastEditAt") or 0
@@ -253,10 +252,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                        + (f": about {reread_total:,} tokens in all. Most of that comes from the cache, which costs less than new input, "
                           "but it still fills the chat." if reread_total else "."),
                        [paste_found(session, turn) for session, turn in pasted]),
-        "changeSize": (len(edited), _percent(len(large), len(edited)), share(large),
-                       f"In {len(large)} of {len(edited)} sessions with changes, Claude changed {LARGE_CHANGE} or more files at once.",
-                       [Evidence(_item_at(session, work[session].get("lastEditAt"), by_turn), f"Claude changed {len(work[session]['edited'])} files in this chat.")
-                        for session in large]),
         "checkedChanges": (len(edited), _percent(len(edited) - len(unchecked), len(edited)), share(unchecked),
                            f"In {len(unchecked)} of {len(edited)} sessions with changes, no test, lint or build ran after the last change.",
                            [Evidence(_item_at(session, work[session].get("lastEditAt"), by_turn),
@@ -438,9 +433,12 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         return turns[position[task.turn.id]:end]
 
     big: list[tuple[Item, int, bool]] = []  # each big task, the files it changed, and whether it was planned
+    changing: list[tuple[Item, int]] = []  # each task that changed a file, and how many
     for task, _ in tasks:
         turns = task_turns(task)
         changed = {path for turn in turns for path in turn.work.get("edited", [])}
+        if changed:
+            changing.append((task, len(changed)))
         if len(changed) >= BIG_CHANGE:
             first = next(index for index, turn in enumerate(turns) if turn.work.get("edited"))
             planned = first > 0 or any(turn.work.get("plan") for turn in turns[:first + 1])
@@ -457,6 +455,16 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         times = corrected_on[task]
         after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
         return Evidence(task, f"This task changed {files} files, and Claude began changing them at once, with no plan to look at first.{after}", cost=files)
+
+    # Change size: a task that changed LARGE_CHANGE or more files in one go is hard to check, whatever the chat around it did.
+    large = [(task, files) for task, files in changing if files >= LARGE_CHANGE]
+    size_why = (f"In {len(large)} of the {_plural(len(changing), 'task')} that changed files, Claude changed {LARGE_CHANGE} or more files in one go, "
+                "which is hard to check.")
+
+    def changed_in_one_go(task: Item, files: int) -> Evidence:
+        times = corrected_on[task]
+        after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
+        return Evidence(task, f"This task changed {files} files in one go, which is hard to check.{after}", cost=files)
 
     loops_why = f"{len(loops)} of the {_plural(len(tasks), 'task')} you started needed {LOOP_CORRECTIONS} or more corrections."
     if loops:
@@ -546,6 +554,8 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         "correctionsPerSession": (len(tasks), len(owned) * PER_TASKS / len(tasks) if tasks else None, share(corrected_tasks), corrections_why,
                                   [corrected_task(task) for task in corrected_tasks]),
         "longLoops": (len(tasks), _percent(len(loops), len(tasks)), share(loops), loops_why, [looping_task(task) for task in loops]),
+        "changeSize": (len(changing), _percent(len(large), len(changing)), share([task for task, _ in large]), size_why,
+                       [changed_in_one_go(task, files) for task, files in large]),
         "planFirst": (len(big), _percent(len(big) - len(at_once), len(big)), share([task for task, _ in at_once]), plan_why,
                       [changed_at_once(task, files) for task, files in at_once]),
         "earlyStops": (redirects, _percent(len(stopped), redirects), share(let_finish), stops_why, [finished_round(item) for item in let_finish]),

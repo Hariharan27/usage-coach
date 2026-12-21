@@ -995,7 +995,7 @@ class PlanningCard(unittest.TestCase):
         named by round, so no two rounds change the same file."""
         return rounds, review or make_review()
 
-    def plan_results(self, *chats):
+    def plan_results(self, *chats, metric="planFirst"):
         sessions = []
         for index, (rounds, _) in enumerate(chats):
             session = make_session(f"s{index}", [f"s{index}{letter}" for letter in "abcd"[:len(rounds)]])
@@ -1004,7 +1004,7 @@ class PlanningCard(unittest.TestCase):
             sessions.append(session)
         chats_ = chats_from(sessions)
         analysis = analyse(chats_, reviews_for(chats_, [review for _, review in chats]), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
-        return {result.metric.id: result for result in analysis.results}["planFirst"]
+        return {result.metric.id: result for result in analysis.results}[metric]
 
     def test_plan_before_big_changes_is_counted_per_task(self):
         result = self.plan_results(
@@ -1035,12 +1035,41 @@ class PlanningCard(unittest.TestCase):
         result = self.plan_results(*[self.planned([(4, False)])] * 4, self.planned([(1, False)]))
         self.assertEqual((result.value, result.level), (0, None))
 
-    def test_change_size_and_checked_changes_look_at_chats_that_changed_something(self):
+    def test_change_size_is_counted_per_task(self):
+        def size(*chats):
+            return self.plan_results(*chats, metric="changeSize")
+
+        result = size(
+            self.planned([(15, False)]),  # large
+            self.planned([(8, False), (0, False), (8, False)]),  # one task, 16 files over two rounds: large
+            self.planned([(10, False), (10, False)], make_review(tasks=[("s2b", True)], corrections=[("s2b", False)])),  # two tasks of 10
+            self.planned([(14, False)]),
+            self.planned([(0, False)]),  # changed nothing: not counted
+            self.planned([(20, False), (0, False)], make_review(corrections=[("s5b", True)])),  # large, then corrected
+            *[self.planned([(1, False)])] * 4)
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (30, "30%", "Basic"))
+        self.assertEqual(result.why, "In 3 of the 10 tasks that changed files, Claude changed 15 or more files in one go, which is hard to check.")
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s5a", "s1a", "s0a"], "most files first")
+        self.assertEqual(result.evidence[0].happened, "This task changed 20 files in one go, which is hard to check. You then corrected Claude 1 time on this task.")
+        self.assertEqual(result.evidence[2].happened, "This task changed 15 files in one go, which is hard to check.")
+        self.assertEqual(result.metric.source, "Claude's review of each chat, together with what your logs show")
+
+    def test_change_size_bands_and_minimum(self):
+        def size(*chats):
+            return self.plan_results(*chats, metric="changeSize")
+
+        one_in_twenty = size(self.planned([(15, False)]), *[self.planned([(1, False)])] * 19)
+        self.assertEqual((one_in_twenty.value, one_in_twenty.level["name"]), (5, "Practicing"))
+        one_in_twenty_one = size(self.planned([(15, False)]), *[self.planned([(1, False)])] * 20)
+        self.assertEqual(one_in_twenty_one.level["name"], "Advanced", "4.8% is under 5%")
+        too_few = size(*[self.planned([(15, False)])] * 4, self.planned([(0, False)]))
+        self.assertEqual((too_few.value, too_few.level), (100, None), "4 tasks that changed files are too few")
+
+    def test_checked_changes_look_at_chats_that_changed_something(self):
         checked = {"checks": [{"at": START + 30 * MINUTE, "passed": True}]}
         early = {"checks": [{"at": START, "passed": True}]}  # before the last change, so it checked nothing
         works = [self.edits(15, **checked), self.edits(1, **checked), self.edits(1, **early)] + [self.edits(1)] * 2 + [{}] * 5
         results = self.results(works)
-        self.assertEqual((results["changeSize"].value, results["changeSize"].level["name"]), (20, "Practicing"))
         self.assertEqual((results["checkedChanges"].value, results["checkedChanges"].level["name"]), (40, "Practicing"))
         self.assertEqual(len(results["checkedChanges"].evidence), 3)
 

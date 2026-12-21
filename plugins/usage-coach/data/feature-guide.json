@@ -210,7 +210,7 @@
       "how": "Split big work into steps and do one step at a time",
       "related": "Plan mode, checked changes",
       "docs": "https://code.claude.com/docs/en/best-practices#steer-the-session",
-      "why": "A session that changes 15 or more files is hard to review and hard to undo, and one mistake can hide among many good changes.",
+      "why": "A task that changes 15 or more files in one go is hard to review and hard to undo, and one mistake can hide among many good changes.",
       "about": "Ask Claude to plan the whole change, then do only the first step. Check it, commit it, and go on to the next. Each step stays small enough to review and roll back.",
       "pros": [
         "Each change is easy to review",
