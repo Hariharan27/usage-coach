@@ -4,13 +4,13 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .activity import COACH, COMPACT, HEADLESS, PLAN, SKILLS, SUBAGENTS, WORKTREES
 from .logs import MEMORY_FILES, git_root
+from .memory import MAX_LINES, describe, repeated_lines  # noqa: F401  (MAX_LINES and repeated_lines are used from here too)
 from .redact import snippet
 from .safety import EVERYWHERE, NAME_LIMIT, read_rules
 from .store import read_settings
@@ -18,8 +18,6 @@ from .store import read_settings
 MEMORY, HOOKS, MCP, ALLOW = "CLAUDE.md", "hooks", "MCP servers", "allow rules"
 # /rewind and resume are power features too, but the logs don't show them reliably, so they are not counted.
 FEATURES = (PLAN, MEMORY, SKILLS, HOOKS, SUBAGENTS, WORKTREES, MCP, ALLOW, COMPACT, HEADLESS)
-MAX_LINES = 200
-SHORT_LINE = 15
 # Servers from the person's Claude account or a plugin. Others, such as the desktop app's own, come with Claude Code.
 _CONNECTOR = re.compile(r"claude_ai_.+|plugin_.+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -84,33 +82,15 @@ def read_servers(claude: Path, projects: list[dict[str, Any]], everything: bool)
     return [{"name": snippet(name, NAME_LIMIT), "key": server_key(name), "where": where, "folder": folder} for name, where, folder in dict.fromkeys(found)]
 
 
-def repeated_lines(text: str) -> list[str]:
-    """Rules that are there twice. Headings, tables, code and very short lines may repeat."""
-    lines: Counter[str] = Counter()
-    first: dict[str, str] = {}
-    in_code = False
-    for line in text.splitlines():
-        line = line.strip()
-        if line.startswith(("```", "~~~")):
-            in_code = not in_code
-            continue
-        rule = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", line)
-        if in_code or line.startswith(("#", "|")) or len(rule) < SHORT_LINE or not any(letter.isalpha() for letter in rule):
-            continue
-        key = rule.rstrip(".").casefold()
-        lines[key] += 1
-        first.setdefault(key, rule)
-    return [first[key] for key, count in lines.items() if count > 1]
-
-
 def read_memory_files(claude: Path, projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The length of each CLAUDE.md, and the lines it repeats."""
+    """The length of each CLAUDE.md on disk, and its first repeated rule. Stands in for chats whose log doesn't say what was loaded."""
     places = [(claude / "CLAUDE.md", EVERYWHERE), *((Path(project["folder"], name), project["name"]) for project in projects for name in MEMORY_FILES)]
     files: dict[Path, dict[str, Any]] = {}
     for path, where in places:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
-            files.setdefault(path.resolve(), {"file": path.name, "where": where, "lines": len(text.splitlines()), "repeated": [snippet(line, 120) for line in repeated_lines(text)]})
+            files.setdefault(path.resolve(), {**describe(str(path), "", text), "file": path.name, "where": where,
+                                              "folder": None if where == EVERYWHERE else str(path.parent.parent if path.parent.name == ".claude" else path.parent)})
         except OSError:
             continue
     return list(files.values())

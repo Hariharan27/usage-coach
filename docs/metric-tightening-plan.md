@@ -86,7 +86,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | X5 | Unused MCP servers | — | Retired (22 Dec) |
 | X6 | Side work delegated | E | Done (22 Dec) |
 | M1 | CLAUDE.md coverage | E | Done (22 Dec) |
-| M2 | CLAUDE.md health | E | Not started |
+| M2 | CLAUDE.md health | E | Done (22 Dec) |
 | M3 | Kept up to date | E | Not started |
 | M4 | Repeated instructions | H + J | Not started |
 | M5 | Repeated mistakes | J | Not started |
@@ -409,6 +409,20 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### M2 · CLAUDE.md health (agreed 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | What Claude Code says it loaded into each chat: the log's `instructions` attachments (files with path, type and content: Project, User, Local, rules, imports) and `nested_memory` attachments (a subfolder's CLAUDE.md, loaded once Claude worked there). Only each file's path, type, line count, size and first repeated rule are kept, never its text. Auto memory (`AutoMem`, MEMORY.md) is left out: Claude writes it and Claude Code loads only its first 200 lines. A chat whose log has no such record (older Claude Code) uses the files on disk instead: the personal ~/.claude/CLAUDE.md and its project's own CLAUDE.md files, as before |
+| Unit | Per chat (was per file): chats that loaded a file that is too long or repeats a rule ÷ chats that loaded any instruction file |
+| A problem | Unchanged: over 200 lines (`MAX_LINES`), or the same rule twice (headings, tables, code and lines under 15 characters may repeat) |
+| Bands, minimum | Unchanged: Advanced 0%, Practicing over 0% to 50%, Basic over 50%; minimum 5 chats (was 1 file) |
+| Why | "3 of your 40 chats loaded a CLAUDE.md that is too long or repeats a rule: about 210k tokens of instructions in all." (tokens = the problem files' characters ÷ 4, once for each chat that loaded them) |
+| Evidence | One per file, costliest first (cost = tokens × chats), on the first message of the latest chat that loaded it: "CLAUDE.md in Ascend has 412 lines (about 6k tokens) and was loaded in 34 chats. Keep it under 200 lines; move steps into skills, or into .claude/rules with paths." For a repeat: "… repeats "Always run the tests" … Keep each rule once." |
+| Version | Metric version 30; review version stays 4 |
+| Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1, X2, X6 and M1 give the same results). 79 of 89 chats have a record of what was loaded, 10 use the disk. **19 chats loaded a CLAUDE.md; none too long or repeating: 0%, Advanced**, no examples. Largest file loaded: usage-coach/CLAUDE.md, 8 lines, about 128 tokens. When nothing is found the why reads "None of your 19 chats that loaded a CLAUDE.md loaded one that is too long or repeats a rule." |
+| Today (22 Dec, code only) | Month: 2 files on disk, neither too long nor repeating: 0%, Advanced. Logs: instruction files in 17 chats, all small (Claude Usage Coach/CLAUDE.md 24 tokens in 17 chats, usage-coach/CLAUDE.md 124 tokens in 9, Ascend frontend/mobile CLAUDE.md importing AGENTS.md, 31 tokens in 1); auto memory up to 830 tokens. Median chat about 120 tokens of instructions (`verify-data/scripts/m2_probe.py`) |
 
 ### M1 · CLAUDE.md coverage (agreed 22 Dec 2026)
 

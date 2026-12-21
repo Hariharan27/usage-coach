@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from .activity import CacheWatch, ToolWatch
+from .memory import InstructionWatch
 from .safety import SecretWatch
 from .work import WorkWatch
 
@@ -74,6 +75,8 @@ class Session:
     continued: bool = False  # goes on with earlier work: typed messages before the period, or copied in by a resume. Its first message here is no first request
     compactions: list[dict[str, int]] = field(default_factory=list)  # each automatic shortening: when, the tokens before, and the tokens dropped
     cold_details: list[dict[str, Any]] = field(default_factory=list)  # each cold restart: its message, the break (ms) and the tokens read again
+    # The instruction files Claude Code loaded into the chat (see memory.describe), or None when its log doesn't say
+    instructions: list[dict[str, Any]] | None = None
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -197,8 +200,12 @@ def git_root(folder: str) -> str | None:
     return next((str(parent) for parent in (path, *path.parents) if (parent / ".git").exists()), None)
 
 
-def _inside(folder: str, parent: str) -> bool:
+def is_inside(folder: str, parent: str) -> bool:
+    """Whether the path is somewhere below the parent folder."""
     return os.path.abspath(folder).startswith(os.path.abspath(parent).rstrip(os.sep) + os.sep)
+
+
+_inside = is_inside
 
 
 def project_for(folders: list[str]) -> str:
@@ -261,6 +268,7 @@ class _Watches:
 
     def __init__(self, seen: set[str]) -> None:
         self.secrets, self.tools, self.cache, self.work = SecretWatch(), ToolWatch(), CacheWatch(seen), WorkWatch()
+        self.instructions = InstructionWatch()
         self.unchecked: list[int] = []
 
     def save(self, session: Session) -> None:
@@ -281,6 +289,7 @@ class _Watches:
         session.models, session.files_changed = sorted(self.cache.models), len(self.tools.changed)
         session.features, session.servers = sorted(self.tools.features), sorted(self.tools.servers)
         session.work = self.work.summary()
+        session.instructions = list(self.instructions.files.values()) if self.instructions.recorded else None
 
 
 def _turn_at(session: Session, at: int) -> str:
@@ -359,6 +368,7 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
             if record.get("subtype") == "compact_boundary":
                 watches.cache.compacted()
             watches.cache.see(record, at, in_period)
+            watches.instructions.see(record)  # also before the period: what was loaded then is still in the chat
             if kind == "turn":
                 request = watches.work.typed(at, planning=record.get("permissionMode") == "plan")
                 # Reading and typing time before a message belongs to that message.

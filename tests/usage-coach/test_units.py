@@ -21,7 +21,7 @@ from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
 from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, memory_changed, has_claude_md, points_to_source, project_for, read_sessions
-from usage_coach.metrics import analyse, is_custom_skill
+from usage_coach.metrics import SETUP_SHARE, _memory_health, analyse, is_custom_skill
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
@@ -305,6 +305,30 @@ class Cache(SandboxCase):
         self.assertEqual(breaks(*start, human(START + MINUTE, "Go on"), request(START + MINUTE, 0, 30_000, isSidechain=True, **sonnet),
                                 request(START + 2 * MINUTE, 95_000, 1_000, **opus)), [], "a subagent on another model is its own chat")
 
+    def test_the_instruction_files_each_chat_loaded(self):
+        text = "# Rules\n- Keep replies short\n- keep replies short.\n" + "- Use pnpm, never npm\n" * 2 + "line\n" * 300
+        loaded = lambda at, *files, **fields: record("attachment", at, **fields, attachment={"type": "instructions", "files": list(files), "changed": [], "removed": []})
+        nested = record("attachment", START + 2, attachment={"type": "nested_memory", "path": "/w/app/api/CLAUDE.md", "displayPath": "CLAUDE.md",
+                                                            "content": {"path": "/w/app/api/CLAUDE.md", "type": "Project", "content": "@AGENTS.md\n"}})
+        [session] = self.read(
+            loaded(START, {"path": "/w/app/CLAUDE.md", "type": "Project", "content": text}, {"path": "/m/MEMORY.md", "type": "AutoMem", "content": text}),
+            human(START + 1, "Start"), nested, loaded(START + 3, {"path": "/w/x.md", "type": "Project", "content": "x"}, isSidechain=True),
+            loaded(START + 4, {"path": "/w/app/CLAUDE.md", "type": "Project", "content": "- Use pnpm\n"}, {"path": 5, "content": None}, "bad"),
+            human(START + 5, "More"), name="a")
+        [older] = [found for found in self.read(human(START, "Old Claude Code"), name="b") if found.id == "b"]
+        self.assertEqual(session.instructions, [{"path": "/w/app/CLAUDE.md", "type": "Project", "lines": 1, "chars": 11, "repeated": []},
+                                                {"path": "/w/app/api/CLAUDE.md", "type": "Project", "lines": 1, "chars": 11, "repeated": []}],
+                         "a file loaded again keeps its latest text; auto memory, subagents and broken entries are left out")
+        self.assertIsNone(older.instructions, "a log with no record of what was loaded")
+        saved = json.dumps(session.to_json())
+        self.assertNotIn("pnpm", saved, "only sizes and a repeated rule are kept")
+        self.assertEqual(Session.from_json(json.loads(saved)).instructions, session.instructions)
+        from usage_coach.memory import InstructionWatch
+        watch = InstructionWatch()
+        watch.see(loaded(START, {"path": "/w/CLAUDE.md", "type": "Project", "content": text}))
+        self.assertEqual(watch.files["/w/CLAUDE.md"]["repeated"], ["Keep replies short"])
+        self.assertEqual((watch.files["/w/CLAUDE.md"]["lines"], watch.files["/w/CLAUDE.md"]["chars"]), (305, len(text)))
+
     def test_each_request_counts_once(self):
         old = [human(START - 2 * DAY, "Old"), request(START - 2 * DAY, 500, 500)]
         shared = [human(START, "Start"), request(START, 80, 10, 10, name="r1"), request(START + 1, 80, 10, 10, name="r1"), request(START + 2, 900, isSidechain=True),
@@ -371,7 +395,9 @@ class SetUp(SandboxCase):
         self.write("app/.git", "gitdir: /work/main/.git/worktrees/app")
         (self.app / "CLAUDE.local.md").symlink_to(self.app / "CLAUDE.md")
         found = read_setup(self.claude, self.projects, True)
-        self.assertEqual([(file["where"], file["lines"], file["repeated"]) for file in found.memory_files], [("all your projects", 2, ["Keep replies short"]), ("app", 201, [])], "a link is the same file")
+        self.assertEqual([(file["where"], file["lines"], file["repeated"], file["folder"]) for file in found.memory_files],
+                         [("all your projects", 2, ["Keep replies short"], None), ("app", 201, [], str(self.app))], "a link is the same file")
+        self.assertNotIn("x\nx", json.dumps(found.to_json()), "only sizes are kept, never the text")
         self.assertEqual((found.features, found.applies), (["CLAUDE.md", "hooks", "worktrees", "allow rules"], list(FEATURES)))
         self.assertEqual(Setup(**json.loads(json.dumps(found.to_json()))), found)
 
@@ -764,12 +790,31 @@ class Numbers(unittest.TestCase):
         self.assertIn("You came back after 18 hours, and Claude read the whole chat again: about 657k tokens.", result.evidence[1].happened)
         self.assertIn("You came back after 2 hours, and Claude read the whole chat again: about 12k tokens.", result.evidence[2].happened)
 
-    def test_memory_files_are_checked_for_length_and_repeats(self):
-        file = lambda name, lines, *repeated: {"file": "CLAUDE.md", "where": name, "lines": lines, "repeated": list(repeated)}
-        _, results = self.analyse(memory_files=[file("a", 200), file("b", 201, "Keep replies short"), file("c", 9, "Run the tests")])
-        self.assertEqual((results["memoryHealth"].goal["now"], results["memoryHealth"].why),
-                         ("67%", 'CLAUDE.md for b has 201 lines and repeats "Keep replies short"; CLAUDE.md for c repeats "Run the tests".'))
-        self.assertFalse(self.analyse()[1]["memoryHealth"].goal["enough"], "there is no file to check")
+    def test_claude_md_health_counts_the_chats_that_loaded_a_problem_file(self):
+        home = os.path.expanduser("~")
+        long = {"path": "/work/app/CLAUDE.md", "type": "Project", "lines": 250, "chars": 8000, "repeated": []}
+        fine = {"path": "/work/app/api/CLAUDE.md", "type": "Project", "lines": 20, "chars": 900, "repeated": []}
+        twice = {"path": f"{home}/.claude/CLAUDE.md", "type": "User", "lines": 9, "chars": 400, "repeated": ["Keep replies short"]}
+        for session, files in zip(self.sessions, ([long], [long, fine], [fine], [twice], [], None)):
+            session.instructions = files
+        self.sessions[1].turns[0].at = START + MINUTE
+        on_disk = [{"path": "/work/app/CLAUDE.md", "file": "CLAUDE.md", "where": "app", "folder": "/work/app", "lines": 250, "chars": 8000, "repeated": []},
+                   {"path": "/work/other/CLAUDE.md", "file": "CLAUDE.md", "where": "other", "folder": "/work/other", "lines": 300, "chars": 9000, "repeated": []}]
+        result = self.analyse(memory_files=on_disk)[1]["memoryHealth"]
+        self.assertEqual((result.goal["now"], result.level["name"]), ("80%", "Basic"),
+                         "4 of the 5 chats that loaded a file: the chat whose log says nothing was loaded is left out, the one with no record uses its project's file on disk")
+        self.assertEqual(result.why, "4 of your 5 chats loaded a CLAUDE.md that is too long or repeats a rule: about 6k tokens of instructions in all.")
+        self.assertEqual([(found.item.turn.id, found.cost) for found in result.evidence], [("s1t0", 6000), ("s3t0", 100)], "costliest first, on the latest chat that loaded it")
+        self.assertEqual(result.evidence[0].happened, "CLAUDE.md in app has 250 lines (about 2k tokens), and was loaded in 3 chats. "
+                                                      "Keep it under 200 lines; move steps into skills, or into .claude/rules with paths.")
+        self.assertEqual(result.evidence[1].happened, '~/.claude/CLAUDE.md repeats "Keep replies short", and was loaded in 1 chat. Keep each rule once.')
+        for session in self.sessions:
+            session.instructions = [fine]
+        self.assertEqual(_memory_health(self.sessions, Setup(), {})["memoryHealth"][1:4],
+                         (0, SETUP_SHARE, "None of your 6 chats that loaded a CLAUDE.md loaded one that is too long or repeats a rule."))
+        for session in self.sessions:
+            session.instructions = []
+        self.assertFalse(self.analyse(memory_files=on_disk)[1]["memoryHealth"].goal["enough"], "no chat loaded a file")
 
     def test_features_come_from_the_chats_and_the_setup(self):
         self.sessions[0].features, self.sessions[0].servers = ["plan mode", "subagents"], ["app_tool"]

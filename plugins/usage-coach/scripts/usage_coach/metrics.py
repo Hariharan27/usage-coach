@@ -1,6 +1,7 @@
 """Turns the logs and Claude's reviews into numbers, levels and a ranked list. All of it is worked out in code."""
 from __future__ import annotations
 
+import os
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass
@@ -9,7 +10,7 @@ from typing import Any
 from .activity import HEADLESS, is_top_model, model_label
 from .delivery import delivery_metrics
 from .goals import CARDS, CHATS, METRICS, Metric, card_level, goal_for, level_for, progress_for, round_half_up
-from .logs import Session, is_list
+from .logs import Session, is_inside, is_list
 from .redact import snippet
 from .review import REPEATS, Chat, Item
 from .setup import HOOKS, MAX_LINES, MCP, Setup, is_connector
@@ -130,12 +131,6 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
             too_wide[f'{rule["file"]} for {rule["where"]}'].append(rule["rule"])
 
 
-    unhealthy = []
-    for file in setup.memory_files:
-        problems = ([f"has {file['lines']} lines"] if file["lines"] > MAX_LINES else []) + ([f'repeats "{file["repeated"][0]}"'] if file["repeated"] else [])
-        if problems:
-            unhealthy.append(f"{file['file']} for {file['where']} {' and '.join(problems)}")
-
     own_servers = {server["key"] for server in setup.servers}
     features = {*setup.features, *(feature for session in sessions for feature in session.features)}
     if any(key in own_servers or is_connector(key) for session in sessions for key in session.servers):
@@ -145,7 +140,6 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     return {
         "coldRestarts": _cold_restarts(sessions, total),
         "cacheBreaks": _cache_breaks(sessions, total),
-        "memoryHealth": (len(setup.memory_files), percent(len(unhealthy), len(setup.memory_files)), SETUP_SHARE, f"{'; '.join(unhealthy)}."),
         "powerFeatures": (len(setup.applies), percent(len(tried), len(setup.applies)), SETUP_SHARE,
                           f"You used {len(tried)} of {len(setup.applies)}: {', '.join(tried) or 'none'}. Not used yet: {', '.join(untried)}."),
         "riskyRules": (len(setup.rules), percent(sum(map(len, too_wide.values())), len(setup.rules)) or 0, 1,
@@ -735,6 +729,48 @@ def _memory_coverage(sessions: list[Session], projects: list[dict[str, Any]], by
                                why, [project_found(folder, found) for folder, found in missing.items()])}
 
 
+def _instruction_label(path: str, project: str) -> str:
+    """A CLAUDE.md as the person knows it: "CLAUDE.md in shop", "api/CLAUDE.md in shop" or "~/.claude/CLAUDE.md"."""
+    if project and is_inside(path, project):
+        return f"{os.path.relpath(path, project)} in {os.path.basename(project.rstrip(os.sep))}"
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if is_inside(path, home) else path
+
+
+def _memory_health(sessions: list[Session], setup: Setup, by_turn: dict[str, Item]) -> dict[str, Counted]:
+    """Chats that loaded a CLAUDE.md that is too long or repeats a rule, out of chats that loaded any. What was loaded comes from
+    the log; a chat whose log doesn't say uses the files on disk for its project."""
+    def loaded(session: Session) -> list[dict[str, Any]]:
+        if session.instructions is not None:
+            return session.instructions
+        return [file for file in setup.memory_files if file.get("folder") in (None, session.project)]
+
+    with_files = {session: files for session in sessions if (files := loaded(session))}
+    problem: dict[str, tuple[dict[str, Any], list[Session]]] = {}
+    for session, files in with_files.items():
+        for file in files:
+            if file["lines"] > MAX_LINES or file["repeated"]:
+                problem.setdefault(file["path"], (file, []))[1].append(session)
+    hit = {session for _, found in problem.values() for session in found}
+    tokens = sum(round(file["chars"] / CHARACTERS_PER_TOKEN) * len(found) for file, found in problem.values())
+    why = (f"{len(hit)} of your {_plural(len(with_files), 'chat')} loaded a CLAUDE.md that is too long or repeats a rule: "
+           f"about {_tokens_text(tokens)} tokens of instructions in all." if hit else
+           f"None of your {_plural(len(with_files), 'chat')} that loaded a CLAUDE.md loaded one that is too long or repeats a rule.")
+
+    def file_found(file: dict[str, Any], found: list[Session]) -> Evidence:
+        latest = max(found, key=lambda session: session.turns[0].at)
+        size = round(file["chars"] / CHARACTERS_PER_TOKEN)
+        problems = ([f"has {file['lines']} lines (about {_tokens_text(size)} tokens)"] if file["lines"] > MAX_LINES else []) + \
+                   ([f'repeats "{file["repeated"][0]}"'] if file["repeated"] else [])
+        tips = (["Keep it under 200 lines; move steps into skills, or into .claude/rules with paths."] if file["lines"] > MAX_LINES else []) + \
+               (["Keep each rule once."] if file["repeated"] else [])
+        happened = f"{_instruction_label(file['path'], latest.project)} {' and '.join(problems)}, and was loaded in {_plural(len(found), 'chat')}. {' '.join(tips)}"
+        return Evidence(by_turn[latest.turns[0].id], happened, size * len(found))
+
+    return {"memoryHealth": (len(with_files), _percent(len(hit), len(with_files)), SETUP_SHARE, why,
+                             [file_found(file, found) for file, found in problem.values()])}
+
+
 def _memory_fresh(projects: list[dict[str, Any]]) -> dict[str, Counted]:
     with_file = [project for project in projects if project.get("memoryFresh") is not None]
     stale = [project["name"] for project in with_file if not project["memoryFresh"]]
@@ -761,7 +797,7 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
     counted = _count(sessions, projects, setup)
     demanding = {chat.session for chat in chats if reviews[chat.key]["work"] != "simple"}
     extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn),
-             **_memory_coverage(sessions, projects, by_turn), **_memory_fresh(projects), **_delivery(delivery)}
+             **_memory_coverage(sessions, projects, by_turn), **_memory_health(sessions, setup, by_turn), **_memory_fresh(projects), **_delivery(delivery)}
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
 
     def evidence_for(metric: Metric) -> list[Evidence]:

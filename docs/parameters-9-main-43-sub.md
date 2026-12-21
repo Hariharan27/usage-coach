@@ -91,7 +91,7 @@ X5 *Unused MCP servers* (connected servers no chat used) was retired on 22 Dec 2
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
 | M1 | CLAUDE.md coverage | Chats in a project with a CLAUDE.md (in its folder or a folder above it, or rules in `.claude/rules`), out of all chats in projects | Config + Logs · E | Under 50% | 50% to under 100% | 100% | Run `/init` in each project, then trim it |
-| M2 | CLAUDE.md health | CLAUDE.md files over 200 lines or with the same rule twice | Config · E | Over 50% | Over 0% to 50% | 0% | Keep it under 200 lines; move procedures into skills |
+| M2 | CLAUDE.md health | Chats that loaded a CLAUDE.md file over 200 lines or with the same rule twice (from what each chat's log says was loaded; auto memory left out) | Logs + Config · E | Over 50% | Over 0% to 50% | 0% | Keep it under 200 lines; move procedures into skills |
 | M3 | Kept up to date | Active projects whose CLAUDE.md changed in the last 90 days | Logs + Config · E | Under 25% | 25% to under 75% | 75% or more *(proposed)* | When you correct Claude twice, press `#` and add the rule |
 | M4 | Repeated instructions | Chats where you typed a rule you also gave in another chat | Logs · H + J | 3 or more chats | 2 chats | 1 chat or fewer | Save the rule in CLAUDE.md; use an output style for tone and length |
 | M5 | Repeated mistakes | Chats where you corrected a mistake already corrected in another chat | Logs · J | 3 or more chats | 2 chats | 1 chat or fewer | Write a "don't" rule in CLAUDE.md; a hook if it must never happen |
