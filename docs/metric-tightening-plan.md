@@ -89,7 +89,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | M2 | CLAUDE.md health | E | Done (22 Dec) |
 | M3 | Kept up to date | — | Retired (22 Dec) |
 | M4 | Repeated instructions | H + J | Done (22 Dec) |
-| M5 | Repeated mistakes | J | Not started |
+| M5 | Repeated mistakes | J | Done (22 Dec) |
 | A1 | Power features used | E | Not started |
 | A2 | Repeated steps | H | Not started |
 | A3 | Skills and hooks in use | E | Not started |
@@ -409,6 +409,20 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### M5 · Repeated mistakes (agreed 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| A repeat | Unchanged: the review notes each mistake of Claude's the person had to correct that could happen again in other chats, in the same words for the same mistake; a mistake noted in 2 or more chats is repeated. The review guide stays as it is (review version 4), so a correction typed as a wish ("remove co author line") can still land in M4 as a rule |
+| Value | A share (was a raw count of chats): reviewed chats with a repeated mistake ÷ all reviewed chats |
+| Bands, minimum | Advanced 10% or less, Practicing over 10% to 30%, Basic over 30% (was 1 chat or fewer / 2 / 3 or more); 5 reviewed chats |
+| Why | "Claude made 2 mistakes again in later chats, and you corrected them 5 times in all: "Used npm instead of pnpm" (3 chats), … Fix each once and you won't correct it again." |
+| Evidence | One per mistake (was one per message), most chats first (cost = chats), on its shortest message: "Used npm instead of pnpm: you corrected this in 3 chats in shop, 4 times, such as "use pnpm". Add a "don't" line to shop's CLAUDE.md, or to your personal one if it fits every project. If it must never happen, a PreToolUse hook can block it." For several projects, or chats outside one: the personal ~/.claude/CLAUDE.md, as in M4 |
+| Kept apart from M4 | Merging into one "told Claude again" metric was offered and declined: M5 carries the hook fix for what must never happen |
+| Version | Metric version 33; review version stays 4. No new collect or review |
+| Real-log check (22 Dec) | Saved reviews, no tokens: 0 of 9 chats, 0%, Advanced, no examples. M4 and the earlier checks (S1 to S5, C1 to C5, X1, X2, X6, M1, M2) give the same results. M4 and M5 now share one counting function |
+| Today (22 Dec, code only) | 10 reviewed chats, 0 mistake notes; the 7 corrections were each a one-off about that chat's content. "Not seen", Advanced |
 
 ### M4 · Repeated instructions (agreed 22 Dec 2026)
 

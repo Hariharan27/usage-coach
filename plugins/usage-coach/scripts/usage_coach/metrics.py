@@ -737,29 +737,37 @@ def _instruction_label(path: str, project: str) -> str:
     return "~" + path[len(home):] if is_inside(path, home) else path
 
 
-def _repeated_rules(rules: dict[str, list[Item]], total: int, projects: list[dict[str, Any]]) -> dict[str, Counted]:
-    """Chats where the person typed a rule they also gave in another chat, out of all reviewed chats, with one example for each rule."""
+def _told_again(kind: str, found: dict[str, list[Item]], total: int, projects: list[dict[str, Any]]) -> Counted:
+    """Chats with a rule the person typed again (kind "rule"), or a mistake of Claude's they corrected again ("mistake"), in another chat,
+    out of all reviewed chats, with one example for each rule or mistake, on its shortest message."""
+    mistake = kind == "mistake"
     folders = {project["folder"] for project in projects}
-    hit = {item.session for items in rules.values() for item in items}
-    times = sum(map(len, rules.values()))
-    listed = ", ".join(f'"{label}" ({_plural(len({item.session for item in items}), "chat")})' for label, items in rules.items())
-    why = f"You typed {_plural(len(rules), 'rule')} again in later chats, {_plural(times, 'time')} in all: {listed}. Save each once and you won't type it again."
+    hit = {item.session for items in found.values() for item in items}
+    times = sum(map(len, found.values()))
+    listed = ", ".join(f'"{label}" ({_plural(len({item.session for item in items}), "chat")})' for label, items in found.items())
+    if mistake:
+        why = (f"Claude made {_plural(len(found), 'mistake')} again in later chats, and you corrected them {_plural(times, 'time')} in all: {listed}. "
+               "Fix each once and you won't correct it again.")
+    else:
+        why = f"You typed {_plural(len(found), 'rule')} again in later chats, {_plural(times, 'time')} in all: {listed}. Save each once and you won't type it again."
 
-    def rule_found(label: str, items: list[Item]) -> Evidence:
+    def example(label: str, items: list[Item]) -> Evidence:
         chats = {item.session for item in items}
         names = list(dict.fromkeys(item.session.name for item in items))
         shortest = min(items, key=lambda item: len(item.turn.text.strip()))
         where = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+        line = 'a "don\'t" line' if mistake else "it"
         if len(names) == 1 and all(session.project in folders for session in chats):
-            tip = f"Add it to {names[0]}'s CLAUDE.md, or to your personal one if it fits every project."
+            tip = f"Add {line} to {names[0]}'s CLAUDE.md, or to your personal one if it fits every project."
         else:
-            tip = "Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project."
-        happened = (f'{label}: you asked for this in {_plural(len(chats), "chat")} in {where}, {_plural(len(items), "time")}, '
+            tip = f"Add {line} once to your personal ~/.claude/CLAUDE.md, since it fits every project."
+        if mistake:
+            tip += " If it must never happen, a PreToolUse hook can block it."
+        happened = (f'{label}: you {"corrected" if mistake else "asked for"} this in {_plural(len(chats), "chat")} in {where}, {_plural(len(items), "time")}, '
                     f'such as "{snippet(shortest.turn.text.strip(), QUOTE_LIMIT)}". {tip}')
         return Evidence(shortest, happened, len(chats))
 
-    return {"repeatedInstructions": (total, _percent(len(hit), total), len(hit) / total if total else 0, why,
-                                     [rule_found(label, items) for label, items in rules.items()])}
+    return total, _percent(len(hit), total), len(hit) / total if total else 0, why, [example(label, items) for label, items in found.items()]
 
 
 def _memory_health(sessions: list[Session], setup: Setup, by_turn: dict[str, Item]) -> dict[str, Counted]:
@@ -816,13 +824,13 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
     demanding = {chat.session for chat in chats if reviews[chat.key]["work"] != "simple"}
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
     extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn),
-             **_memory_coverage(sessions, projects, by_turn), **_repeated_rules(repeated["rule"], total, projects),
+             **_memory_coverage(sessions, projects, by_turn), "repeatedInstructions": _told_again("rule", repeated["rule"], total, projects),
+             "repeatedMistakes": _told_again("mistake", repeated["mistake"], total, projects),
              **_memory_health(sessions, setup, by_turn), **_delivery(delivery)}
 
     def evidence_for(metric: Metric) -> list[Evidence]:
         if metric.topic in repeated:
-            said = "Claude made this mistake in" if metric.topic == "mistake" else "You asked for this in"
-            return [Evidence(item, f'{said} {len({x.session for x in items})} chats: "{label}".') for label, items in repeated[metric.topic].items() for item in items]
+            return [Evidence(item, f'You asked for this in {len({x.session for x in items})} chats: "{label}".') for label, items in repeated[metric.topic].items() for item in items]
         if metric.id == "secretFiles":
             return [Evidence(by_turn[found["turn"]], f'Claude {found["happened"]} {found["file"]}.') for session in sessions for found in session.secret_files]
         if metric.id == "skipPermissions":

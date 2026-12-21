@@ -429,7 +429,8 @@ class Goals(unittest.TestCase):
             ("overlong", 14, 15, "Under 10%"),  # met: a new target is set
             ("overlong", 10, 10, "Under 10%"),  # exactly 10% does not meet "under 10%"
             ("rating", 0.4, None, "Practicing"), ("rating", 0.5, None, "Practicing"), ("rating", 1.5, None, "Advanced"), ("rating", 1.6, None, "Keep it"),
-            ("repeatedMistakes", 0, None, "Keep it"), ("repeatedMistakes", 1, None, "Keep it"), ("repeatedMistakes", 2, None, "1 chat or fewer"),
+            ("pastedProcedures", 0, None, "Keep it"), ("pastedProcedures", 1, None, "Keep it"), ("pastedProcedures", 2, None, "1 chat or fewer"),
+            ("repeatedMistakes", 40, None, "25% or less"), ("repeatedMistakes", 20, None, "10% or less"),
             ("repeatedInstructions", 40, None, "25% or less"), ("repeatedInstructions", 20, None, "10% or less"),
             ("longLoops", 20, None, "11% or less"), ("longLoops", 12, None, "Under 3%"), ("longLoops", 2, None, "Keep it"),  # 2% of 50 is one task
             ("goalStated", 20, None, "45% or more"), ("goalStated", 65, None, "70% or more"),  # a percentage from Claude's review follows the same rule
@@ -447,7 +448,7 @@ class Goals(unittest.TestCase):
 
     def test_what_is_judged_never_shows_an_exact_score(self):
         self.assertEqual([goal_for(METRIC["rating"], value, 9)["now"] for value in (0.2, 1.1, 1.9)], ["Basic", "Practicing", "Advanced"])
-        self.assertEqual([goal_for(METRIC["repeatedMistakes"], value, 9)["now"] for value in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
+        self.assertEqual([goal_for(METRIC["pastedProcedures"], value, 9)["now"] for value in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
         self.assertEqual({name: METRIC[name].source for name in ("goalStated", "correctionsPerSession", "modelFit", "timeToResult")}, {
             "goalStated": "Claude's review of each chat", "correctionsPerSession": "Claude's review of each chat",
             "modelFit": "Claude's review of each chat, together with what your logs show", "timeToResult": "Counted exactly"})
@@ -475,7 +476,7 @@ class Goals(unittest.TestCase):
             self.assertIsNone(level_for(METRIC[metric], 1, 4))
         self.assertTrue(goal_for(METRIC["memoryCoverage"], 100, 5)["met"])
         self.assertFalse(goal_for(METRIC["memoryCoverage"], 100, 4)["enough"], "CLAUDE.md coverage needs 5 project chats")
-        for metric, value in (("overlong", 101), ("rating", 2.1), ("repeatedMistakes", 10), ("longLoops", 101), ("overlong", -1), ("timeToResult", -1)):
+        for metric, value in (("overlong", 101), ("rating", 2.1), ("pastedProcedures", 10), ("longLoops", 101), ("overlong", -1), ("timeToResult", -1)):
             with self.subTest(metric), self.assertRaises(ValueError):
                 goal_for(METRIC[metric], value, 9)
 
@@ -512,7 +513,7 @@ class Goals(unittest.TestCase):
             "memoryCoverage": ((49, "Basic"), (50, "Practicing"), (99, "Practicing"), (100, "Advanced")),
             "memoryHealth": ((51, "Basic"), (50, "Practicing"), (0, "Advanced")),
             "repeatedInstructions": ((30.1, "Basic"), (30, "Practicing"), (10.1, "Practicing"), (10, "Advanced")),
-            "repeatedMistakes": ((3, "Basic"), (2, "Practicing"), (1, "Advanced"), (0, "Advanced")),
+            "repeatedMistakes": ((30.1, "Basic"), (30, "Practicing"), (10.1, "Practicing"), (10, "Advanced")),
             "powerFeatures": ((30, "Basic"), (40, "Practicing"), (77.8, "Practicing"), (80, "Advanced")),
             "pastedProcedures": ((3, "Basic"), (2, "Practicing"), (1, "Advanced")),
             "skillsAndHooks": ((0, "Basic"), (50, "Practicing"), (100, "Advanced")),
@@ -550,7 +551,7 @@ class Goals(unittest.TestCase):
         self.assertEqual(level_for(METRIC["cacheBreaks"], 3, 50)["closeTo"], "Advanced")
         self.assertEqual(level_for(METRIC["cacheBreaks"], 12, 50)["closeTo"], "Practicing")
         self.assertEqual(level_for(METRIC["longLoops"], 12, 50)["closeTo"], "Practicing")
-        for metric, value in (("cacheBreaks", 0), ("memoryCoverage", 100), ("repeatedMistakes", 2), ("repeatedMistakes", 3), ("secretFiles", 2), ("skipPermissions", 1),
+        for metric, value in (("cacheBreaks", 0), ("memoryCoverage", 100), ("pastedProcedures", 2), ("pastedProcedures", 3), ("secretFiles", 2), ("skipPermissions", 1),
                               ("destructiveCommands", 2), ("timeToResult", 21), ("correctionsPerSession", 1.6), ("deployFrequency", 6.9)):
             with self.subTest(metric=metric, value=value):
                 self.assertIsNone(level_for(METRIC[metric], value, 50)["closeTo"])
@@ -575,13 +576,13 @@ class Goals(unittest.TestCase):
         for metric, previous, cases in (
             ("overlong", {"value": 30, "nextValue": 20}, ((20, "Target met"), (24, "Improved"), (26, "No change yet"), (40, "Slipped"))),
             ("rating", {"value": 0.8, "nextValue": 2}, ((1.6, "Target met"), (1.2, "No change yet"), (0.3, "Slipped"))),
-            ("repeatedMistakes", {"value": 4, "nextValue": 1}, ((1, "Target met"), (3, "Improved"), (4, "No change yet"), (5, "Slipped"))),
+            ("pastedProcedures", {"value": 4, "nextValue": 1}, ((1, "Target met"), (3, "Improved"), (4, "No change yet"), (5, "Slipped"))),
             ("longLoops", {"value": 40, "nextValue": 25}, ((25, "Target met"), (32, "Improved"), (38, "No change yet"), (46, "Slipped"))),
             ("timeToResult", {"value": 60, "nextValue": 40}, ((40, "Target met"), (50, "Improved"), (60, "No change yet"), (70, "Slipped"))),
         ):
             for value, expected in cases:
                 self.assertEqual(progress_for(METRIC[metric], value, previous)["status"], expected, (metric, value))
-        shown = progress_for(METRIC["repeatedMistakes"], 3, {"value": 4, "nextValue": 1})
+        shown = progress_for(METRIC["pastedProcedures"], 3, {"value": 4, "nextValue": 1})
         self.assertEqual((shown["change"], shown["target"]), ("4 chats to 3 chats", "1 chat or fewer"))
         shown = progress_for(METRIC["longLoops"], 32, {"value": 40, "nextValue": 25})
         self.assertEqual((shown["change"], shown["target"]), ("40% to 32%", "25% or less"))
@@ -1621,12 +1622,20 @@ class ProjectMemoryCard(SandboxCase):
     def test_a_mistake_corrected_in_two_or_more_chats_is_repeated(self):
         reviews = [make_review(mistake=[("s0b", "Used npm instead of pnpm")]), make_review(mistake=[("s1a", "used npm instead of pnpm.")]),
                    make_review(mistake=[("s2a", "Used npm instead of pnpm")]), make_review(mistake=[("s3a", "Edited the wrong file")])] + [make_review()] * 2
-        result = self.results(reviews=reviews)["repeatedMistakes"]
-        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (3, "In 3 of 6 chats", "Basic"))
-        self.assertEqual(result.why, '"Used npm instead of pnpm" in 3 chats.', "a mistake seen in one chat only is an accident")
-        self.assertEqual({found.happened for found in result.evidence}, {'Claude made this mistake in 3 chats: "Used npm instead of pnpm".'})
+        result = self.results(reviews=reviews, projects=[{"folder": "/work/app", "name": "app", "covered": True}])["repeatedMistakes"]
+        self.assertEqual((result.goal["now"], result.level["name"]), ("50%", "Basic"), "3 of 6 chats")
+        self.assertEqual(result.why, 'Claude made 1 mistake again in later chats, and you corrected them 3 times in all: "Used npm instead of pnpm" (3 chats). '
+                                     "Fix each once and you won't correct it again.", "a mistake seen in one chat only is an accident")
+        [found] = result.evidence
+        self.assertEqual(found.happened, 'Used npm instead of pnpm: you corrected this in 3 chats in app, 3 times, such as "text s0b". '
+                                         "Add a \"don't\" line to app's CLAUDE.md, or to your personal one if it fits every project. "
+                                         "If it must never happen, a PreToolUse hook can block it.")
+        self.assertEqual(found.item.turn.id, "s0b", "the shortest message, the first on a tie")
         twice = self.results(reviews=reviews[1:], count=5)["repeatedMistakes"]
-        self.assertEqual((twice.goal["now"], twice.level["name"]), ("In 2 of 5 chats", "Practicing"))
+        self.assertEqual((twice.goal["now"], twice.level["name"]), ("40%", "Basic"))
+        self.assertIn("personal ~/.claude/CLAUDE.md", twice.evidence[0].happened, "no project file: the personal one")
+        once = self.results(reviews=[reviews[0], reviews[3]] + [make_review()] * 4)["repeatedMistakes"]
+        self.assertEqual((once.goal["now"], once.level["name"], once.evidence), ("0%", "Advanced", []))
 
     def test_the_reviewer_sees_the_mistakes_found_so_far(self):
         chats = chats_from([make_session("a", ["t1"])])
