@@ -26,7 +26,7 @@ from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
 from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name
-from usage_coach.setup import FEATURES, Setup, read_ci_jobs, read_custom_skills, read_setup, repeated_lines, server_key
+from usage_coach.setup import FEATURES, Setup, model_set_by_org, read_ci_jobs, read_custom_skills, read_setup, repeated_lines, server_key
 from usage_coach.store import CoachError, Store
 
 START = 1796115600000  # 1 December 2026
@@ -903,12 +903,37 @@ class Numbers(unittest.TestCase):
         result = self.analyse(*simple)[1]["modelFit"]
         self.assertEqual((result.goal["now"], result.level["name"], result.needs_work), ("17%", "Practicing", True), "1 of the 6 short sessions")
         self.sessions[1].models = ["claude-fable-5-2"]
+        self.sessions[0].tokens, self.sessions[1].tokens = 400_000, 2_600_000
         analysis, results = self.analyse(*simple)
-        self.assertEqual((results["modelFit"].goal["now"], results["modelFit"].goal["next"], results["modelFit"].why),
-                         ("33%", "21% or less", "In 2 of 6 short sessions, the work was quick and simple, but a top model did it."))
-        self.assertEqual({found.happened for found in results["modelFit"].evidence}, {"Quick, simple work, done by claude-opus-5-5.", "Quick, simple work, done by claude-fable-5-2."})
+        self.assertEqual((results["modelFit"].goal["now"], results["modelFit"].goal["next"]), ("33%", "21% or less"))
+        self.assertEqual(results["modelFit"].why,
+                         "In 2 of your 6 quick chats, the work was simple, but a top model did it: about 3.0M tokens on Opus 5.5 and Fable 5.2. "
+                         "The everyday model costs less per token and counts less against your plan's limits. Make it your default "
+                         '("model": "sonnet" in ~/.claude/settings.json), and switch up with /model for hard work at the start of a chat, not partway.')
+        self.assertEqual([found.happened for found in results["modelFit"].evidence], [
+            '"text s1t0": quick and simple, done on Fable 5.2 with about 2.6M tokens. Start a chat like this on the everyday model: /model sonnet before your first message.',
+            '"text s0t0": quick and simple, done on Opus 5.5 with about 400k tokens. Start a chat like this on the everyday model: /model sonnet before your first message.'],
+            "most tokens first")
         self.assertIn("modelFit", [x.metric.id for x in analysis.ranked])
         self.assertEqual(self.analyse()[1]["modelFit"].goal["now"], "0%", "demanding work may use a top model")
+
+    def test_a_quick_chat_is_new_and_short_in_work_too(self):
+        self.sessions = [make_session(f"s{s}", [f"s{s}t0"]) for s in range(7)]
+        for session in self.sessions:
+            session.models, session.requests = ["claude-opus-5-5"], 5
+        self.sessions[5].continued = True  # picks up earlier work: its model was picked long before, and the chat is large
+        self.sessions[6].requests = 21  # one message, but Claude did a long piece of work
+        self.chats = chats_from(self.sessions)
+        result = self.analyse(*[make_review(work="simple")] * 7)[1]["modelFit"]
+        self.assertEqual((result.goal["now"], len(result.evidence)), ("100%", 5), "only the 5 new chats with 20 model calls or fewer")
+        self.sessions[4].requests = 20
+        self.assertEqual(len(self.analyse(*[make_review(work="simple")] * 7)[1]["modelFit"].evidence), 5, "20 calls is still quick")
+
+    def test_no_level_when_the_organisation_sets_the_model(self):
+        for session in self.sessions:
+            session.models = ["claude-opus-5-5"]
+        result = self.analyse(*[make_review(work="simple")] * 6, model_by_org=True)[1]["modelFit"]
+        self.assertEqual((result.goal["now"], result.level, result.evidence), ("Set by your organisation", None, []))
 
     def test_last_month_is_used(self):
         _, results = self.analyse(previous={"overlong": {"value": 40, "nextValue": 15}})
@@ -1698,6 +1723,25 @@ class AutomationCard(SandboxCase):
         self.assertEqual([is_custom_skill(name, own) for name in ("transcribe", "wrapped:wrapped", "wrapped:recap", "pdf", "anthropic-skills:pdf", "transcriber")],
                          [True, True, True, False, False, False])
 
+
+
+class ManagedModel(SandboxCase):
+    def test_managed_settings_that_pick_the_model(self):
+        place = self.root / "managed-settings.json"
+        self.assertFalse(model_set_by_org((place,)), "no file")
+        for settings, expected in (({"permissions": {}}, False), ({"model": "opus"}, True), ({"model": " "}, False),
+                                   ({"availableModels": ["sonnet", "haiku"]}, True), ({"availableModels": "opus"}, False)):
+            place.write_text(json.dumps(settings), encoding="utf-8")
+            with self.subTest(settings):
+                self.assertEqual(model_set_by_org((self.root / "missing.json", place)), expected)
+        place.write_text("{broken", encoding="utf-8")
+        self.assertFalse(model_set_by_org((place,)), "a broken file is skipped, not fatal")
+
+    def test_each_chat_keeps_its_tokens(self):
+        write_log(self.root, "a", [human(START, "Hi"), request(START + 1, read=1000, written=200, fresh=30, name="r1"),
+                                   request(START + 1, read=1000, written=200, fresh=30, name="r1"), request(START + 2, read=1200, written=50, fresh=5, name="r2")])
+        [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
+        self.assertEqual((session.requests, session.tokens), (2, 2485), "each model call once, however many lines it takes")
 
 
 class HeadlessRuns(SandboxCase):

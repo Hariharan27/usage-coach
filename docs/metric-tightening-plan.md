@@ -95,7 +95,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | A2 | Repeated steps | J + H | Done (22 Dec) |
 | A3 | Skills and hooks in use | — | Retired (22 Dec) |
 | A4 | Headless runs | E | Done (22 Dec) |
-| A5 | Model fit | E | Not started |
+| A5 | Model fit | E + J | Done (22 Dec) — Automation and model card complete |
 | R1 | Work committed | E | Not started |
 | R2 | Time to result | E | Not started |
 | F1 | Skip-permissions mode | E | Not started |
@@ -410,6 +410,24 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### A5 · Model fit (agreed 22 Dec 2026)
+
+Judged by kind of user and kept: a smaller model for routine work saves everyone something (price per token on the API, usage limits on a plan). The count was wrong for people who continue long chats, who send one message and let Claude work, and whose organisation picks the model.
+
+| Field | Decision |
+|---|---|
+| Source, method | Logs · E + J (the review's `work: simple`), plus Config: managed settings |
+| A quick chat | A **new** chat (not continued from earlier work), 3 messages or fewer, 2 changed files or fewer, and **20 model calls or fewer** (new: more means Claude did a long piece of work the review can't see from the messages). 20 is a proposed bar: in the real month it separates quick jobs (2 to 21 calls, up to about 6 minutes) from long ones (41 and 52 calls) |
+| Unit and divisor | Unchanged: quick chats where every answer came from a top model (Opus, Fable, Mythos) and the review calls the work simple ÷ all quick chats |
+| Bands, minimum | PDF's, unchanged: under 10% Advanced, 10% to 30% Practicing, over 30% Basic; 5 quick chats |
+| Organisation sets the model | Managed settings (`/Library/Application Support/ClaudeCode/`, `/etc/claude-code/`, `C:/Program Files/ClaudeCode/` `managed-settings.json`) with `model` or `availableModels`: **no level**, "Set by your organisation" |
+| Cost | Tokens of the simple chats on a top model (input, cache reads and writes, output, main chat, in the period): "In 2 of your 6 quick chats, the work was simple, but a top model did it: about 3.0M tokens on Opus 5.5 and Fable 5.2. The everyday model costs less per token and counts less against your plan's limits." No prices: they differ by plan |
+| Evidence | One per chat, most tokens first, on its first message, with a readable model name: ""can you up the application": quick and simple, done on Opus 5.5 with about 400k tokens. Start a chat like this on the everyday model: /model sonnet before your first message." |
+| Advice | Make the everyday model your default (`"model": "sonnet"` in `~/.claude/settings.json`) and switch up with /model for hard work, at the start of a chat, not partway (X3) |
+| Collect | Each chat keeps its tokens (`Session.tokens`); setup reads whether managed settings set the model. Needs a new collect, 0 tokens |
+| Version | Metric version 40; review version stays 4 |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/a5_v40_after.py`). Month, 91 chats, all on Opus 5.5: quick by the old test 33 (42.9M tokens), by the new test 29 (24.3M tokens). Left out: "Yes, continue" (52 calls, 9.8M), "i want to test the end to end report…" (41 calls, 4.3M), "can you check the docs in the usage coach…" (21 calls, 2.7M), and the continued "we have 35 right…" (1.8M in the period; 30.7M in its whole log). No managed settings. **Reviewed chats: not enough data** (1 quick reviewed chat). The month's level needs the 29 quick chats reviewed (token cost to be given first). Every other metric gives the same result as before |
 
 ### A4 · Headless runs (agreed 22 Dec 2026)
 

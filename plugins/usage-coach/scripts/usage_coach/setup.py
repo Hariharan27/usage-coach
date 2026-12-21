@@ -31,6 +31,7 @@ class Setup:
     applies: list[str] = field(default_factory=lambda: list(FEATURES))
     skills: list[str] = field(default_factory=list)  # the person's own skills and installed plugins, not built-in ones
     ci_jobs: list[dict[str, Any]] = field(default_factory=list)  # GitHub workflows that run Claude: the file's name and its project
+    model_by_org: bool = False  # the organisation's managed settings set the model (`model` or `availableModels`), so the person may not choose it
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -148,10 +149,24 @@ def read_ci_jobs(projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(found.values())
 
 
+# Where an organisation puts the settings people can't override (Claude Code docs: settings, checked 2026-12-22).
+MANAGED_SETTINGS = (Path("/Library/Application Support/ClaudeCode/managed-settings.json"), Path("/etc/claude-code/managed-settings.json"),
+                    Path("C:/Program Files/ClaudeCode/managed-settings.json"))
+
+
+def model_set_by_org(places: tuple[Path, ...] = MANAGED_SETTINGS) -> bool:
+    """Whether managed settings pick the model, or the models people may choose from."""
+    for place in places:
+        settings = read_settings(place)
+        if isinstance(settings.get("model"), str) and settings["model"].strip() or isinstance(settings.get("availableModels"), list):
+            return True
+    return False
+
+
 def read_setup(claude: Path, projects: list[dict[str, Any]], everything: bool) -> Setup:
     rules, files = read_rules(claude, projects), read_memory_files(claude, projects)
     has = {MEMORY: bool(files), HOOKS: any(any(_dict(settings.get("hooks")).values()) for settings in _settings(claude, projects)), ALLOW: bool(rules),
            WORKTREES: any(_is_worktree(project["folder"]) for project in projects)}
     in_git = any(git_root(project["folder"]) for project in projects)
     return Setup(rules, read_servers(claude, projects, everything), files, [name for name in FEATURES if has.get(name)], [name for name in FEATURES if in_git or name != WORKTREES],
-                 read_custom_skills(claude, projects), read_ci_jobs(projects))
+                 read_custom_skills(claude, projects), read_ci_jobs(projects), model_set_by_org())

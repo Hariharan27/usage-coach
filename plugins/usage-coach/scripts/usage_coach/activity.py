@@ -92,6 +92,7 @@ class CacheWatch:
 
     def __init__(self, seen: set[str]) -> None:
         self.requests = 0
+        self.tokens = 0  # every token of the main chat's model calls: new input, cache reads and writes, and output
         self.cold: list[tuple[int, int, int]] = []  # when a chat went on after a long break, how long the break was, and the tokens written again
         self.breaks: list[tuple[int, str, str, int]] = []  # when the model changed, from which, to which, and the tokens written again
         self.models: set[str] = set()
@@ -129,6 +130,7 @@ class CacheWatch:
         if not count:
             return
         self.requests += 1
+        self.tokens += _number(usage, "input_tokens") + read + written + _number(usage, "output_tokens")
         self.models.add(model)
         if last is None or written <= read:
             return

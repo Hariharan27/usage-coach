@@ -67,6 +67,7 @@ class Session:
     cold_restarts: list[str] = field(default_factory=list)  # sent after a long break, when the cache was gone
     cache_breaks: list[dict[str, str]] = field(default_factory=list)  # the turn, and the models before and after
     requests: int = 0
+    tokens: int = 0  # every token of the main chat's model calls in the period (A5's cost)
     features: list[str] = field(default_factory=list)
     servers: list[str] = field(default_factory=list)
     models: list[str] = field(default_factory=list)  # that answered in the main chat
@@ -312,7 +313,7 @@ class _Watches:
         session.cold_details = list(details.values())
         session.cache_breaks = [{"turn": _turn_at(session, at), "before": before, "after": after, "tokens": tokens}
                                 for at, before, after, tokens in self.cache.breaks]
-        session.requests = self.cache.requests
+        session.requests, session.tokens = self.cache.requests, self.cache.tokens
         session.models, session.files_changed = sorted(self.cache.models), len(self.tools.changed)
         session.features, session.servers = sorted(self.tools.features), sorted(self.tools.servers)
         session.work = self.work.summary()

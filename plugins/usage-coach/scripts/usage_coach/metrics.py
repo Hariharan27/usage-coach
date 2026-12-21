@@ -30,6 +30,7 @@ PASTE_NEXT = {"log": "Next time, point to the file with @ and ask for the part y
               "code": "Next time, point to the file with @ and ask for the part you need.",
               "document": "Next time, have a subagent read it and send back only the answer, or summarise it and go on in a fresh chat."}
 QUICK_FILES = 2
+QUICK_CALLS = 20  # model calls: more means Claude did a long piece of work, which the review can't see from the messages alone
 BIG_CHANGE = 4  # files: a change this size deserves a plan first
 LARGE_CHANGE = 15  # files: a change this size is hard to review
 MANY_TASKS = 6  # tasks in one chat: enough to carry a lot of unrelated history
@@ -321,6 +322,30 @@ def _item_at(session: Session, at: int | None, by_turn: dict[str, Item]) -> Item
     return by_turn[max(turns, key=lambda turn: turn.at).id]
 
 
+def _models_text(sessions: list[Session]) -> str:
+    return " and ".join(dict.fromkeys(model_label(model) for session in sessions for model in session.models))
+
+
+def _model_fit(quick: list[Session], oversized: list[Session], setup: Setup, first: Any, share: float) -> Counted:
+    """A5: quick, simple chats a top model did, out of all quick chats, with the tokens they used. No level when the
+    organisation's managed settings pick the model: the person may not be able to choose."""
+    if setup.model_by_org:
+        return len(quick), None, 0, "", []
+    tokens = sum(session.tokens for session in oversized)
+    why = f"In {len(oversized)} of your {_plural(len(quick), 'quick chat')}, the work was simple, but a top model did it"
+    why += (f": about {_tokens_text(tokens)} tokens on {_models_text(oversized)}. " if tokens else ". ")
+    why += ("The everyday model costs less per token and counts less against your plan's limits. Make it your default "
+            '("model": "sonnet" in ~/.claude/settings.json), and switch up with /model for hard work at the start of a chat, not partway.')
+
+    def found(session: Session) -> Evidence:
+        used = f" with about {_tokens_text(session.tokens)} tokens" if session.tokens else ""
+        happened = (f'"{snippet(session.turns[0].text.strip(), QUOTE_LIMIT)}": quick and simple, done on {_models_text([session])}{used}. '
+                    "Start a chat like this on the everyday model: /model sonnet before your first message.")
+        return Evidence(first(session), happened, session.tokens)
+
+    return len(quick), _percent(len(oversized), len(quick)), share, why, [found(session) for session in oversized]
+
+
 def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, Item], demanding: set[Session], setup: Setup) -> dict[str, Counted]:
     """Everything counted from what Claude did in each chat: messages, file changes, checks, commits and commands."""
     total = len(sessions)
@@ -363,7 +388,8 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                                           "Next time, say: use a subagent to find where X is handled.", tokens * later)
 
     side_again = sum(found.cost for found in (side_found(*one) for one in alone))
-    quick = [session for session in sessions if len(session.turns) <= QUICK_MESSAGES and session.files_changed <= QUICK_FILES]
+    quick = [session for session in sessions if not session.continued and len(session.turns) <= QUICK_MESSAGES
+             and session.files_changed <= QUICK_FILES and session.requests <= QUICK_CALLS]
     oversized = [session for session in quick if session not in demanding and session.models and all(map(is_top_model, session.models))]
     in_git = [session for session in edited if work[session].get("editedInGit")]
     uncommitted = [session for session in in_git if not any(at >= (work[session].get("lastEditAt") or 0) for at in work[session].get("commits", []))]
@@ -391,9 +417,7 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                      f"In {len(alone)} of your {_plural(len(side), 'request')} where Claude's own searching and reading added {_tokens_text(SIDE_TOKENS)} tokens or more, "
                      "it did it in your main chat." + (f" That text was read again with every later message: about {_tokens_text(side_again)} tokens." if side_again else ""),
                      [side_found(*one) for one in alone]),
-        "modelFit": (len(quick), _percent(len(oversized), len(quick)), share(oversized),
-                     f"In {len(oversized)} of {len(quick)} short sessions, the work was quick and simple, but a top model did it.",
-                     [Evidence(first(session), f'Quick, simple work, done by {" and ".join(session.models)}.') for session in oversized]),
+        "modelFit": _model_fit(quick, oversized, setup, first, share(oversized)),
         "workCommitted": (len(in_git), _percent(len(in_git) - len(uncommitted), len(in_git)), share(uncommitted),
                           f"In {len(uncommitted)} of {len(in_git)} sessions that changed files in a git project, the work was not committed after the last change.",
                           [Evidence(_item_at(session, work[session].get("lastEditAt"), by_turn), "Files were changed here, but the work was not committed afterwards.")
