@@ -18,6 +18,7 @@ from .store import CoachError
 
 CANDIDATES = 5
 MAX_EXAMPLES = 3
+FEATURE_FIT = "powerFeatures"  # A1, Right feature for the job
 MAX_BETTER = 3
 MAX_STEPS = 6
 LIMITS = {"tip": 300, "detail": 1000, "step": 300, "better": 700}
@@ -183,6 +184,8 @@ def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: di
             "guide": guide["entries"][metric.id], "tip": tips.get("tip"), "detail": tips.get("detail"), "steps": tips.get("steps", []), "drafts": tips.get("drafts", []),
             "examples": [{**quote(found.item), "happened": redact(found.happened)} for found in result.evidence[:MAX_EXAMPLES]],
             "better": [{"asked": quote(by_number[better["n"]])["said"], "text": better["text"]} for better in tips.get("better", [])],
+            # A1 shows, whatever its own score, the feature that fits each kind of task and the features never chosen.
+            "featureMap": analysis.feature_map if metric.id == FEATURE_FIT else [], "worthKnowing": analysis.worth_knowing if metric.id == FEATURE_FIT else [],
         })
 
     coverage = run["coverage"]

@@ -80,7 +80,7 @@ class Flow(SandboxCase):
         self.assertEqual(collected["sessions"], 6)
         # Every task was corrected once: 10 per 10 tasks.
         self.assertEqual({finding["id"] for finding in findings},
-                         {"goalStated", "contextGiven", "correctionsPerSession", "repeatedInstructions", "powerFeatures", "skillsAndHooks", "headlessRuns"})
+                         {"goalStated", "contextGiven", "correctionsPerSession", "repeatedInstructions", "skillsAndHooks", "headlessRuns"})
         data = self.root / "data"
         page = (data / "reports" / report["report"].rsplit("/", 1)[1]).read_text(encoding="utf-8")
         self.assertNotIn(SECRET, page)
@@ -109,6 +109,11 @@ class Flow(SandboxCase):
         [draft] = next(m["drafts"] for m in shown["metrics"] if m["id"] == "repeatedInstructions")
         self.assertEqual(draft, {"label": "all your projects", "path": str(self.root / "claude" / "CLAUDE.md"), "exists": False, "inGit": False, "text": "# Rules\n- Keep it short"})
         self.assertFalse((self.root / "claude" / "CLAUDE.md").exists(), "a draft is only a suggestion")
+        a1 = next(m for m in shown["metrics"] if m["id"] == "powerFeatures")
+        self.assertEqual((a1["now"], a1["featureMap"]), ("Not enough data yet", ["CLAUDE.md for rules you type again: 1 example in Repeated instructions (100%)."]),
+                         "no parallel edits; the map still shows, from the metric that counts the rule")
+        self.assertIn("hooks", a1["worthKnowing"])  # worktrees apply only in git projects
+        self.assertTrue(all(m["featureMap"] == [] and m["worthKnowing"] == [] for m in shown["metrics"] if m["id"] != "powerFeatures"))
         # The page reads these by name.
         self.assertEqual(set(shown["coverage"]), {"files", "unreadableFiles", "unreadableLines", "copiedTurns"})
         self.assertFalse((data / "work").exists(), "working files are removed")

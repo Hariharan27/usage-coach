@@ -364,6 +364,17 @@ def build_chats(now: int, folders: dict[str, Path]) -> list[ChatLog]:
      .read("logs/errors.log").reply("- 12 timeouts from the payments provider\n- ...")
      .reviewed("Summarise the error log for the stand-up", "advanced", "advanced", "simple", "yes", "no", example="no"))
 
+    # 17 and 18. A second chat on the shop, open while another one is changing its files: both edit the same copy at once.
+    (chat("s17-stock-badge", shop, 28, 9)
+     .say("Show an \"Out of stock\" badge on @src/components/ProductCard.jsx when stock is 0, so customers stop adding sold-out items. "
+          "Done when `pnpm test -- ProductCard` passes.", wait=3)
+     .read("src/components/ProductCard.jsx").edit("src/components/ProductCard.jsx").bash("pnpm test -- ProductCard")
+     .reply("The badge shows when stock is 0 and the test passes.")
+     .reviewed("Show an out-of-stock badge", "advanced", "advanced", "simple", "yes", "yes"))
+    (chat("s18-changelog-links", shop, 24, 15)
+     .say("Link each entry in @docs/CHANGELOG.md to its pull request, so the store team can read the details. Done when every entry has a link.", wait=3)
+     .read("docs/CHANGELOG.md").edit("docs/CHANGELOG.md").reply("Every entry now links to its pull request.")
+     .reviewed("Link the changelog to pull requests", "advanced", "advanced", "simple", "yes", "yes"))
     return chats
 
 
@@ -522,9 +533,9 @@ ADVICE: dict[str, dict[str, object]] = {
         "detail": "Claude ran npm in a pnpm project in two chats, and each time a test run failed before you corrected it.",
         "steps": ["Add \"Never run npm or npx; use pnpm\" to your CLAUDE.md.", "If it must never happen, add a deny rule for Bash(npm:*)."]},
     "powerFeatures": {
-        "tip": "Try worktrees and /compact.",
-        "detail": "You use most of Claude Code's power features already.",
-        "steps": ["Use a worktree for work you want to keep apart.", "Use /compact at a natural stop."]},
+        "tip": "Start a second chat on the shop with claude --worktree.",
+        "detail": "Twice, two chats changed the shop's files at the same time in the same copy, so one could overwrite the other's edits.",
+        "steps": ["When a chat is still working, start the next one with claude --worktree.", "Merge the worktree's branch when it is done."]},
     "pastedProcedures": {
         "tip": "Turn \"lint, test, then open a pull request\" into a skill.",
         "detail": "You asked for the same three steps in two chats. A skill runs them the same way every time with one short command.",

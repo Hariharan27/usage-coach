@@ -11,6 +11,8 @@ import sys
 import tempfile
 import time
 import unittest
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -20,7 +22,7 @@ from usage_coach.activity import is_top_model, model_label
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
-from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, has_claude_md, points_to_source, project_for, read_sessions
+from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, has_claude_md, git_checkout, points_to_source, project_for, read_sessions
 from usage_coach.metrics import SETUP_SHARE, _memory_health, analyse, is_custom_skill
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
@@ -414,10 +416,43 @@ class SetUp(SandboxCase):
         helper.parent.mkdir(parents=True)
         helper.write_text("\n".join(json.dumps(entry) for entry in tool(START, "mcp__files__read")), encoding="utf-8")
         [session] = read_sessions(self.root / "logs", START - DAY, START + DAY)[0]
-        self.assertEqual((session.features, session.servers), (["headless runs", "plan mode", "subagents", "worktrees"], ["files", "mail"]), "running the coach is not using a skill")
-        for used in (tool(START, "Skill", skill="pdf"), typed_skill(START, "release-notes")):
-            write_log(self.root / "logs2", "a", [human(START, "Start"), *used])
-            self.assertEqual(read_sessions(self.root / "logs2", START - DAY, START + DAY)[0][0].features, ["skills"])
+        self.assertEqual((session.features, session.servers), (["headless runs", "plan mode", "worktrees"], ["files", "mail"]),
+                         "running the coach is not using a skill, and a built-in subagent Claude chose is not the person's")
+        for used, expected in (
+            ([human(START, "Start"), *typed_skill(START, "release-notes")], ["skills"]),
+            ([human(START, "Start"), *tool(START, "Skill", skill="pdf")], []),  # a skill Claude loaded by itself; one of the person's own is decided from the setup
+            ([human(START, "Start"), *tool(START, "EnterPlanMode")], []),  # Claude's plan tool, not plan mode the person turned on
+            ([human(START, "Use a subagent to find where the cache is set"), *tool(START, "Agent", prompt="x", subagent_type="Explore")], ["subagents"]),
+            ([human(START, "Find where the cache is set"), *tool(START, "Agent", prompt="x", subagent_type="Explore")], []),
+            ([human(START, "Find where the cache is set"), *tool(START, "Agent", prompt="x", subagent_type="code-reviewer")], ["subagents"]),  # one of the person's own
+            ([human(START, "Use agents"), human(START, "Now fix it"), *tool(START, "Task", prompt="x")], []),  # only the latest message counts
+            ([human(START, "Start"), *tool(START, "EnterWorktree")], ["worktrees"]),
+        ):
+            with self.subTest(expected=expected, used=used[-1]["message"]["content"]):
+                write_log(self.root / "logs2", "a", used)
+                self.assertEqual(read_sessions(self.root / "logs2", START - DAY, START + DAY)[0][0].features, expected)
+
+    def test_a_chat_knows_its_checkout_and_its_repository(self):
+        repo = self.root / "app"
+        (repo / ".git" / "worktrees" / "fix").mkdir(parents=True)
+        (repo / "src").mkdir()
+        worktree = repo / ".claude" / "worktrees" / "fix"
+        worktree.mkdir(parents=True)
+        (worktree / ".git").write_text(f"gitdir: {repo / '.git' / 'worktrees' / 'fix'}\n", encoding="utf-8")
+        relative = self.root / "elsewhere" / "fix2"
+        relative.mkdir(parents=True)
+        (repo / ".git" / "worktrees" / "fix2").mkdir()
+        (relative / ".git").write_text("gitdir: ../../app/.git/worktrees/fix2\n", encoding="utf-8")
+        for folder, expected in (
+            (repo / "src", (str(repo), str(repo))),
+            (worktree, (str(worktree), str(repo))),
+            (relative, (str(relative), str(repo))),
+            (repo / ".claude" / "worktrees" / "gone" / "src", (str(repo / ".claude" / "worktrees" / "gone"), str(repo))),  # removed since
+            (self.root / "plain", (None, None)),
+        ):
+            with self.subTest(folder=folder):
+                self.assertEqual(tuple(map(lambda x: x and os.path.realpath(x), git_checkout(str(folder)))),
+                                 tuple(map(lambda x: x and os.path.realpath(x), expected)))
 
 
 class Goals(unittest.TestCase):
@@ -440,11 +475,12 @@ class Goals(unittest.TestCase):
             with self.subTest(metric=metric, value=value, previous=previous):
                 self.assertEqual(goal_for(METRIC[metric], value, 50, previous)["next"], expected)
 
-    def test_power_features_move_one_whole_feature_at_a_time(self):
+    def test_whole_counts_move_one_whole_thing_at_a_time(self):
+        whole = replace(METRIC["powerFeatures"], whole=True)
         for used, total, expected in ((6, 12, "67% or more"), (7, 12, "75% or more"), (8, 12, "75% or more"), (10, 12, "Keep it"), (6, 9, "78% or more"), (8, 10, "Keep it"),
                                        (2, 10, "50% or more"), (0, 10, "40% or more")):
             with self.subTest(used=used, total=total):
-                self.assertEqual(goal_for(METRIC["powerFeatures"], used * 100 / total, total)["next"], expected)
+                self.assertEqual(goal_for(whole, used * 100 / total, total)["next"], expected)
 
     def test_what_is_judged_never_shows_an_exact_score(self):
         self.assertEqual([goal_for(METRIC["rating"], value, 9)["now"] for value in (0.2, 1.1, 1.9)], ["Basic", "Practicing", "Advanced"])
@@ -612,6 +648,7 @@ def make_session(name, ids, minutes=2, compactions=0, project="/work/app", point
 
 
 FIRST = "<first message>"
+START_DAY = f"{datetime.fromtimestamp(START / 1000).day} {datetime.fromtimestamp(START / 1000):%b}"
 
 
 def reviews_for(chats, reviews):
@@ -836,13 +873,44 @@ class Numbers(unittest.TestCase):
             session.instructions = []
         self.assertFalse(self.analyse(memory_files=on_disk)[1]["memoryHealth"].goal["enough"], "no chat loaded a file")
 
-    def test_features_come_from_the_chats_and_the_setup(self):
-        self.sessions[0].features, self.sessions[0].servers = ["plan mode", "subagents"], ["app_tool"]
-        _, results = self.analyse(features=["hooks"])
-        self.assertEqual((results["powerFeatures"].goal["now"], results["powerFeatures"].level["name"]), ("30%", "Basic"))
-        self.assertIn("You used 3 of 10: plan mode, hooks, subagents. Not used yet: CLAUDE.md, skills,", results["powerFeatures"].why)
+    def parallel(self, chats):
+        """Chats in one repository from START, open for 30 minutes. `chats`: (checkout, files changed at START + 5 minutes, minutes late)."""
+        for session in self.sessions[len(chats):]:
+            session.repo = session.checkout = None
+        for session, (checkout, files, late) in zip(self.sessions, chats):
+            session.repo, session.checkout, session.last_at = "/work/app", checkout, START + (late + 30) * MINUTE
+            for index, turn in enumerate(session.turns):
+                turn.at = START + (late + index * 5) * MINUTE
+                turn.work = {**turn.work, "edited": files if index == 1 else []}
+
+    def test_parallel_edits_are_kept_apart_in_worktrees(self):
+        worktree = "/work/app/.claude/worktrees/fix"
+        self.parallel([("/work/app", ["a.py"], 0), ("/work/app", ["a.py", "b.py"], 1), (worktree, ["c.py"], 2),
+                       ("/work/app", [], 0),  # open at the same time, but changed nothing
+                       ("/work/app", ["d.py"], 60)])  # changed files, but after the others were closed
+        result = self.analyse()[1]["powerFeatures"]
+        self.assertEqual((result.goal["now"], result.level["name"]), ("67%", "Practicing"), "3 times, 2 of them in a worktree")
+        self.assertEqual(result.why, "In 1 of 3 times, two chats changed files in the same copy of a project at the same time, so their edits could collide.")
+        [found] = result.evidence
+        self.assertEqual(found.happened, f"On {START_DAY}, 2 chats changed app's files at the same time (1 and 2 changes). "
+                                         "Start one with claude --worktree, so each chat has its own copy.")
+        self.assertEqual(found.item.turn.id, "s0t1", "the first change in the overlap")
+        self.parallel([("/work/app", ["a.py"], 0), ("/work/app", ["b.py"], 1)])
+        self.assertEqual(self.analyse()[1]["powerFeatures"].goal["now"], "Not enough data yet", "one time is not a habit")
+
+    def test_the_feature_map_and_what_is_worth_knowing(self):
+        self.sessions[0].features, self.sessions[0].servers = ["plan mode"], ["app_tool"]
+        analysis, _ = self.analyse(features=["hooks"])
+        self.assertEqual(analysis.feature_map, ["/compact or /clear for long chats: 1 example in Overlong sessions (17%)."],
+                         "only kinds of task that went without the feature that fits")
+        self.assertEqual(analysis.worth_knowing, ["CLAUDE.md", "subagents", "worktrees", "MCP servers", "allow rules", "headless runs"],
+                         "not chosen, and not in the map: plan mode, hooks and the person's own skill were chosen")
         self.sessions[0].servers = ["claude_ai_Mail"]
-        self.assertEqual(self.analyse(features=["hooks"])[1]["powerFeatures"].goal["now"], "40%")
+        for session in self.sessions:
+            session.work = {**session.work, "skillsUsed": ["pdf"]}  # a bundled skill Claude loaded by itself
+        analysis, _ = self.analyse(features=["hooks"])
+        self.assertNotIn("MCP servers", analysis.worth_knowing, "a connector from the person's account is their choice")
+        self.assertIn("skills", analysis.worth_knowing)
 
     def test_corrections_on_a_tasks_own_first_message_belong_to_no_task(self):
         loops = [make_review(steering=0, loop=[f"s{s}t2"], corrections=[(f"s{s}t{t}", True) for t in range(3)]) for s in range(5)]

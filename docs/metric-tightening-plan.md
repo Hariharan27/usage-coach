@@ -90,7 +90,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | M3 | Kept up to date | — | Retired (22 Dec) |
 | M4 | Repeated instructions | H + J | Done (22 Dec) |
 | M5 | Repeated mistakes | J | Done (22 Dec) |
-| A1 | Power features used | E | Not started |
+| A1 | Right feature for the job (was Power features used) | E | Done (22 Dec) |
 | A2 | Repeated steps | H | Not started |
 | A3 | Skills and hooks in use | E | Not started |
 | A4 | Headless runs | E | Not started |
@@ -409,6 +409,25 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### A1 · Right feature for the job (agreed 22 Dec 2026)
+
+Planned with the whole A series, judged for all users and against the recommendations review (keep all five; adoption is not effectiveness; a feature that doesn't apply is not a gap; no feature counts). Inside the series each moment has one owner: A2 owns the need for a new skill or headless job, A3 the skills and hooks you have, A4 the headless runs you have, A5 the model. A1 scores only what no other metric counts.
+
+| Field | Decision |
+|---|---|
+| Name | Right feature for the job (was Power features used). The id stays `powerFeatures` |
+| Moment | Two chats in the same git repository (matched by git's shared folder, so a repo and its worktrees are one) that were open at the same time and both changed files while both were open |
+| Value | Moments where the two chats ran in different checkouts (worktrees) ÷ all moments. Bands Advanced 80% or more, Practicing 40% to under 80%, Basic under 40%; minimum 2 moments, otherwise not applicable |
+| Why | "In 2 of 2 times, two chats changed files in the same copy of a project at the same time, so their edits could collide." |
+| Evidence | One per moment, the most edits first: "On 27 Nov, 2 chats changed Ascend's files at the same time (1 and 6 changes). Start one with claude --worktree, so each chat has its own copy." |
+| Feature map (shown, not scored) | One line per feature that fits the person's work, from the metric that owns it: a skill for repeated steps (A2), a subagent for wide searches (X6), plan mode for big changes (C1), /compact for overlong chats (X1), CLAUDE.md for rules typed again (M4), a hook for mistakes corrected again (M5). Shown on A1 whatever its score |
+| Worth knowing (shown, not scored) | Features the person never chose in the period, with no moment to show for them: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP, allow rules, /compact, headless runs. Allow rules and MCP have no moment the logs can show (approved prompts are not logged); /rewind is left out because Esc Esc leaves no trace |
+| Chosen by the person | Plan mode only when the person turned it on (not Claude's plan tool); a skill only when typed as /name or one of the person's own; a subagent only when the person's message asked for one or it is one of their own (not Explore, Plan, general-purpose or other built-ins); worktrees from --worktree, the desktop app or EnterWorktree |
+| Collect | Each chat records its checkout (the folder holding .git) and its repository (shared by all worktrees). Needs a new collect, 0 tokens |
+| Version | Metric version 34; review version stays 4 |
+| Real-log check (22 Dec) | Re-collected, 0 tokens. 44 of 89 chats ran in a git checkout. **2 times, 0 kept apart: 0%, Basic.** Examples: "On 27 Nov, 2 chats changed Ascend's files at the same time (1 and 10 changes). Start one with claude --worktree, so each chat has its own copy."; the same for usage-coach on 21 Dec (1 and 1). Counting a message's whole working span, not only when it was sent, found 10 files where the probe saw 6. Feature map on the reviewed chats: a skill for repeated steps (A2), plan mode for big changes (C1), /compact for long chats (X1), CLAUDE.md for rules typed again (M4). Chosen in the month: plan mode, CLAUDE.md, skills, subagents, MCP, /compact; so worth knowing: hooks, worktrees, allow rules, headless runs. S1 to S5, C1 to C5, X1, X2, X6 and M1 to M5 give the same results; the only chat that changed is today's live one. The demo gained two chats that edit the shop alongside another chat |
+| Today (22 Dec, code only) | Old count: 6 of 10 features, 60%, Practicing. 16 pairs of chats in one checkout overlapped; 2 both changed files while both were open (Ascend 27 Nov, 1 and 6 changes; usage-coach 21 Dec, 1 and 2), neither in a worktree: 0 of 2, Basic. 87 of 108 subagent calls came without being asked for (a rough word match) and all 8 skills Claude ran by itself were bundled ones |
 
 ### M5 · Repeated mistakes (agreed 22 Dec 2026)
 

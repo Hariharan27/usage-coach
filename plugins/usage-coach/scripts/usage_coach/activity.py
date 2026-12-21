@@ -40,7 +40,10 @@ PLAN, SKILLS, SUBAGENTS, WORKTREES, COMPACT, HEADLESS = "plan mode", "skills", "
 TOP_MODELS = {"fable", "mythos", "opus"}
 SYNTHETIC = "<synthetic>"
 _EDITS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
-_TOOLS = {"EnterPlanMode": PLAN, "ExitPlanMode": PLAN, "Agent": SUBAGENTS, "Task": SUBAGENTS, "EnterWorktree": WORKTREES}
+_SUBAGENT_TOOLS = ("Agent", "Task")
+# Subagents that come with Claude Code, which Claude starts by itself when it sees fit (docs: sub-agents, checked 2026-12-22).
+BUILT_IN_AGENTS = {"", "explore", "plan", "general-purpose", "claude", "statusline-setup", "claude-code-guide", "web-fetch", "fork"}
+_ASKS_FOR_AGENT = re.compile(r"\b(?:sub-?agents?|agents?)\b", re.IGNORECASE)
 
 
 _FAMILIES = ("fable", "mythos", "opus", "sonnet", "haiku")
@@ -130,13 +133,18 @@ class CacheWatch:
 
 
 class ToolWatch:
-    """Which Claude Code features and MCP servers a chat used, and which files it changed."""
+    """Which Claude Code features the person chose in a chat, which MCP servers it used, and which files it changed.
+
+    A feature counts only when the person chose it: plan mode they turned on, a skill they typed, a subagent they asked for
+    or wrote themselves, a worktree. Claude's own plan tool, the skills it loads by itself and its built-in subagents don't
+    count; a skill of the person's own that Claude ran is decided later, from the work summary and the setup."""
 
     def __init__(self) -> None:
         self.features: set[str] = set()
         self.servers: set[str] = set()
         self.changed: set[str] = set()
         self._typed = TypedSkills()
+        self._asked_for_agent = False
 
     def see(self, record: dict[str, Any], at: int) -> None:
         if record.get("permissionMode") == "plan":
@@ -151,6 +159,10 @@ class ToolWatch:
         typed = self._typed.see(record)
         if typed and COACH not in typed:
             self.features.add(SKILLS)
+        if record.get("type") == "user" and not record.get("isMeta"):
+            text = _text(record)
+            if text.strip() and not _COMMAND.search(text):  # a message the person typed; tool results carry no text
+                self._asked_for_agent = bool(_ASKS_FOR_AGENT.search(text))
         for part in content if isinstance(content, list) else []:
             if isinstance(part, dict) and part.get("type") == "tool_use" and isinstance(part.get("name"), str):
                 self._tool(part["name"], part["input"] if isinstance(part.get("input"), dict) else {})
@@ -159,11 +171,11 @@ class ToolWatch:
         path = given.get(_EDITS.get(name, ""))
         if isinstance(path, str):
             self.changed.add(path)
-        if name in _TOOLS:
-            self.features.add(_TOOLS[name])
-        if given.get("isolation") == "worktree":
+        if name in _SUBAGENT_TOOLS:
+            kind = str(given.get("subagent_type") or "").strip().lower()
+            if self._asked_for_agent or kind not in BUILT_IN_AGENTS:
+                self.features.add(SUBAGENTS)
+        if name == "EnterWorktree" or given.get("isolation") == "worktree":
             self.features.add(WORKTREES)
-        if name == "Skill" and COACH not in str(given.get("skill")):  # running the coach is not a habit yet
-            self.features.add(SKILLS)
         if name.startswith("mcp__"):
             self.servers.add(name.split("__")[1])

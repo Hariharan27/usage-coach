@@ -77,6 +77,8 @@ class Session:
     cold_details: list[dict[str, Any]] = field(default_factory=list)  # each cold restart: its message, the break (ms) and the tokens read again
     # The instruction files Claude Code loaded into the chat (see memory.describe), or None when its log doesn't say
     instructions: list[dict[str, Any]] | None = None
+    checkout: str | None = None  # the folder that holds the chat's .git: a worktree has its own
+    repo: str | None = None  # the repository, the same for all its worktrees
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -187,6 +189,42 @@ def paste_kind(text: str) -> str:
 def git_root(folder: str) -> str | None:
     path = Path(os.path.abspath(folder))
     return next((str(parent) for parent in (path, *path.parents) if (parent / ".git").exists()), None)
+
+
+_WORKTREES = os.sep + os.path.join(".claude", "worktrees") + os.sep  # where Claude Code puts the worktrees it makes
+
+
+def git_checkout(folder: str) -> tuple[str | None, str | None]:
+    """The checkout a folder is in (the folder holding .git) and its repository, which all its worktrees share.
+
+    In a worktree .git is a file that points into the main repository's .git folder. A worktree Claude Code made and has
+    since removed is still known by its path, under .claude/worktrees of the repository."""
+    path = os.path.abspath(folder)
+    if _WORKTREES in path + os.sep:
+        # Checked first: a removed worktree's folder sits inside the repository, which would otherwise be found instead.
+        repo, _, rest = (path + os.sep).partition(_WORKTREES)
+        name = rest.split(os.sep, 1)[0]
+        if name:
+            return os.path.join(repo, ".claude", "worktrees", name), repo
+    checkout = git_root(folder)
+    if checkout is None:
+        return None, None
+    marker = Path(checkout) / ".git"
+    if marker.is_dir():
+        return checkout, checkout
+    try:
+        pointer = marker.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return checkout, checkout
+    if not pointer.startswith("gitdir:"):
+        return checkout, checkout
+    target = Path(pointer[len("gitdir:"):].strip())
+    target = target if target.is_absolute() else (Path(checkout) / target)
+    parts = target.resolve(strict=False).parts
+    if "worktrees" in parts:
+        git_dir = Path(*parts[:len(parts) - parts[::-1].index("worktrees") - 1])
+        return checkout, str(git_dir.parent if git_dir.name == ".git" else git_dir)
+    return checkout, checkout
 
 
 def is_inside(folder: str, parent: str) -> bool:

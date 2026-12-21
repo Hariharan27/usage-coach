@@ -4,16 +4,17 @@ from __future__ import annotations
 import os
 import statistics
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
-from .activity import HEADLESS, is_top_model, model_label
+from .activity import COMPACT, HEADLESS, PLAN, SKILLS, SUBAGENTS, is_top_model, model_label
 from .delivery import delivery_metrics
 from .goals import CARDS, CHATS, METRICS, Metric, card_level, goal_for, level_for, progress_for, round_half_up
 from .logs import Session, is_inside, is_list
 from .redact import snippet
 from .review import REPEATS, Chat, Item
-from .setup import HOOKS, MAX_LINES, MCP, Setup, is_connector
+from .setup import FEATURES, HOOKS, MAX_LINES, MCP, MEMORY, Setup, is_connector
 from .work import is_code
 
 MINUTE_MS = 60 * 1000
@@ -74,6 +75,8 @@ class Analysis:
     results: list[Result]
     totals: dict[str, int]
     rules: list[str]  # rules typed in two or more chats
+    feature_map: list[str] = field(default_factory=list)  # for A1: the feature that fits each kind of task that needed one, from the metric that counts it
+    worth_knowing: list[str] = field(default_factory=list)  # for A1: features never chosen in the period, with no task to show for them
 
     @property
     def cards(self) -> list[dict[str, Any]]:
@@ -93,6 +96,80 @@ def _one_for_each_chat_first(evidence: list[Evidence]) -> list[Evidence]:
         order.append((seen[found.item.session], found))
         seen[found.item.session] += 1
     return [found for _, found in sorted(order, key=lambda x: x[0])]
+
+
+# A1's feature map: the feature that fits a kind of task, and the metric that counts those tasks.
+FEATURE_FITS = ((SKILLS, "pastedProcedures", "A skill for steps you ask for again"), (SUBAGENTS, "sideWork", "A subagent for wide searches"),
+                (PLAN, "planFirst", "Plan mode for big changes"), (COMPACT, "overlong", "/compact or /clear for long chats"),
+                (MEMORY, "repeatedInstructions", "CLAUDE.md for rules you type again"), (HOOKS, "repeatedMistakes", "A hook for mistakes that come back"))
+
+
+def _day(at: int) -> str:
+    when = datetime.fromtimestamp(at / 1000)
+    return f"{when.day} {when:%b}"
+
+
+def _parallel_edits(sessions: list[Session], by_turn: dict[str, Item]) -> Counted:
+    """A1: two chats in one repository, open at the same time, that both changed files while both were open. They were kept
+    apart when they ran in different checkouts (worktrees); otherwise their edits could collide."""
+    by_repo: dict[str, list[Session]] = defaultdict(list)
+    for session in sessions:
+        if session.repo and session.checkout and session.turns:
+            by_repo[session.repo].append(session)
+
+    def changes(session: Session, start: int, end: int) -> tuple[set[str], list[Item]]:
+        """The files a chat changed while it worked between `start` and `end`, and the messages it changed them for. A message
+        is worked on from when it was sent until the next one, or the chat's last record."""
+        ends = [turn.at for turn in session.turns[1:]] + [max(session.last_at, session.turns[-1].at)]
+        turns = [turn for turn, until in zip(session.turns, ends) if turn.work.get("edited") and turn.at <= end and until >= start]
+        return {path for turn in turns for path in turn.work["edited"]}, [by_turn[turn.id] for turn in turns if turn.id in by_turn]
+
+    moments, missed = 0, []
+    for group in by_repo.values():
+        group.sort(key=lambda session: session.turns[0].at)
+        for index, first in enumerate(group):
+            for second in group[index + 1:]:
+                start, end = max(first.turns[0].at, second.turns[0].at), min(first.last_at or first.turns[-1].at, second.last_at or second.turns[-1].at)
+                if end <= start:
+                    continue
+                (first_files, first_items), (second_files, second_items) = changes(first, start, end), changes(second, start, end)
+                if not first_items or not second_items:
+                    continue
+                moments += 1
+                if first.checkout != second.checkout:
+                    continue
+                at = min(item.turn.at for item in first_items + second_items)
+                counts = sorted((len(first_files), len(second_files)))
+                happened = (f"On {_day(at)}, 2 chats changed {os.path.basename(first.repo or '') or first.name}'s files at the same time "
+                            f"({counts[0]} and {_plural(counts[1], 'change')}). Start one with claude --worktree, so each chat has its own copy.")
+                item = min(first_items + second_items, key=lambda item: item.turn.at)
+                missed.append((Evidence(item, happened, counts[0] + counts[1]), {first, second}))
+    touched = {session for _, pair in missed for session in pair}
+    why = (f"In {len(missed)} of {_plural(moments, 'time')}, two chats changed files in the same copy of a project at the same time, "
+           "so their edits could collide.")
+    return moments, _percent(moments - len(missed), moments), len(touched) / len(sessions) if sessions else 0, why, [found for found, _ in missed]
+
+
+def _chosen_features(sessions: list[Session], setup: Setup) -> set[str]:
+    """The features the person chose in the period, or has set up: see ToolWatch for what counts as chosen."""
+    chosen = {*setup.features, *(feature for session in sessions for feature in session.features)}
+    own_servers = {server["key"] for server in setup.servers}
+    if any(key in own_servers or is_connector(key) for session in sessions for key in session.servers):
+        chosen.add(MCP)
+    if any(is_custom_skill(name, setup.skills) for session in sessions for name in session.work.get("skillsUsed", [])):
+        chosen.add(SKILLS)
+    return chosen
+
+
+def _feature_map(results: dict[str, Result]) -> tuple[list[str], set[str]]:
+    """One line for each kind of task in the person's chats that a feature fits and that went without it, and those features."""
+    lines, fits = [], set()
+    for feature, owner, label in FEATURE_FITS:
+        found = results.get(owner)
+        if found and found.needs_work and found.evidence:
+            fits.add(feature)
+            lines.append(f"{label}: {_plural(len(found.evidence), 'example')} in {found.metric.name} ({found.goal['now']}).")
+    return lines, fits
 
 
 def _repeated(chats: list[Chat], reviews: dict[str, dict[str, Any]], kind: str, by_turn: dict[str, Item]) -> dict[str, list[Item]]:
@@ -131,17 +208,10 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
             too_wide[f'{rule["file"]} for {rule["where"]}'].append(rule["rule"])
 
 
-    own_servers = {server["key"] for server in setup.servers}
-    features = {*setup.features, *(feature for session in sessions for feature in session.features)}
-    if any(key in own_servers or is_connector(key) for session in sessions for key in session.servers):
-        features.add(MCP)
-    tried, untried = [x for x in setup.applies if x in features], [x for x in setup.applies if x not in features]
 
     return {
         "coldRestarts": _cold_restarts(sessions, total),
         "cacheBreaks": _cache_breaks(sessions, total),
-        "powerFeatures": (len(setup.applies), percent(len(tried), len(setup.applies)), SETUP_SHARE,
-                          f"You used {len(tried)} of {len(setup.applies)}: {', '.join(tried) or 'none'}. Not used yet: {', '.join(untried)}."),
         "riskyRules": (len(setup.rules), percent(sum(map(len, too_wide.values())), len(setup.rules)) or 0, 1,
                        "These rules let Claude run any command without asking: " + "; ".join(f"{', '.join(found)} in {place}" for place, found in too_wide.items()) + "."),
         "secretFiles": in_sessions(secret, f"Claude opened or changed a file that usually holds secrets: {_listed(names)}."),
@@ -826,7 +896,7 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
     extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn),
              **_memory_coverage(sessions, projects, by_turn), "repeatedInstructions": _told_again("rule", repeated["rule"], total, projects),
              "repeatedMistakes": _told_again("mistake", repeated["mistake"], total, projects),
-             **_memory_health(sessions, setup, by_turn), **_delivery(delivery)}
+             **_memory_health(sessions, setup, by_turn), **_delivery(delivery), "powerFeatures": _parallel_edits(sessions, by_turn)}
 
     def evidence_for(metric: Metric) -> list[Evidence]:
         if metric.topic in repeated:
@@ -859,7 +929,11 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         return Result(metric, value, goal, level_for(metric, value, count), progress_for(metric, value if goal["enough"] else None, previous.get(metric.id)),
                       why if needs_work else "", _one_for_each_chat_first(evidence) if needs_work else [], share * metric.ease if needs_work else 0)
 
-    return Analysis([result(metric) for metric in METRICS], {
+    results = [result(metric) for metric in METRICS]
+    feature_map, fits = _feature_map({found.metric.id: found for found in results})
+    chosen = _chosen_features(sessions, setup)
+    worth_knowing = [feature for feature in FEATURES if feature in setup.applies and feature not in chosen and feature not in fits]
+    return Analysis(results, {
         "sessions": total, "messages": len(by_turn), "projects": len({session.name for session in sessions}),
         "activeMinutes": round_half_up(sum(item.turn.active_ms for item in by_turn.values()) / MINUTE_MS),
-    }, list(repeated["rule"]))
+    }, list(repeated["rule"]), feature_map, worth_knowing)
