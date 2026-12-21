@@ -464,7 +464,7 @@ class Goals(unittest.TestCase):
             ("overlong", 14, 15, "Under 10%"),  # met: a new target is set
             ("overlong", 10, 10, "Under 10%"),  # exactly 10% does not meet "under 10%"
             ("rating", 0.4, None, "Practicing"), ("rating", 0.5, None, "Practicing"), ("rating", 1.5, None, "Advanced"), ("rating", 1.6, None, "Keep it"),
-            ("pastedProcedures", 40, None, "25% or less"), ("pastedProcedures", 20, None, "10% or less"), ("pastedProcedures", 10, None, "Keep it"),
+            ("pastedProcedures", 0, None, "Keep it"), ("pastedProcedures", 1, None, "Keep it"), ("pastedProcedures", 2, None, "1 chat or fewer"),
             ("repeatedMistakes", 40, None, "25% or less"), ("repeatedMistakes", 20, None, "10% or less"),
             ("repeatedInstructions", 40, None, "25% or less"), ("repeatedInstructions", 20, None, "10% or less"),
             ("longLoops", 20, None, "11% or less"), ("longLoops", 12, None, "Under 3%"), ("longLoops", 2, None, "Keep it"),  # 2% of 50 is one task
@@ -484,7 +484,7 @@ class Goals(unittest.TestCase):
 
     def test_what_is_judged_never_shows_an_exact_score(self):
         self.assertEqual([goal_for(METRIC["rating"], value, 9)["now"] for value in (0.2, 1.1, 1.9)], ["Basic", "Practicing", "Advanced"])
-        self.assertEqual([goal_for(METRIC["pastedProcedures"], value, 9)["now"] for value in (0, 22.2, 100)], ["0%", "22%", "100%"], "a judged share shows as a whole percentage")
+        self.assertEqual([goal_for(METRIC["pastedProcedures"], value, 9)["now"] for value in (0, 1, 3)], ["Not seen", "In 1 of 9 chats", "In 3 of 9 chats"])
         self.assertEqual({name: METRIC[name].source for name in ("goalStated", "correctionsPerSession", "modelFit", "timeToResult")}, {
             "goalStated": "Claude's review of each chat", "correctionsPerSession": "Claude's review of each chat",
             "modelFit": "Claude's review of each chat, together with what your logs show", "timeToResult": "Counted exactly"})
@@ -512,7 +512,7 @@ class Goals(unittest.TestCase):
             self.assertIsNone(level_for(METRIC[metric], 1, 4))
         self.assertTrue(goal_for(METRIC["memoryCoverage"], 100, 5)["met"])
         self.assertFalse(goal_for(METRIC["memoryCoverage"], 100, 4)["enough"], "CLAUDE.md coverage needs 5 project chats")
-        for metric, value in (("overlong", 101), ("rating", 2.1), ("pastedProcedures", 101), ("longLoops", 101), ("overlong", -1), ("timeToResult", -1)):
+        for metric, value in (("overlong", 101), ("rating", 2.1), ("pastedProcedures", 10), ("longLoops", 101), ("overlong", -1), ("timeToResult", -1)):
             with self.subTest(metric), self.assertRaises(ValueError):
                 goal_for(METRIC[metric], value, 9)
 
@@ -551,7 +551,7 @@ class Goals(unittest.TestCase):
             "repeatedInstructions": ((30.1, "Basic"), (30, "Practicing"), (10.1, "Practicing"), (10, "Advanced")),
             "repeatedMistakes": ((30.1, "Basic"), (30, "Practicing"), (10.1, "Practicing"), (10, "Advanced")),
             "powerFeatures": ((30, "Basic"), (40, "Practicing"), (77.8, "Practicing"), (80, "Advanced")),
-            "pastedProcedures": ((30.1, "Basic"), (30, "Practicing"), (10.1, "Practicing"), (10, "Advanced")),
+            "pastedProcedures": ((3, "Basic"), (2, "Practicing"), (1, "Advanced")),
             "skillsAndHooks": ((0, "Basic"), (50, "Practicing"), (100, "Advanced")),
             "headlessRuns": ((0, "Basic"), (1, "Practicing"), (3, "Practicing"), (4, "Advanced")),
             "modelFit": ((30.1, "Basic"), (30, "Practicing"), (10, "Practicing"), (9.9, "Advanced")),
@@ -587,7 +587,7 @@ class Goals(unittest.TestCase):
         self.assertEqual(level_for(METRIC["cacheBreaks"], 3, 50)["closeTo"], "Advanced")
         self.assertEqual(level_for(METRIC["cacheBreaks"], 12, 50)["closeTo"], "Practicing")
         self.assertEqual(level_for(METRIC["longLoops"], 12, 50)["closeTo"], "Practicing")
-        for metric, value in (("cacheBreaks", 0), ("memoryCoverage", 100), ("secretFiles", 2), ("skipPermissions", 1),
+        for metric, value in (("cacheBreaks", 0), ("memoryCoverage", 100), ("pastedProcedures", 2), ("pastedProcedures", 3), ("secretFiles", 2), ("skipPermissions", 1),
                               ("destructiveCommands", 2), ("timeToResult", 21), ("correctionsPerSession", 1.6), ("deployFrequency", 6.9)):
             with self.subTest(metric=metric, value=value):
                 self.assertIsNone(level_for(METRIC[metric], value, 50)["closeTo"])
@@ -612,11 +612,14 @@ class Goals(unittest.TestCase):
         for metric, previous, cases in (
             ("overlong", {"value": 30, "nextValue": 20}, ((20, "Target met"), (24, "Improved"), (26, "No change yet"), (40, "Slipped"))),
             ("rating", {"value": 0.8, "nextValue": 2}, ((1.6, "Target met"), (1.2, "No change yet"), (0.3, "Slipped"))),
+            ("pastedProcedures", {"value": 4, "nextValue": 1}, ((1, "Target met"), (3, "Improved"), (4, "No change yet"), (5, "Slipped"))),
             ("longLoops", {"value": 40, "nextValue": 25}, ((25, "Target met"), (32, "Improved"), (38, "No change yet"), (46, "Slipped"))),
             ("timeToResult", {"value": 60, "nextValue": 40}, ((40, "Target met"), (50, "Improved"), (60, "No change yet"), (70, "Slipped"))),
         ):
             for value, expected in cases:
                 self.assertEqual(progress_for(METRIC[metric], value, previous)["status"], expected, (metric, value))
+        shown = progress_for(METRIC["pastedProcedures"], 3, {"value": 4, "nextValue": 1})
+        self.assertEqual((shown["change"], shown["target"]), ("4 chats to 3 chats", "1 chat or fewer"))
         shown = progress_for(METRIC["longLoops"], 32, {"value": 40, "nextValue": 25})
         self.assertEqual((shown["change"], shown["target"]), ("40% to 32%", "25% or less"))
         shown = progress_for(METRIC["timeToResult"], 50, {"value": 60, "nextValue": 40})
@@ -757,24 +760,7 @@ class Numbers(unittest.TestCase):
         self.assertEqual([found.item.turn.id for found in result.evidence], ["s0t0"], "one example for each rule, on its shortest message")
         self.assertEqual(result.evidence[0].happened, 'Keep it short: you asked for this in 2 chats in app, 2 times, such as "text s0t0". '
                                                       "Add it to app's CLAUDE.md, or to your personal one if it fits every project.")
-        self.assertEqual((results["pastedProcedures"].goal["now"], results["pastedProcedures"].evidence), ("0%", []), "steps asked for in one chat only")
-
-    def test_steps_asked_for_in_two_chats_belong_in_a_skill(self):
-        reviews = [make_review(routine=[("s0t0", "Commit, push and open the PR"), ("s0t2", "Commit, push and open the PR")]),
-                   make_review(routine=[("s1t1", "commit, push and open the PR.")]), make_review(routine=[("s2t0", "Build and install")])]
-        self.sessions[0].turns[2].text = "push"
-        result = self.analyse(*reviews)[1]["pastedProcedures"]
-        self.assertEqual((result.goal["now"], result.level["name"]), ("33%", "Basic"), "2 of 6 chats")
-        self.assertEqual(result.why, 'You asked for 1 set of steps again in later chats, 3 times in all: "Commit, push and open the PR" (2 chats). '
-                                     "Make each a skill and run it with one command.")
-        [found] = result.evidence
-        self.assertEqual((found.item.turn.id, found.happened), ("s0t2", 'Commit, push and open the PR: you asked for this in 2 chats in app, 3 times, such as "push". '
-                                                                         "Make it a skill in app's .claude/skills, or in ~/.claude/skills if it fits every project, "
-                                                                         "and run it with /its-name."))
-        self.sessions[1].project, self.sessions[1].name = "/work/shop", "shop"
-        result = self.analyse(*reviews, projects=[{"folder": "/work/app", "name": "app", "covered": True}, {"folder": "/work/shop", "name": "shop", "covered": True}])[1]
-        self.assertIn("in app and shop, 3 times", result["pastedProcedures"].evidence[0].happened)
-        self.assertIn("Make it a skill in ~/.claude/skills, since it fits every project", result["pastedProcedures"].evidence[0].happened)
+        self.assertEqual(results["pastedProcedures"].goal["now"], "Not seen")
 
     def test_a_rule_from_several_projects_belongs_in_the_personal_claude_md(self):
         self.sessions[1].project, self.sessions[1].name = "/work/shop", "shop"
