@@ -296,7 +296,6 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     def first_items(found: list[Chat]) -> list[Item]:
         return [chat.items[0] for chat in found]
 
-    example_yes, example_no = answered("example")
     restart_yes, restart_no = answered("restart")
     bundled = [by_turn[turn] for chat in chats for turn in reviews[chat.key].get("bundled", [])]
     corrections = [(by_turn[entry["turn"]], entry["clear"]) for chat in chats for entry in reviews[chat.key].get("corrections", [])]
@@ -352,22 +351,40 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         if without > with_done:
             done_why += f" Those tasks needed {without:.1f} corrections each on average, against {with_done:.1f} when you said how to check."
 
+    # Example shown: every format or style ask, and whether it pointed to an example. Its corrections are those until the next
+    # task or format ask in the chat.
+    styles = sorted(((by_turn[entry["turn"]], entry["example"]) for chat in chats for entry in reviews[chat.key].get("styles", [])),
+                    key=lambda style: style[0].number)
+    example_yes = [item for item, shown in styles if shown]
+    example_no = [item for item, shown in styles if not shown]
+    corrected_after = _corrections_per_task(list(dict.fromkeys([*(item for item, _ in tasks), *(item for item, _ in styles)])),
+                                            [item for item, _ in corrections])
+
+    def style_without_example(item: Item) -> Evidence:
+        times = corrected_after[item]
+        after = f" You then corrected Claude {_plural(times, 'time')} on it." if times else ""
+        return Evidence(item, "This asked for a format or style without an example to follow." + after)
+
+    example_why = f"{len(example_no)} of the {_plural(len(styles), 'format or style request', 'format or style requests')} didn't point to an example to follow."
+    if min(len(example_yes), len(example_no)) >= COMPARE_MINIMUM:
+        without, with_example = (sum(corrected_after[item] for item in found) / len(found) for found in (example_no, example_yes))
+        if without > with_example:
+            example_why += f" Those needed {without:.1f} corrections each on average, against {with_example:.1f} when you gave an example."
+
     asked = len(tasks)
     goal_why = f"{len(goal_no)} of the {_plural(asked, 'task')} you started didn't say the outcome they were for."
     if min(len(goal_yes), len(goal_no)) >= COMPARE_MINIMUM:
         without, with_goal = (sum(corrected_on[item] for item in found) / len(found) for found in (goal_no, goal_yes))
         if without > with_goal:
             goal_why += f" Those tasks needed {without:.1f} corrections each on average, against {with_goal:.1f} when you said the goal."
-    styled = len(example_yes) + len(example_no)
     stuck = len(restart_yes) + len(restart_no)
     messages = len(by_turn)
     return {
         "goalStated": (asked, _percent(len(goal_yes), asked), share(goal_no), goal_why, [task_without_goal(item) for item in goal_no]),
         "contextGiven": (len(file_tasks), _percent(len(named), len(file_tasks)), share(unnamed), context_why, [task_without_file(item) for item in unnamed]),
         "definitionOfDone": (len(tasks), _percent(len(done_yes), len(tasks)), share(done_no), done_why, [task_without_done(item) for item in done_no]),
-        "exampleShown": (styled, _percent(len(example_yes), styled), share(first_items(example_no)),
-                         f"In {len(example_no)} of {styled} chats that asked for a format or style, no example was given to follow.",
-                         [Evidence(item, "A format or style was asked for here without an example to follow.") for item in first_items(example_no)]),
+        "exampleShown": (len(styles), _percent(len(example_yes), len(styles)), share(example_no), example_why,
+                         [style_without_example(item) for item in example_no]),
         "bundledAsks": (messages, _percent(len(bundled), messages), share(bundled),
                         f"{_plural(len(bundled), 'message')} asked for 3 or more unrelated things at once.",
                         [Evidence(item, "This message asked for 3 or more unrelated things at once.") for item in bundled]),

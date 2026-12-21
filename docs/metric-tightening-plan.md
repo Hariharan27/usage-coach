@@ -51,14 +51,14 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | P1 | Goal stated | J | Done (21 Dec). Later: rule problems 2–4 |
 | P2 | Context given | E + J | Done (21 Dec) |
 | P3 | Definition of done | J | Done (21 Dec) |
-| P4 | Example shown | J | Not started |
+| P4 | Example shown | J | Done (21 Dec) |
 | P5 | Bundled asks | J | Not started |
 | P6 | Long pastes | E | Not started |
 | S1 | Corrections per session | H | Not started |
 | S2 | Long loops | H | Not started |
 | S3 | Early stops | E | Not started |
 | S4 | Correction quality | J | Not started |
-| S5 | Fresh restart | E | Not started |
+| S5 | Fresh restart | E | Not started (also: its examples quote the chat's first message, not the third correction; found in P4) |
 | C1 | Plan before big changes | E | Not started |
 | C2 | Explore before edit | E | Not started |
 | C3 | Change size | E | Not started |
@@ -144,4 +144,19 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Evidence | The request with no finish line, with the corrections that task needed; the report adds a rewrite ending in "Done when…" |
 | Versions | Metric version raised. Review version stays 4 (no real run has used it yet), per the cost rules |
 | Real-log check (21 Dec) | 5-page sample (9 chats, about 89k tokens), saved in `verify-data/` beside the repo so later metrics can reuse it. 32 task lines, 28 counted: **2 with a finish line, 7%, Basic**. P1 on the same sample 39%, P2 10%. Too few tasks with a finish line for a cost line. Borderline: a format and scope ("a table as a PDF, split into AI and non-AI") was counted as a finish line; a problem report without what correct looks like is `done no` |
+
+### P4 · Example shown (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: every typed message |
+| Method | J: one line per message that asks for a format or style, `style N: example yes|no`. The chat-level `example:` line is gone. Same single review pass |
+| Unit and denominator | One message that asks for a format or style (a table, a layout, a tone, length and shape, "like this other file"), anywhere in a chat. Messages with no format or style ask get no line |
+| Rubric | `example yes` when it points to something to follow: a file with @ or a path, a pasted sample, or an earlier result ("same format as v2.3"). Otherwise `no` |
+| Bands | Basic under 10% · Practicing 10% to under 30% · Advanced 30% or more (*proposed*) |
+| Minimum data | 5 format asks |
+| Impact link | Corrections that follow a format ask, until the next task or format ask in the chat. Average without an example against with one; shown only with 5 or more asks on each side and a real gap |
+| Evidence | The format ask itself (fixes the old bug that quoted the chat's first message), with the corrections it needed; the report adds a rewrite that points to an example |
+| Versions | Metric version raised; review version stays 4 |
+| Real-log check (21 Dec) | The 3 sample chats with a format ask were re-reviewed (about 76k tokens). 8 format asks, **0 with an example: 0%, Basic**. Open: 4 of the 8 are short length or tone asks ("make it short", "explain simply", "answer short"), where an example doesn't help; they are rules for CLAUDE.md (M4), not format asks. **Decided 21 Dec: keep counting them**; the review guide says so |
 

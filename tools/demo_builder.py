@@ -27,7 +27,7 @@ REPLY_TOKENS = 500
 COMPACTED_TOKENS = 6_000  # what is left of a chat after compaction
 FRESH_TOKENS = 40
 TOOL_SECONDS = 75  # one tool call with its result, including Claude's thinking before it
-ASK_FIELDS = ("example", "restart")
+ASK_FIELDS = ("restart",)
 LEVEL_FIELDS = ("prompting", "steering")
 
 
@@ -48,6 +48,7 @@ class Turn:
     routine: str | None = None
     task: str | None = None  # the goal answer, "yes" or "no", when this message starts a new task later in the chat
     done: str = "no"  # for such a task: does it say how to tell it is finished
+    style: str | None = None  # "yes" or "no" when this message asks for a format or style: did it point to an example
     better: dict[str, str] = field(default_factory=dict)  # metric id -> a better way to write this message
 
 
@@ -60,7 +61,7 @@ class Review:
     work: str
     goal: str  # the first message as a task: "yes", "no", or "none" when it is no task
     done: str  # whether the first message, as a task, says how to tell it is finished
-    example: str = "none"
+    example: str = "none"  # the first message's format or style ask, unless a message sets its own `style`
     restart: str = "none"
 
 
@@ -228,6 +229,9 @@ class ChatLog:
             goal, done = (review.goal, review.done) if index == 0 else (turn.task, turn.done)
             if goal in ("yes", "no"):
                 lines.append(f"task {number}: goal {goal}, done {done}")
+            style = turn.style if any(other.style for other in self.turns) else review.example if index == 0 else None
+            if style in ("yes", "no"):
+                lines.append(f"style {number}: example {style}")
             if turn.correction:
                 lines.append(f"correction {number}: {turn.correction}")
             if turn.bundled:

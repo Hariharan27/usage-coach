@@ -56,7 +56,6 @@ prompting: practicing
 steering: advanced
 work: demanding
 task 1: goal no, done no
-example: none
 restart: none
 correction 5: vague
 note 3 prompt: The page wasn't named, so Claude changed the wrong one first.
@@ -68,7 +67,6 @@ prompting: advanced
 steering: advanced
 work: simple
 task 16: goal yes, done yes
-example: none
 restart: none
 END
 ```

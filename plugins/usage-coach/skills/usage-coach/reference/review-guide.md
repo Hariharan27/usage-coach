@@ -14,7 +14,7 @@ steering: advanced
 work: demanding
 task 1: goal no, done no
 task 9: goal yes, done yes
-example: none
+style 9: example no
 restart: none
 correction 5: vague
 correction 7: clear
@@ -25,7 +25,7 @@ routine 15: Build, install and open the app
 mistake 7: Changed the wrong page
 ```
 
-The number after `task`, `note`, `rule`, `routine`, `mistake`, `correction` and `bundled` is the number of the message. It is always needed.
+The number after `task`, `style`, `note`, `rule`, `routine`, `mistake`, `correction` and `bundled` is the number of the message. It is always needed.
 
 - **about:** what the chat was for, in 3 to 12 plain English words. No names of people, no secrets.
 - **prompting:** did Claude get what it needed to do the work well the first time?
@@ -50,7 +50,11 @@ The number after `task`, `note`, `rule`, `routine`, `mistake`, `correction` and 
   - A request with two or more steps is a task, even when each step is small: "commit and push", "rebase and update the PR", "create a ticket and move it to in progress".
   - A chat can have no task lines, or several.
   - `task` lines go in every part of a long chat.
-- **example:** when the person asked for a format or style (a table, a layout, a tone, a file like another), did they point to an example to follow, such as a file with @ or a sample pasted? `yes`, `no`, or `none` if they never asked for a format or style.
+- **style:** one line for each message, anywhere in the chat, that asks for a format or style: a table, a layout, a tone, a length and shape, or "like this other file". Write `style 12: example yes` or `style 12: example no`.
+  - `example yes` when it points to something to follow: a file with @ or a path, a pasted sample, or an earlier result ("same format as the v2.3 notes").
+  - `example no` otherwise: "give me a table with the AI and non-AI cases" is `no`.
+  - Short length or tone asks count too: "make it short" and "explain it simply" are `example no`; "as short as your last answer" is `example yes`.
+  - A message with no format or style ask gets no line. A message can have both a `task` and a `style` line.
 - **restart:** did one request get 2 corrections that still left it wrong? `yes` if the person then started fresh (asked for a new chat or a /clear, or rewrote the whole request from scratch) instead of a third correction; `no` if they sent a third correction; `none` if it never happened.
 - **correction:** one line for each message that redirects Claude after it acted, because Claude got it wrong: it misunderstood the request, did something that wasn't asked, or the result doesn't work. These are not corrections: a new wish or next step ("also add a logo"), an edit to a draft that met the request ("make the email shorter", "remove that line"), and a question about the result ("does this use real data?"). When unsure, it is not a correction. `clear` when the message says what is wrong and what is expected ("Not that: empty lists must return []"), `vague` when it only says it is wrong ("no", "still broken", "try again").
 - **bundled:** one line for each message that asks for 3 or more unrelated things at once. Steps of one task are not unrelated.

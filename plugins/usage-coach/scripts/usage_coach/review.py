@@ -28,10 +28,12 @@ WORK = ("simple", "demanding")  # whether a smaller model could have done it jus
 REPEATS = ("rule", "routine", "mistake")
 YES_NO = ("yes", "no")
 YES_NO_NONE = ("yes", "no", "none")
-ASKS = {"example": YES_NO_NONE, "restart": YES_NO_NONE}
+ASKS = {"restart": YES_NO_NONE}
 # What a task line says about the request that starts the task: `task 12: goal yes, done no`, in either order.
 TASK = re.compile(r"(?:(goal|done)\s*[:=]?\s*(yes|no)\s*(?:,|;|\s)\s*)(goal|done)\s*[:=]?\s*(yes|no)", re.IGNORECASE)
 TASK_EXAMPLE = "task 12: goal yes, done no"
+STYLE = re.compile(r"example\s*[:=]?\s*(yes|no)", re.IGNORECASE)  # `style 12: example no`: a format or style ask, and whether it points to one
+STYLE_EXAMPLE = "style 12: example no"
 CORRECTION = ("clear", "vague")
 # Claude Code cuts command output at 30,000 characters.
 PAGE_CHARACTERS = 18000
@@ -143,7 +145,7 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
         heading = re.fullmatch(r"#+\s*(?:chat\s*)?([0-9]{1,9})\b.*", line, re.IGNORECASE)
         if heading:
             number = int(heading[1])
-            chat, review = wanted.get(number), {"about": "", "notes": [], "corrections": [], "bundled": [], "tasks": [], **{kind: [] for kind in REPEATS}}
+            chat, review = wanted.get(number), {"about": "", "notes": [], "corrections": [], "bundled": [], "tasks": [], "styles": [], **{kind: [] for kind in REPEATS}}
             if not chat:
                 errors.append(f"chat {number} is not on this page")
             elif number in result:
@@ -151,15 +153,18 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
             else:
                 result[number] = review
             continue
-        field = re.fullmatch(r"(about|prompting|steering|work|example|restart)\s*:\s*(.+)", line, re.IGNORECASE)
-        moment = (re.fullmatch(r"(note|rule|routine|mistake|correction|task)\s+#?([0-9]{1,9})(?:\s+([a-z]+))?\s*:\s*(.+)", line, re.IGNORECASE)
+        field = re.fullmatch(r"(about|prompting|steering|work|restart)\s*:\s*(.+)", line, re.IGNORECASE)
+        moment = (re.fullmatch(r"(note|rule|routine|mistake|correction|task|style)\s+#?([0-9]{1,9})(?:\s+([a-z]+))?\s*:\s*(.+)", line, re.IGNORECASE)
                   or re.fullmatch(r"(bundled)\s+#?([0-9]{1,9})()()\s*", line, re.IGNORECASE))
-        unnumbered = re.match(r"(note|rule|routine|mistake|correction|bundled|task)\b", line, re.IGNORECASE)
+        unnumbered = re.match(r"(note|rule|routine|mistake|correction|bundled|task|style)\b", line, re.IGNORECASE)
         if review is not None and re.match(r"(goal|done)\s*:", line, re.IGNORECASE):
             errors.append(f'there is no {line.split(":")[0].strip().lower()} line any more: write "{TASK_EXAMPLE}" for each message that starts a new task')
             continue
+        if review is not None and re.match(r"example\s*:", line, re.IGNORECASE):
+            errors.append(f'there is no example line any more: write "{STYLE_EXAMPLE}" for each message that asks for a format or style')
+            continue
         if review is not None and unnumbered and not moment:
-            example = {"note": "note 12 prompt: ...", "correction": "correction 12: clear", "bundled": "bundled 12", "task": TASK_EXAMPLE}.get(
+            example = {"note": "note 12 prompt: ...", "correction": "correction 12: clear", "bundled": "bundled 12", "task": TASK_EXAMPLE, "style": STYLE_EXAMPLE}.get(
                 unnumbered[1].lower(), f"{unnumbered[1].lower()} 12: ...")
             errors.append(f'"{snippet(line, 60)}" needs the number of its message, such as "{example}"')
             continue
@@ -199,6 +204,12 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
                     review["tasks"].append({"turn": turn, "goal": said["goal"] == "yes", "done": said["done"] == "yes"})
                 else:
                     errors.append(f'task {number} must say goal and done, such as "{TASK_EXAMPLE}"')
+            elif kind == "style":
+                answer = STYLE.fullmatch(moment[4].strip())
+                if answer:
+                    review["styles"].append({"turn": turn, "example": answer[1].lower() == "yes"})
+                else:
+                    errors.append(f'style {number} must say whether an example was given, such as "{STYLE_EXAMPLE}"')
             elif kind == "correction":
                 quality = moment[4].strip().lower()
                 if quality in CORRECTION:
@@ -223,7 +234,7 @@ def _missing(number: int, review: Review | None) -> list[str]:
     for ask in ASKS:
         if ask not in review:
             errors.append(f"chat {number} needs {'an' if ask[0] in 'aeiou' else 'a'} {ask} line")
-    for kind in ("corrections", "bundled", "tasks"):
+    for kind in ("corrections", "bundled", "tasks", "styles"):
         turns = [entry["turn"] if isinstance(entry, dict) else entry for entry in review[kind]]
         if len(turns) != len(set(turns)):
             errors.append(f"chat {number} marks the same message as {kind if kind == 'bundled' else kind[:-1]} twice")
