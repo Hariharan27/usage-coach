@@ -30,6 +30,7 @@ PASTE_NEXT = {"log": "Next time, point to the file with @ and ask for the part y
 QUICK_FILES = 2
 BIG_CHANGE = 4  # files: a change this size deserves a plan first
 LARGE_CHANGE = 15  # files: a change this size is hard to review
+MANY_TASKS = 6  # tasks in one chat: enough to carry a lot of unrelated history
 WIDE_SEARCH = 5  # searches for one request of the person's: enough to hand to a subagent
 SLOW_RESULT_MINUTES = 45
 COMPARE_MINIMUM = 5  # tasks needed on each side before the cost with and without a goal, or a file, is compared
@@ -146,7 +147,6 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
     sent, cached = sum(session.tokens_sent for session in sessions), sum(session.tokens_cached for session in sessions)
     return {
-        "overlong": in_sessions([x for x in sessions if x.auto_compactions], "the chat got so long that Claude had to shorten it by itself."),
         "coldRestarts": in_sessions([x for x in sessions if x.cold_restarts], "you went on after a break of more than an hour, and Claude had to read the whole chat again."),
         "cacheBreaks": in_sessions([x for x in sessions if x.cache_breaks], "the model was changed partway, and Claude had to read the whole chat again."),
         "cacheEfficiency": (sum(session.requests for session in sessions), percent(cached, sent), 0, "Claude had to read more of your chats again than it should."),
@@ -478,6 +478,40 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         said = f": {check['says']}" if check.get("says") else ""
         return Evidence(task, f"The last check failed{said}. The task ended there.{after}")
 
+    # Overlong sessions: chats Claude had to shorten by itself, out of all chats. The review adds how many tasks each one carried
+    # and which task it was on at the first shortening, since a /clear between tasks is what keeps a chat small.
+    all_sessions = list(dict.fromkeys(chat.session for chat in chats))
+    shortened = sorted((session for session in all_sessions if session.auto_compactions), key=lambda session: -session.auto_compactions)
+    tasks_in: dict[Session, list[Item]] = defaultdict(list)
+    for task, _ in tasks:
+        tasks_in[task.session].append(task)
+    carrying = [session for session in shortened if len(tasks_in[session]) >= MANY_TASKS]
+    times = sum(session.auto_compactions for session in shortened)
+    overlong_why = (f"Claude had to shorten {len(shortened)} of your {_plural(len(all_sessions), 'chat')} by itself, {_plural(times, 'time')} in all, "
+                    "each time dropping most of what came before.")
+    if carrying:
+        overlong_why += f" {len(carrying)} of them carried {MANY_TASKS} or more tasks."
+
+    def shortened_chat(session: Session) -> Evidence:
+        held = sorted(tasks_in[session], key=lambda task: task.turn.at)
+        holding = f" and held {_plural(len(held), 'task')}" if held else ""
+        found = [entry for entry in session.compactions if entry.get("before")]
+        size = ""
+        if found:
+            before = sum(entry["before"] for entry in found) / len(found)
+            dropped = sum(entry["dropped"] for entry in found) / len(found)
+            size = f", {'each time ' if len(found) > 1 else ''}at about {before / 1000:,.0f}k tokens, dropping about {dropped / 1000:,.0f}k of what came before"
+        during = ""
+        if held and session.compactions:
+            first = min(entry["at"] for entry in session.compactions)
+            started = [task for task in held if task.turn.at <= first]
+            if started:
+                number = len(started)
+                during = f"; the first time was during task {number}: \"{snippet(started[-1].turn.text, QUOTE_LIMIT)}\""
+        return Evidence(next(chat.items[0] for chat in chats if chat.session is session),
+                        f"This chat grew to {_plural(len(session.turns), 'message')}{holding}. Claude shortened it {_plural(session.auto_compactions, 'time')}"
+                        f"{size}{during}. A /clear when you start a new task keeps each chat small.", cost=session.auto_compactions)
+
     def left_unchecked(task: Item, files: int) -> Evidence:
         times = corrected_on[task]
         after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
@@ -574,6 +608,8 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         "longLoops": (len(tasks), _percent(len(loops), len(tasks)), share(loops), loops_why, [looping_task(task) for task in loops]),
         "checkedChanges": (len(coding), _percent(len(checked_tasks), len(coding)), share([task for task, _ in unchecked]), checks_why,
                            [left_unchecked(task, files) for task, files in unchecked]),
+        "overlong": (len(all_sessions), _percent(len(shortened), len(all_sessions)), len(shortened) / len(all_sessions) if all_sessions else 0, overlong_why,
+                     [shortened_chat(session) for session in shortened]),
         "endedGreen": (len(last_checks), _percent(len(last_checks) - len(red), len(last_checks)), share([task for task, _ in red]), green_why,
                        [ended_red(task, check) for task, check in red]),
         "changeSize": (len(changing), _percent(len(large), len(changing)), share([task for task, _ in large]), size_why,
@@ -653,9 +689,6 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         if metric.topic in repeated:
             said = "Claude made this mistake in" if metric.topic == "mistake" else "You asked for this in"
             return [Evidence(item, f'{said} {len({x.session for x in items})} chats: "{label}".') for label, items in repeated[metric.topic].items() for item in items]
-        if metric.id == "overlong":
-            return [Evidence(next(chat.items[0] for chat in chats if chat.session is session),
-                             f"This chat grew to {len(session.turns)} messages, and Claude had to shorten it {session.auto_compactions} time{'' if session.auto_compactions == 1 else 's'}.") for session in sessions if session.auto_compactions]
         if metric.id == "secretFiles":
             return [Evidence(by_turn[found["turn"]], f'Claude {found["happened"]} {found["file"]}.') for session in sessions for found in session.secret_files]
         if metric.id == "skipPermissions":

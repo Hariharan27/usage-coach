@@ -73,6 +73,7 @@ class Session:
     files_changed: int = 0
     work: dict[str, Any] = field(default_factory=dict)  # what Claude did in the main chat: see WorkWatch.summary
     continued: bool = False  # goes on with earlier work: typed messages before the period, or copied in by a resume. Its first message here is no first request
+    compactions: list[dict[str, int]] = field(default_factory=list)  # each automatic shortening: when, the tokens before, and the tokens dropped
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -92,6 +93,11 @@ class Coverage:
 
 def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
+
+
+def _count(value: Any) -> int:
+    """A token count from the logs: a whole number of zero or more, or 0 when it is missing or not a number."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
 def _text_parts(content: Any) -> list[str]:
@@ -351,6 +357,9 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
                 before = " ".join(_text_parts(_dict(record.get("message")).get("content"))).strip() or before
             if in_period and record.get("subtype") == "compact_boundary" and _dict(record.get("compactMetadata")).get("trigger") == "auto":
                 session.auto_compactions += 1
+                found = _dict(record.get("compactMetadata"))
+                before, after = _count(found.get("preTokens")), _count(found.get("postTokens"))
+                session.compactions.append({"at": at, "before": before, "dropped": max(before - after, 0)})
     return session, folders, watches
 
 

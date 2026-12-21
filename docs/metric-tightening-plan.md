@@ -79,7 +79,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | C4 | Checked changes | J + E | Done (22 Dec) |
 | C5 | Ended green | J + E | Done (22 Dec) |
 | C6 | Tool errors | — | Retired (22 Dec) |
-| X1 | Overlong sessions | E | Not started (also: flag several tasks in one chat, from P1) |
+| X1 | Overlong sessions | E (+ J for the task count) | Done (22 Dec) |
 | X2 | Cold restarts | E | Not started |
 | X3 | Cache breaks | E | Not started |
 | X4 | Cache efficiency | E | Not started |
@@ -364,6 +364,21 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 21; review version stays 4 |
 | Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5, C1, C3 and C4 give the same results). **16 of 16 tasks with a check ended green: 100%, Advanced** (the probe's 17th task was the scratchpad one C4 also leaves out). Month: 212 of 656 checks now read as failed (none did before); per chat 32 of 34 ended green. Side effect: R2 Time to result counts the first *passing* check, so a piped failing check no longer ends the clock early; the month's median moved from 12.8 to 13.3 minutes, same level. R2 is tightened on its own later |
 | Today (22 Dec, code only) | Month: 34 of 34 chats ended green, 100%, because no piped check could fail. Reading the output: 31 of 34 chats, 91% (the ballpark chat ended on "1 warning, 1 error"). Probe per task on the sample: 17 of 17, 100% |
+
+### X1 · Overlong sessions (agreed 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Unit | Unchanged: chats Claude had to shorten by itself (automatic compaction), out of all chats. Short chats that never fill up are the habit X1 rewards, so they stay in the count |
+| Bands, minimum | Unchanged: Advanced under 10%, Practicing 10% to 30%, Basic over 30%; 5 chats |
+| Why | "Claude had to shorten 16 of your 89 chats by itself, 31 times in all, each time dropping most of what came before." Plus, when any did: "2 of them carried 6 or more tasks." |
+| Several tasks in one chat (P1 hand-off) | Shown in the why and examples, not as a metric of its own: how many tasks the chat held (P1's task lines), and which task it was on at the first shortening (the latest task started before it). A chat with 6 or more tasks (MANY_TASKS) counts as carrying several |
+| Evidence | The chat's first message: "This chat grew to 68 messages and held 13 tasks. Claude shortened it 3 times, each at about 370k tokens, dropping about 330k tokens of what came before; the first time was during task 7: '…'. A /clear when you start a new task keeps each chat small." Most shortenings first (cost = shortenings) |
+| Logs | Each automatic shortening keeps when it happened (`at`), the size before (`before`, preTokens) and the tokens dropped (`dropped`, preTokens minus postTokens). Needs a new collect (no tokens) |
+| Source | Logs (E); the task count comes from Claude's review (J) |
+| Version | Metric version 23; review version stays 4 |
+| Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5 and C1 to C5 give the same results). **2 of 9 reviewed chats shortened, 4 times in all: 22%, Practicing**; 1 carried 6 or more tasks. The QA chat ("can we create a branch and the use actual QA API…") held 12 tasks and was shortened 2 times at about 386k tokens, dropping about 362k each time, the first during task 2 ("can we do that with sample one for now"). The QMS chat held 5 tasks and was shortened 2 times at about 370k tokens |
+| Today (22 Dec, code only) | Month: 16 of 89 chats, 18%, Practicing. Each shortening came at about 370k tokens (one at 967k). The QA chat ("can we create a branch and the use actual QA API…") held 13 tasks and was shortened 3 times; the csa-agent chat was shortened 5 times in 62 messages |
 
 ### C6 · Tool errors (retired 22 Dec 2026)
 

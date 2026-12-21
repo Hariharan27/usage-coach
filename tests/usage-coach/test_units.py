@@ -94,7 +94,18 @@ class Logs(SandboxCase):
         sessions, coverage = self.read()
         self.assertEqual([[turn.text for turn in session.turns] for session in sessions], [["Fix it", "Thanks"], ["Next task"]])
         self.assertEqual([session.auto_compactions for session in sessions], [1, 0])
+        self.assertEqual(sessions[0].compactions, [{"at": START + MINUTE, "before": 0, "dropped": 0}], "no sizes in the log: zeros")
         self.assertEqual(coverage, Coverage(files=2, unreadable_lines=3, copied_turns=2))
+
+    def test_each_automatic_shortening_keeps_its_time_and_size(self):
+        write_log(self.root, "a", [human(START, "Build it"), compaction(START + MINUTE, preTokens=370_000, postTokens=40_000),
+                                   compaction(START + 2 * MINUTE, preTokens="big", postTokens=True), compaction(START + 3 * MINUTE, "manual", preTokens=9),
+                                   compaction(START + 4 * MINUTE, preTokens=100, postTokens=300), human(START + 5 * MINUTE, "Thanks")])
+        [session], _ = self.read()
+        self.assertEqual(session.compactions, [{"at": START + MINUTE, "before": 370_000, "dropped": 330_000},
+                                               {"at": START + 2 * MINUTE, "before": 0, "dropped": 0},
+                                               {"at": START + 4 * MINUTE, "before": 100, "dropped": 0}], "manual ones and bad numbers are left out or zero")
+        self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).compactions, session.compactions)
 
     def test_a_chat_that_goes_on_from_earlier_work_is_marked(self):
         write_log(self.root, "fresh", [human(START, "Fix it"), compaction(START + MINUTE),
@@ -576,9 +587,27 @@ class Numbers(unittest.TestCase):
         analysis, results = self.analyse()
         self.assertEqual([result.metric.id for result in analysis.ranked], ["overlong"])
         self.assertEqual(results["overlong"].goal["now"], "17%")
-        self.assertIn("grew to 3 messages, and Claude had to shorten it 1 time.", results["overlong"].evidence[0].happened)
+        self.assertEqual(results["overlong"].evidence[0].happened,
+                         "This chat grew to 3 messages and held 1 task. Claude shortened it 1 time. A /clear when you start a new task keeps each chat small.")
         self.assertEqual((results["goalStated"].goal["now"], results["contextGiven"].goal["now"], results["headlessRuns"].goal["now"]), ("100%", "100%", "6 runs"))
         self.assertEqual(analysis.totals, {"sessions": 6, "messages": 18, "projects": 1, "activeMinutes": 36})
+
+    def test_overlong_chats_show_their_tasks_and_size(self):
+        first, other = self.sessions[0], self.sessions[1]
+        first.auto_compactions, other.auto_compactions = 2, 1
+        for index, turn in enumerate(first.turns):
+            turn.at = START + index * MINUTE
+        first.compactions = [{"at": first.turns[1].at + 1, "before": 370_000, "dropped": 330_000}, {"at": first.turns[2].at + 1, "before": 360_000, "dropped": 320_000}]
+        many = make_review(tasks=[("s0t1", True), ("s0t2", True)])  # with the first message, 3 tasks
+        with mock.patch("usage_coach.metrics.MANY_TASKS", 3):
+            _, results = self.analyse(many)
+        result = results["overlong"]
+        self.assertEqual((result.goal["now"], result.why), ("33%", "Claude had to shorten 2 of your 6 chats by itself, 3 times in all, each time dropping most of "
+                                                                  "what came before. 1 of them carried 3 or more tasks."))
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s0t0", "s1t0"], "most shortenings first")
+        self.assertEqual(result.evidence[0].happened, 'This chat grew to 3 messages and held 3 tasks. Claude shortened it 2 times, each time at about 365k '
+                                                      'tokens, dropping about 325k of what came before; the first time was during task 2: "text s0t1". '
+                                                      'A /clear when you start a new task keeps each chat small.')
 
     def test_the_report_has_nine_cards_with_their_levels(self):
         # Two vague corrections in every chat.

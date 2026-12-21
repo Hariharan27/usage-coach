@@ -66,8 +66,9 @@ def request(at, read=0, written=0, fresh=0, model="big-model", name=None, **fiel
         "input_tokens": fresh, "cache_read_input_tokens": read, "cache_creation_input_tokens": written}})
 
 
-def compaction(at, trigger="auto"):
-    return record("system", at, subtype="compact_boundary", compactMetadata={"trigger": trigger})
+def compaction(at, trigger="auto", **sizes):
+    """Claude shortening the chat; `sizes` may give preTokens and postTokens, as the logs do."""
+    return record("system", at, subtype="compact_boundary", compactMetadata={"trigger": trigger, **sizes})
 
 
 def write_log(projects, name, records):
