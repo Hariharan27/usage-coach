@@ -20,7 +20,7 @@ from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import METRIC_VERSION
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights
 from usage_coach.delivery import read_delivery
-from usage_coach.logs import Session, git_root, has_claude_md, is_real_project, memory_changed, read_sessions
+from usage_coach.logs import Session, git_root, has_claude_md, is_real_project, read_sessions
 from usage_coach.metrics import Analysis, analyse
 from usage_coach.redact import snippet
 from usage_coach.report import HELPER, findings_for, helper_data, open_page, parse_advice, render_page, report_data
@@ -33,13 +33,7 @@ NOTICE_VERSION = 7  # 7: also reads the names of the skills and plugins the pers
 DAY_MS = 24 * 60 * 60 * 1000
 MINIMUM_SESSIONS = 5
 KEEP_CHARACTERS = 1000
-MEMORY_FRESH_DAYS = 90  # a CLAUDE.md changed within this many days is kept up to date
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def _fresh(changed: int | None, until: int) -> bool | None:
-    """Whether a project's CLAUDE.md changed in the last 90 days. None when it has none."""
-    return None if changed is None else until - changed <= MEMORY_FRESH_DAYS * DAY_MS
 
 
 def show(value: Any) -> None:
@@ -117,7 +111,7 @@ class Coach:
         for turn in (turn for session in sessions for turn in session.turns):
             turn.text, turn.before = snippet(turn.text, KEEP_CHARACTERS), snippet(turn.before, KEEP_CHARACTERS)
         folders = dict.fromkeys(session.project for session in sessions if is_real_project(session.project))
-        projects = [{"folder": folder, "name": Path(folder).name.strip(), "covered": has_claude_md(folder), "memoryFresh": _fresh(memory_changed(folder), until)}
+        projects = [{"folder": folder, "name": Path(folder).name.strip(), "covered": has_claude_md(folder)}
                     for folder in folders]
         # Read-only: only dates and counts are kept from each repository's main branch.
         delivery = read_delivery(list(dict.fromkeys(root for root in map(git_root, folders) if root)), until)

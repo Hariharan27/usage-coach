@@ -325,8 +325,3 @@ def write_text(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
-
-
-def set_changed(path: Path, at: int) -> None:
-    """Gives a file the last-changed time `at` (ms), such as a CLAUDE.md nobody touched for months."""
-    os.utime(path, (at / 1000, at / 1000))

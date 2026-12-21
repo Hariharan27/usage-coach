@@ -358,23 +358,6 @@
         "after": "Under 200 lines, with the deploy steps in a /deploy skill"
       }
     },
-    "memoryFresh": {
-      "feature": "Add rules as you go",
-      "how": "When you correct Claude twice for the same thing, add the rule to CLAUDE.md",
-      "related": "/memory, auto memory",
-      "docs": "https://code.claude.com/docs/en/memory",
-      "why": "A CLAUDE.md that never changes falls behind the project, so Claude keeps making mistakes it was already told about.",
-      "about": "Keep CLAUDE.md alive: when a correction repeats, add it as a rule. You can ask Claude to add it, or open the file with /memory. Remove rules that no longer apply.",
-      "pros": [
-        "Claude learns from each correction once",
-        "The file stays in step with the project",
-        "Fewer repeated mistakes across chats"
-      ],
-      "example": {
-        "before": "Telling Claude again this month that the API folder moved",
-        "after": "Add to CLAUDE.md: the API lives in services/api, not src/api."
-      }
-    },
     "repeatedInstructions": {
       "feature": "CLAUDE.md, or an output style",
       "how": "Put project rules in CLAUDE.md. For length, tone or format, such as \"make it short\", set an output style",

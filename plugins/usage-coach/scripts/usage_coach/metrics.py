@@ -771,13 +771,6 @@ def _memory_health(sessions: list[Session], setup: Setup, by_turn: dict[str, Ite
                              [file_found(file, found) for file, found in problem.values()])}
 
 
-def _memory_fresh(projects: list[dict[str, Any]]) -> dict[str, Counted]:
-    with_file = [project for project in projects if project.get("memoryFresh") is not None]
-    stale = [project["name"] for project in with_file if not project["memoryFresh"]]
-    return {"memoryFresh": (len(with_file), _percent(len(with_file) - len(stale), len(with_file)), SETUP_SHARE,
-                            f"Not changed in the last 90 days: {_listed(stale)}.", [])}
-
-
 def _delivery(data: dict[str, Any] | None) -> dict[str, Counted]:
     """The four DORA metrics. Without git data they have no number, so the card shows that there was not enough data."""
     if data is None:
@@ -797,7 +790,7 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
     counted = _count(sessions, projects, setup)
     demanding = {chat.session for chat in chats if reviews[chat.key]["work"] != "simple"}
     extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn),
-             **_memory_coverage(sessions, projects, by_turn), **_memory_health(sessions, setup, by_turn), **_memory_fresh(projects), **_delivery(delivery)}
+             **_memory_coverage(sessions, projects, by_turn), **_memory_health(sessions, setup, by_turn), **_delivery(delivery)}
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
 
     def evidence_for(metric: Metric) -> list[Evidence]:

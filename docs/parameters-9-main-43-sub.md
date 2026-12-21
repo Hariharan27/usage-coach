@@ -1,4 +1,4 @@
-# Claude Usage Coach: parameters (9 main, 39 sub)
+# Claude Usage Coach: parameters (9 main, 38 sub)
 
 17 Dec 2026, updated 21 Dec as each metric is tightened (see [metric-tightening-plan.md](metric-tightening-plan.md)). Draft agreed in discussion; bars marked *proposed* are new and are checked in discovery.
 
@@ -20,7 +20,7 @@
 | 7 | Results | 2 |
 | 8 | Safety (gate) | 4 |
 | 9 | Delivery (DORA) | 4 |
-| | **Total** | **39** (C2 retired on 21 Dec; C6, X4 and X5 on 22 Dec) |
+| | **Total** | **38** (C2 retired on 21 Dec; C6, X4, X5 and M3 on 22 Dec) |
 
 ---
 
@@ -75,7 +75,9 @@ C6 *Tool errors* (tool calls that failed) was retired on 22 Dec 2026: most faile
 
 X4 *Cache efficiency* (input read from the cache) was retired on 22 Dec 2026: every message reads the whole chat again from the cache, so the share mostly shows how long chats run. Long chats score Advanced whatever happens, short chats (a new chat per task, as X1 asks) score low, and the real waste is too small to move it (a month with 15.6M tokens of cold restarts read 98.6% instead of 99.2%). That waste is counted, with its tokens and examples, by X2 and X3.
 
-X5 *Unused MCP servers* (connected servers no chat used) was retired on 22 Dec 2026: with MCP tool search, on by default in Claude Code, a connected server sends only its tool names and instructions, so an unused one costs a few hundred tokens a chat, mostly read from the cache (a month with 9 unused servers: about 55k of 2,674M tokens). The exceptions (models before Opus 4, Sonnet 4 and Haiku 4.5, Microsoft Foundry on Azure, tool search turned off or on `auto`, `alwaysLoad`) are a small group. The other IDs are not renumbered.
+X5 *Unused MCP servers* (connected servers no chat used) was retired on 22 Dec 2026: with MCP tool search, on by default in Claude Code, a connected server sends only its tool names and instructions, so an unused one costs a few hundred tokens a chat, mostly read from the cache (a month with 9 unused servers: about 55k of 2,674M tokens). The exceptions (models before Opus 4, Sonnet 4 and Haiku 4.5, Microsoft Foundry on Azure, tool search turned off or on `auto`, `alwaysLoad`) are a small group.
+
+M3 *Kept up to date* (projects whose CLAUDE.md changed in the last 90 days) was retired on 22 Dec 2026: it measured a file's date, not whether the file helps. A stable project's CLAUDE.md can rightly stay unchanged, a fresh one can still miss the rule Claude keeps getting wrong, and a clone, branch switch or editor save resets the date. CLAUDE.md changes only when the person edits it or asks Claude (Claude's own notes are auto memory, a separate file). What a file that falls behind costs is counted, with examples, by M4 (repeated instructions) and M5 (repeated mistakes). The other IDs are not renumbered.
 
 ## 4. Context: what Claude carries in the chat
 
@@ -92,7 +94,6 @@ X5 *Unused MCP servers* (connected servers no chat used) was retired on 22 Dec 2
 |---|---|---|---|---|---|---|---|
 | M1 | CLAUDE.md coverage | Chats in a project with a CLAUDE.md (in its folder or a folder above it, or rules in `.claude/rules`), out of all chats in projects | Config + Logs · E | Under 50% | 50% to under 100% | 100% | Run `/init` in each project, then trim it |
 | M2 | CLAUDE.md health | Chats that loaded a CLAUDE.md file over 200 lines or with the same rule twice (from what each chat's log says was loaded; auto memory left out) | Logs + Config · E | Over 50% | Over 0% to 50% | 0% | Keep it under 200 lines; move procedures into skills |
-| M3 | Kept up to date | Active projects whose CLAUDE.md changed in the last 90 days | Logs + Config · E | Under 25% | 25% to under 75% | 75% or more *(proposed)* | When you correct Claude twice, press `#` and add the rule |
 | M4 | Repeated instructions | Chats where you typed a rule you also gave in another chat | Logs · H + J | 3 or more chats | 2 chats | 1 chat or fewer | Save the rule in CLAUDE.md; use an output style for tone and length |
 | M5 | Repeated mistakes | Chats where you corrected a mistake already corrected in another chat | Logs · J | 3 or more chats | 2 chats | 1 chat or fewer | Write a "don't" rule in CLAUDE.md; a hook if it must never happen |
 

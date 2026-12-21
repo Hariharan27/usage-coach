@@ -8,7 +8,7 @@ Private coaching on how you use Claude Code. Usage Coach reads your own Claude C
 - the **best Claude feature** for each one, how to use it, and a link to the Claude docs
 - a separate **metric and feature guide** (`usage-coach-guide.html`, next to the report): what each metric measures and why it matters, and what its best feature is, with its pros and a before-and-after example. Click ⓘ next to any metric to open it. It holds nothing about you, so you can share it with your team
 
-It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 39 things, grouped into 9 cards:
+It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 38 things, grouped into 9 cards:
 
 | Card | What it looks at |
 | --- | --- |
@@ -16,7 +16,7 @@ It works for coding, emails, research and any other work you do in Claude Code. 
 | **Steering** (5) | Corrections per task, long loops, early stops, correction quality, fresh restart |
 | **Planning and checking** (4) | Plan before big changes, change size, checked changes, ended green |
 | **Context** (4) | Overlong sessions, cold restarts, cache breaks, side work delegated |
-| **Project memory** (5) | CLAUDE.md coverage, CLAUDE.md health, kept up to date, repeated instructions, repeated mistakes |
+| **Project memory** (4) | CLAUDE.md coverage, CLAUDE.md health, repeated instructions, repeated mistakes |
 | **Automation and model** (5) | Power features used, repeated steps, skills and hooks in use, headless runs, model fit |
 | **Results** (2) | Work committed, time to result |
 | **Safety** (4) | Skip-permissions mode, risky allow rules, secret files touched, destructive commands |
@@ -39,7 +39,7 @@ The first run explains what it reads and waits for your yes. You need Python 3.9
 
 | | What |
 | --- | --- |
-| **Reads** | Your session logs in `~/.claude/projects`, the results `/insights` saves in `~/.claude/usage-data`, your personal `~/.claude/CLAUDE.md`, whether each project you worked in has a CLAUDE.md file, and the allow rules and hooks in your own and those projects' settings. The names of the MCP servers in `~/.claude.json` and each project's `.mcp.json`, never their keys. The names of the skills you added in `~/.claude/skills` and each project's `.claude/skills`, and of the plugins in `~/.claude/plugins/installed_plugins.json`, never what they hold. The length of each CLAUDE.md, any line it repeats, and when it last changed. For delivery (DORA), the dates of the commits on the main branch of each git project you worked in over the last 90 days, read with read-only `git log`; commit messages are only checked for "Revert" or "hotfix" and never saved. For up to 3 projects without one: the names of the files in the top folder, the start of the README, and the commands in `package.json` |
+| **Reads** | Your session logs in `~/.claude/projects`, the results `/insights` saves in `~/.claude/usage-data`, your personal `~/.claude/CLAUDE.md`, whether each project you worked in has a CLAUDE.md file, and the allow rules and hooks in your own and those projects' settings. The names of the MCP servers in `~/.claude.json` and each project's `.mcp.json`, never their keys. The names of the skills you added in `~/.claude/skills` and each project's `.claude/skills`, and of the plugins in `~/.claude/plugins/installed_plugins.json`, never what they hold. The length of each CLAUDE.md, and any line it repeats. For delivery (DORA), the dates of the commits on the main branch of each git project you worked in over the last 90 days, read with read-only `git log`; commit messages are only checked for "Revert" or "hotfix" and never saved. For up to 3 projects without one: the names of the files in the top folder, the start of the README, and the commands in `package.json` |
 | **Checks for safety** | Whether permission checks were off, and the names of secret files Claude opened or changed, such as `.env`. Never what is in them |
 | **Runs** | `claude auth status`, to check that you are signed in, and `claude -p "/insights"`, at most once a day. It runs your browser to open the report |
 | **Sends** | Your messages, the start of the Claude reply before each one, and the project details, allow rules, server names, repeated CLAUDE.md lines and secret file names above go to the Claude model you already use, under your own account. `/insights` does the same. Nothing goes anywhere else, and there is no tracking |

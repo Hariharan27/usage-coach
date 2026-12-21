@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 30  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21). 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22). 21: Ended green per task, failures read from the output (2026-12-22). 22: Tool errors retired (2026-12-22). 23: Overlong sessions with tasks carried and size (2026-12-22). 24: Cold restarts with the break and tokens read again (2026-12-22). 25: Cache breaks with the tokens read again, opusplan counted (2026-12-22). 26: Cache efficiency retired (2026-12-22). 27: Unused MCP servers retired (2026-12-22). 28: Side work delegated per request, by the tokens added (2026-12-22). 29: CLAUDE.md coverage per chat, files above the project and .claude/rules counted (2026-12-22). 30: CLAUDE.md health per chat, from the files each chat loaded (2026-12-22)
+METRIC_VERSION = 31  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21). 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22). 21: Ended green per task, failures read from the output (2026-12-22). 22: Tool errors retired (2026-12-22). 23: Overlong sessions with tasks carried and size (2026-12-22). 24: Cold restarts with the break and tokens read again (2026-12-22). 25: Cache breaks with the tokens read again, opusplan counted (2026-12-22). 26: Cache efficiency retired (2026-12-22). 27: Unused MCP servers retired (2026-12-22). 28: Side work delegated per request, by the tokens added (2026-12-22). 29: CLAUDE.md coverage per chat, files above the project and .claude/rules counted (2026-12-22). 30: CLAUDE.md health per chat, from the files each chat loaded (2026-12-22). 31: Kept up to date retired (2026-12-22)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -102,7 +102,7 @@ def _chats(id: str, name: str, group: str, measure: str, counted: str, saving: s
     return Metric(id, name, group, measure, counted, CHATS, saving, practicing=HABIT, **options)
 
 
-# The 39 sub-parameters of docs/parameters-9-main-43-sub.md, in its order (C2 Explore before edit was retired on 2026-12-21; C6 Tool errors, X4 Cache efficiency and X5 Unused MCP servers on 2026-12-22). Bands marked "proposed" there are used as written.
+# The 38 sub-parameters of docs/parameters-9-main-43-sub.md, in its order (C2 Explore before edit was retired on 2026-12-21; C6 Tool errors, X4 Cache efficiency, X5 Unused MCP servers and M3 Kept up to date on 2026-12-22). Bands marked "proposed" there are used as written.
 METRICS = (
     # Prompting
     _judged("goalStated", "Goal stated", PROMPTING, "New tasks that say what is wanted and why",
@@ -183,9 +183,6 @@ METRICS = (
     _percent("memoryHealth", "CLAUDE.md health", MEMORY, "Chats that loaded a CLAUDE.md that is too long or repeats a rule",
              "Your chats that loaded a CLAUDE.md file with more than 200 lines, or with the same rule twice, divided by all chats that loaded one. "
              "Claude's own auto memory is not included.", "Setup", 0, 50, direct=True),
-    _percent("memoryFresh", "Kept up to date", MEMORY, "Projects whose CLAUDE.md changed in the last 90 days",
-             "Projects you worked in whose CLAUDE.md changed in the last 90 days, out of all projects you worked in that have one.", "Setup", 75, 25,
-             higher=True, direct=True, minimum=1),
     _chats("repeatedInstructions", "Repeated instructions", MEMORY, "Chats where you typed a rule you also gave in another chat",
            "Chats that contain a rule you gave in 2 or more chats.", "Saves time", topic="rule"),
     _chats("repeatedMistakes", "Repeated mistakes", MEMORY, "Chats where you corrected a mistake also corrected in another chat",

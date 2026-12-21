@@ -1,4 +1,4 @@
-# Metric tightening plan (43 sub-parameters, now 39: C2, C6, X4 and X5 retired)
+# Metric tightening plan (43 sub-parameters, now 38: C2, C6, X4, X5 and M3 retired)
 
 21 Dec 2026. The working plan for tightening every sub-parameter in
 [parameters-9-main-43-sub.md](parameters-9-main-43-sub.md), one at a time, before and while refactoring the `usage-coach` skill.
@@ -87,7 +87,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | X6 | Side work delegated | E | Done (22 Dec) |
 | M1 | CLAUDE.md coverage | E | Done (22 Dec) |
 | M2 | CLAUDE.md health | E | Done (22 Dec) |
-| M3 | Kept up to date | E | Not started |
+| M3 | Kept up to date | — | Retired (22 Dec) |
 | M4 | Repeated instructions | H + J | Not started |
 | M5 | Repeated mistakes | J | Not started |
 | A1 | Power features used | E | Not started |
@@ -409,6 +409,15 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### M3 · Kept up to date (retired 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| What it was | Projects whose CLAUDE.md changed (file date on disk) in the last 90 days, out of projects that have one. Bands 75% / 25%. Tip: when you correct Claude twice, add the rule |
+| Real-log check (22 Dec, code only) | 2 of 2 projects with a CLAUDE.md changed recently (Claude Usage Coach 8 days ago, usage-coach today): 100%, Advanced. In all the logs Claude edited a CLAUDE.md with its edit tools twice (once when the person had asked about it); the reviewed chats repeated "Keep it short" in 3 chats and "Don't add a co-author tag" in 2 (M4) |
+| Why retired | It measured a date, not a habit or a cost, for anyone: a stable project's file can rightly stay unchanged, a fresh one can miss the rule Claude keeps getting wrong, and a clone, branch switch or editor save resets the date. CLAUDE.md changes only when the person edits it or asks Claude; Claude's own notes are auto memory, a separate file. The cost of a file that falls behind is counted, with examples, by M4 and M5. "Rules added after they repeat" was offered and declined (fuzzy matching, overlaps M4) |
+| Removed | The metric, its guide entry and demo text (and the demo's aged CLAUDE.md), the collect step's file date per project (`memory_changed`, `memoryFresh`) and their tests. Metric version 31. The other IDs are not renumbered |
 
 ### M2 · CLAUDE.md health (agreed 22 Dec 2026)
 

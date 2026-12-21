@@ -3,7 +3,7 @@
 For development and demos only; it is not part of the plugin. All names, code and logs are made up.
 
 The developer works in three projects (two Node services and a Python service) over the last 30 days, in 18 sessions.
-The sessions are written so that each of the 39 metrics has enough data, and the 9 cards land on a mix of levels:
+The sessions are written so that each of the 38 metrics has enough data, and the 9 cards land on a mix of levels:
 
     Prompting Practicing · Steering Basic · Planning and checking Practicing · Context Practicing
     Project memory Basic · Automation and model Practicing · Results Advanced · Safety Practicing (with a skip-permissions
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from demo_builder import DAY_MS, HOUR_MS, MINUTE_MS, ChatLog, GitRepo, set_changed, write_json, write_text
+from demo_builder import DAY_MS, HOUR_MS, MINUTE_MS, ChatLog, GitRepo, write_json, write_text
 
 SONNET, OPUS, HAIKU = "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"
 SHOP, ADMIN, BILLING = "shop-api", "admin-panel", "billing-service"
@@ -72,9 +72,7 @@ def build_projects(root: Path, now: int) -> dict[str, Path]:
     _history_shop(GitRepo(folders[SHOP], root).init(now - 95 * DAY_MS), now)
     _history_admin(GitRepo(folders[ADMIN], root).init(now - 95 * DAY_MS), now)
     _history_billing(GitRepo(folders[BILLING], root).init(now - 95 * DAY_MS), now)
-    # Written after the history, so git doesn't change its time: nobody touched it for four months.
-    claude_md = write_text(folders[ADMIN] / "CLAUDE.md", _admin_claude_md())
-    set_changed(claude_md, now - 120 * DAY_MS)
+    write_text(folders[ADMIN] / "CLAUDE.md", _admin_claude_md())
     return folders
 
 
@@ -513,11 +511,6 @@ ADVICE: dict[str, dict[str, object]] = {
                   "and the important rules get lost in it.",
         "steps": ["Delete the per-page lines and link to the design file once.", "Remove the repeated rule.",
                   "Move long procedures into a skill."]},
-    "memoryFresh": {
-        "tip": "Update the admin-panel CLAUDE.md when you correct Claude.",
-        "detail": "The admin-panel CLAUDE.md hasn't changed in four months, while the project has moved on.",
-        "steps": ["When you correct Claude twice for the same thing, press # and add the rule.",
-                  "Read the file once a month and remove what is no longer true."]},
     "repeatedInstructions": {
         "tip": "Put \"use pnpm, not npm\" in your personal CLAUDE.md once.",
         "detail": "You told Claude to use pnpm in three chats. Claude doesn't remember earlier chats, so the rule had to be typed again each time. "

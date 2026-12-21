@@ -184,17 +184,6 @@ def paste_kind(text: str) -> str:
     return "document"
 
 
-def memory_changed(folder: str) -> int | None:
-    """When a project's CLAUDE.md files last changed, in milliseconds, or None when it has none."""
-    times = []
-    for name in MEMORY_FILES:
-        try:
-            times.append(round(Path(folder, name).stat().st_mtime * 1000))
-        except OSError:
-            continue
-    return max(times, default=None)
-
-
 def git_root(folder: str) -> str | None:
     path = Path(os.path.abspath(folder))
     return next((str(parent) for parent in (path, *path.parents) if (parent / ".git").exists()), None)

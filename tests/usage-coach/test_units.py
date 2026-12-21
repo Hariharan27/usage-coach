@@ -20,7 +20,7 @@ from usage_coach.activity import is_top_model, model_label
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
-from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, memory_changed, has_claude_md, points_to_source, project_for, read_sessions
+from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, has_claude_md, points_to_source, project_for, read_sessions
 from usage_coach.metrics import SETUP_SHARE, _memory_health, analyse, is_custom_skill
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
@@ -510,7 +510,6 @@ class Goals(unittest.TestCase):
             "sideWork": ((9.9, "Basic"), (10, "Practicing"), (39.9, "Practicing"), (40, "Advanced")),
             "memoryCoverage": ((49, "Basic"), (50, "Practicing"), (99, "Practicing"), (100, "Advanced")),
             "memoryHealth": ((51, "Basic"), (50, "Practicing"), (0, "Advanced")),
-            "memoryFresh": ((24.9, "Basic"), (25, "Practicing"), (74.9, "Practicing"), (75, "Advanced")),
             "repeatedInstructions": ((3, "Basic"), (2, "Practicing"), (1, "Advanced"), (0, "Advanced")),
             "repeatedMistakes": ((3, "Basic"), (2, "Practicing"), (1, "Advanced"), (0, "Advanced")),
             "powerFeatures": ((30, "Basic"), (40, "Practicing"), (77.8, "Practicing"), (80, "Advanced")),
@@ -529,7 +528,7 @@ class Goals(unittest.TestCase):
             "changeFailure": ((30.1, "Basic"), (30, "Practicing"), (15.1, "Practicing"), (15, "Advanced")),
             "timeToRestore": ((24.1, "Basic"), (24, "Practicing"), (1, "Practicing"), (0.9, "Advanced")),
         }
-        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 39 metrics, in order")
+        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 38 metrics, in order")
         for metric, pairs in cases.items():
             for value, expected in pairs:
                 with self.subTest(metric=metric, value=value):
@@ -1565,7 +1564,7 @@ class ContextCard(SandboxCase):
 
 
 class ProjectMemoryCard(SandboxCase):
-    """M1 coverage on disk, M3 Kept up to date and M5 Repeated mistakes. M1's count, M2 and M4 have their own tests in SetUp and Numbers."""
+    """M1 coverage on disk and M5 Repeated mistakes. M1's count, M2 and M4 have their own tests in SetUp and Numbers."""
 
     def test_project_rules_are_found_where_claude_code_loads_them(self):
         home = self.root / "home"
@@ -1592,35 +1591,12 @@ class ProjectMemoryCard(SandboxCase):
                 self.assertEqual(covered_by(name), expected, "folders above count up to, not including, home; a subfolder's file loads only later")
         self.assertFalse(has_claude_md(str(project), str(home)))
 
-    def test_when_a_claude_md_last_changed(self):
-        folder = self.root / "app"
-        (folder / ".claude").mkdir(parents=True)
-        self.assertIsNone(memory_changed(str(folder)))
-        for name, seconds in (("CLAUDE.md", 1_000_000), (".claude/CLAUDE.md", 3_000_000), ("CLAUDE.local.md", 2_000_000)):
-            (folder / name).write_text("# Rules\n", encoding="utf-8")
-            os.utime(folder / name, (seconds, seconds))
-        self.assertEqual(memory_changed(str(folder)), 3_000_000_000, "the newest of the files, in milliseconds")
-
-    def test_up_to_date_means_changed_in_the_last_90_days(self):
-        import cli
-        until = 200 * DAY
-        self.assertEqual([cli._fresh(changed, until) for changed in (None, until - 90 * DAY, until - 90 * DAY - 1, until)], [None, True, False, True])
-
     def results(self, projects=(), reviews=None, count=6):
         sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(count)]
         chats = chats_from(sessions)
         reviews = reviews or [make_review()] * count
         analysis = analyse(chats, reviews_for(chats, reviews), list(projects), None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
-
-    def test_kept_up_to_date_looks_only_at_projects_with_a_claude_md(self):
-        projects = [{"folder": f"/w/{name}", "name": name, "covered": fresh is not None, "memoryFresh": fresh}
-                    for name, fresh in (("app", True), ("api", False), ("web", False), ("docs", None))]
-        result = self.results(projects)["memoryFresh"]
-        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (100 / 3, "33%", "Practicing"))
-        self.assertEqual(result.why, "Not changed in the last 90 days: api, web.")
-        none = self.results([{"folder": "/w/x", "name": "x", "covered": False, "memoryFresh": None}])["memoryFresh"]
-        self.assertEqual((none.goal["now"], none.level), ("Not enough data yet", None))
 
     def test_a_mistake_corrected_in_two_or_more_chats_is_repeated(self):
         reviews = [make_review(mistake=[("s0b", "Used npm instead of pnpm")]), make_review(mistake=[("s1a", "used npm instead of pnpm.")]),
@@ -1938,9 +1914,9 @@ class GuidePage(unittest.TestCase):
         by_card = {group: [metric.id for metric in METRICS if metric.group == group] for group in GROUPS}
         self.assertEqual(sum(map(len, by_card.values())), len(METRICS), "no metric is outside the nine cards")
         self.assertEqual({group: len(ids) for group, ids in by_card.items()}, {
-            "Prompting": 6, "Steering": 5, "Planning and checking": 4, "Context": 4, "Project memory": 5, "Automation and model": 5,
-            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 39 sub-parameters of the parameters doc")
-        self.assertEqual(len({metric.id for metric in METRICS}), 39, "metric ids are unique")
+            "Prompting": 6, "Steering": 5, "Planning and checking": 4, "Context": 4, "Project memory": 4, "Automation and model": 5,
+            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 38 sub-parameters of the parameters doc")
+        self.assertEqual(len({metric.id for metric in METRICS}), 38, "metric ids are unique")
         self.assertEqual(by_card["Safety"], ["skipPermissions", "riskyRules", "secretFiles", "destructiveCommands"])
         self.assertEqual(by_card["Context"], ["overlong", "coldRestarts", "cacheBreaks", "sideWork"])
         self.assertFalse({"messagesPerChat", "clearPrompts", "corrections", "pastedBulk", "planning", "checking", "subagentUse"} & {metric.id for metric in METRICS},
