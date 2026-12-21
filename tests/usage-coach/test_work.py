@@ -216,12 +216,6 @@ class Commits(unittest.TestCase):
                 self.assertEqual(watch(bash(START, command))["commits"], [])
 
 
-class ToolResults(unittest.TestCase):
-    def test_counts_results_and_errors(self):
-        summary = watch(bash(START, "ls"), bash(START, "false", failed=True), tool(START, "Read", file_path="a"), call(START, "Grep"))
-        self.assertEqual((summary["toolCalls"], summary["toolErrors"]), (3, 1))
-
-
 class Searches(unittest.TestCase):
     def test_tools_and_commands(self):
         summary = watch(tool(START, "Grep", pattern="x"), tool(START, "Glob", pattern="*.py"), bash(START, "rg foo"),
@@ -381,7 +375,7 @@ class Robustness(unittest.TestCase):
         for one in [*side, *tool(START, "Agent", prompt="x")]:
             watcher.see(one, START)
         summary = watcher.summary()
-        self.assertEqual((summary["edited"], summary["destructive"], summary["toolCalls"]), ([], [], 1))
+        self.assertEqual((summary["edited"], summary["destructive"], summary["delegated"]), ([], [], True), "only the main chat's Agent call counts")
         self.assertEqual((request["edited"], request["plan"]), ([], False))
 
     def test_a_part_with_only_settings_or_sudo_is_no_command(self):
@@ -414,7 +408,7 @@ class Robustness(unittest.TestCase):
         summary = at_times((START, human(START, "go", permissionMode="plan")), (START + MINUTE, tool(START, "Read", file_path="a.py")),
                            (START + 2 * MINUTE, tool(START, "Edit", file_path="a.py")), (START + 3 * MINUTE, bash(START, "pytest && git commit -m x")))
         self.assertEqual(set(summary), {"edited", "firstEditAt", "lastEditAt", "checks",
-                                        "editedInGit", "commits", "toolCalls", "toolErrors", "searches", "widestSearch", "widestSearchAt", "delegated", "destructive",
+                                        "editedInGit", "commits", "searches", "widestSearch", "widestSearchAt", "delegated", "destructive",
                                         "headlessRuns", "skillsRun", "skillsUsed"})
         self.assertEqual(json.loads(json.dumps(summary)), summary)
         self.assertEqual(summary["commits"], [START + 3 * MINUTE])

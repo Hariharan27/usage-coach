@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 21  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21. 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22). 21: Ended green per task, failures read from the output (2026-12-22)
+METRIC_VERSION = 22  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21. 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22). 21: Ended green per task, failures read from the output (2026-12-22). 22: Tool errors retired (2026-12-22)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -102,7 +102,7 @@ def _chats(id: str, name: str, group: str, measure: str, counted: str, saving: s
     return Metric(id, name, group, measure, counted, CHATS, saving, practicing=HABIT, **options)
 
 
-# The 42 sub-parameters of docs/parameters-9-main-43-sub.md, in its order (C2 Explore before edit was retired on 2026-12-21). Bands marked "proposed" there are used as written.
+# The 41 sub-parameters of docs/parameters-9-main-43-sub.md, in its order (C2 Explore before edit was retired on 2026-12-21, C6 Tool errors on 2026-12-22). Bands marked "proposed" there are used as written.
 METRICS = (
     # Prompting
     _judged("goalStated", "Goal stated", PROMPTING, "New tasks that say what is wanted and why",
@@ -164,8 +164,6 @@ METRICS = (
              "Tasks whose last test, lint, type check or build passed, out of all tasks that ran one. A check failed when the command "
              "failed or its output showed failures. Which requests start a task comes from Claude's review.", "Saves time", 85, 60,
              higher=True, ease=0.7, mixed=True),
-    _percent("toolErrors", "Tool errors", PLANNING, "Tool calls that failed",
-             "Tool calls in your chats that came back with an error, out of all tool calls. Subagents are not included.", "Saves time", 5, 15, strict=True, ease=0.7),
     # Context
     _percent("overlong", "Overlong sessions", CONTEXT, "Sessions that hit automatic compaction",
              "Sessions where Claude had to shorten the chat by itself, divided by all sessions.", "Saves usage", 10, 30, ease=0.7, strict=True),

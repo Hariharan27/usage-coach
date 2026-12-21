@@ -3,7 +3,7 @@
 For development and demos only; it is not part of the plugin. All names, code and logs are made up.
 
 The developer works in three projects (two Node services and a Python service) over the last 30 days, in 18 sessions.
-The sessions are written so that each of the 42 metrics has enough data, and the 9 cards land on a mix of levels:
+The sessions are written so that each of the 41 metrics has enough data, and the 9 cards land on a mix of levels:
 
     Prompting Practicing · Steering Basic · Planning and checking Practicing · Context Practicing
     Project memory Basic · Automation and model Practicing · Results Advanced · Safety Practicing (with a skip-permissions
@@ -483,12 +483,6 @@ ADVICE: dict[str, dict[str, object]] = {
                   "search chat a failing ranking test. Each one is work waiting for you later.",
         "steps": ["Before you close a chat, look at the last check Claude ran.", "If it failed, say: fix this before we finish.",
                   "If it can't be fixed now, write it down as a task."]},
-    "toolErrors": {
-        "tip": "Put your project's commands in CLAUDE.md so Claude stops guessing them.",
-        "detail": "Many tool calls failed, mostly test runs and the npm commands in a pnpm project. A CLAUDE.md that says use pnpm and names the test "
-                  "command removes most of them.",
-        "steps": ["Add a Commands section to each project's CLAUDE.md.", "List pnpm test, pnpm lint and pnpm build, or pytest and ruff.",
-                  "Ask Claude to read the CLAUDE.md and confirm the commands."]},
     "overlong": {
         "tip": "Use /clear between tasks so chats don't grow until Claude has to shorten them.",
         "detail": "The search chat grew so long that Claude compacted it by itself and lost some of what you had said.",

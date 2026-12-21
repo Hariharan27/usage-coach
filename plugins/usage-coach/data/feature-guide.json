@@ -256,23 +256,6 @@
         "after": "The last test run had 2 failures. Fix them and run the tests again before we stop."
       }
     },
-    "toolErrors": {
-      "feature": "Project commands in CLAUDE.md",
-      "how": "Write the right commands for build, test and lint in CLAUDE.md",
-      "related": "/init, hooks",
-      "docs": "https://code.claude.com/docs/en/memory",
-      "why": "Failed tool calls, such as a wrong command or a missing file, cost a round each and can send Claude down the wrong path.",
-      "about": "CLAUDE.md tells Claude how your project works: which package manager, how to run the tests, where things live. With that written down, Claude uses the right command the first time instead of trying several.",
-      "pros": [
-        "Fewer failed commands and retries",
-        "Claude uses your project's real tools",
-        "Less usage spent on errors"
-      ],
-      "example": {
-        "before": "Claude runs npm test, then yarn test, then finds it is pnpm",
-        "after": "CLAUDE.md says: use pnpm; tests: make test"
-      }
-    },
     "overlong": {
       "feature": "/clear",
       "how": "Start fresh for each new task; /resume brings the old one back",

@@ -1,4 +1,4 @@
-# Metric tightening plan (43 sub-parameters, now 42: C2 retired)
+# Metric tightening plan (43 sub-parameters, now 41: C2 and C6 retired)
 
 21 Dec 2026. The working plan for tightening every sub-parameter in
 [parameters-9-main-43-sub.md](parameters-9-main-43-sub.md), one at a time, before and while refactoring the `usage-coach` skill.
@@ -78,7 +78,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | C3 | Change size | J + E | Done (21 Dec) |
 | C4 | Checked changes | J + E | Done (22 Dec) |
 | C5 | Ended green | J + E | Done (22 Dec) |
-| C6 | Tool errors | E | Not started |
+| C6 | Tool errors | — | Retired (22 Dec) |
 | X1 | Overlong sessions | E | Not started (also: flag several tasks in one chat, from P1) |
 | X2 | Cold restarts | E | Not started |
 | X3 | Cache breaks | E | Not started |
@@ -364,6 +364,15 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 21; review version stays 4 |
 | Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5, C1, C3 and C4 give the same results). **16 of 16 tasks with a check ended green: 100%, Advanced** (the probe's 17th task was the scratchpad one C4 also leaves out). Month: 212 of 656 checks now read as failed (none did before); per chat 32 of 34 ended green. Side effect: R2 Time to result counts the first *passing* check, so a piped failing check no longer ends the clock early; the month's median moved from 12.8 to 13.3 minutes, same level. R2 is tightened on its own later |
 | Today (22 Dec, code only) | Month: 34 of 34 chats ended green, 100%, because no piped check could fail. Reading the output: 31 of 34 chats, 91% (the ballpark chat ended on "1 warning, 1 error"). Probe per task on the sample: 17 of 17, 100% |
+
+### C6 · Tool errors (retired 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| What it was | Tool calls that came back with an error, out of all tool calls (main chat). Bands under 5% / 5% to 15%. Tip: put the project's commands in CLAUDE.md |
+| Real-log check (22 Dec) | Month: 229 of 11,518 calls, 2.0%, Advanced. Most errors were not about the project's setup: shell commands that ended in an error (147, including failing tests, which C5 counts), the person saying no or auto mode refusing (33), app and browser tools (about 60), and edit before read (14, the guard behind C2). Errors a CLAUDE.md line would prevent (command not found, missing module, wrong file or option): 11 of 8,468 shell commands, 0.1% |
+| Why retired | Narrowed to setup errors it would nearly always read Advanced, and each such error costs one retry that Claude usually fixes in its next command: seconds, not minutes, for anyone. Keeping CLAUDE.md useful is already measured by M1 to M5, which are tied to real lost time (corrections and repeated rules) |
+| Removed | The metric, its guide entry and demo text, and the log reader's tool call and tool error counts, which nothing else used. The other IDs are not renumbered |
 
 ### C2 · Explore before edit (retired 21 Dec 2026)
 

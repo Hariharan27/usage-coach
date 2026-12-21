@@ -1,4 +1,4 @@
-# Claude Usage Coach: parameters (9 main, 42 sub)
+# Claude Usage Coach: parameters (9 main, 41 sub)
 
 17 Dec 2026, updated 21 Dec as each metric is tightened (see [metric-tightening-plan.md](metric-tightening-plan.md)). Draft agreed in discussion; bars marked *proposed* are new and are checked in discovery.
 
@@ -13,14 +13,14 @@
 |---|---|---|
 | 1 | Prompting | 6 |
 | 2 | Steering | 5 |
-| 3 | Planning and checking | 5 |
+| 3 | Planning and checking | 4 |
 | 4 | Context | 6 |
 | 5 | Project memory | 5 |
 | 6 | Automation and model | 5 |
 | 7 | Results | 2 |
 | 8 | Safety (gate) | 4 |
 | 9 | Delivery (DORA) | 4 |
-| | **Total** | **42** (C2 retired on 21 Dec) |
+| | **Total** | **41** (C2 retired on 21 Dec, C6 on 22 Dec) |
 
 ---
 
@@ -68,9 +68,10 @@
 | C3 | Change size | Tasks changing 15 or more files | Logs · J + E | Over 20% | 5% to 20% | Under 5% *(proposed)* | "Plan it, then do step 1 only": smaller, safer changes |
 | C4 | Checked changes | Tasks changing code where a test, lint or build ran after the last code change (running the changed script alone doesn't count) | Logs · J + E | Under 30% | 30% to under 60% | 60% or more | "…then run the tests and show me", then add a hook |
 | C5 | Ended green | Of tasks with a check, those where the last check passed (a failure counts when the command or its output shows one) | Logs · J + E | Under 60% | 60% to under 85% | 85% or more *(proposed)* | Don't stop on a failing check; ask Claude to fix it before you finish |
-| C6 | Tool errors | Tool calls that failed: wrong command, missing file, failed build | Logs · E | Over 15% | 5% to 15% | Under 5% *(proposed)* | Put the project's commands in CLAUDE.md ("use pnpm", "tests: `make test`") |
 
-C2 *Explore before edit* (edited files that Claude read first) was retired on 21 Dec 2026: Claude Code's Edit tool already refuses to change a file it hasn't read, so it measured a built-in guard, not a habit. Looking before building is covered by C1 and P2. The other IDs are not renumbered.
+C2 *Explore before edit* (edited files that Claude read first) was retired on 21 Dec 2026: Claude Code's Edit tool already refuses to change a file it hasn't read, so it measured a built-in guard, not a habit. Looking before building is covered by C1 and P2.
+
+C6 *Tool errors* (tool calls that failed) was retired on 22 Dec 2026: most failed calls were not about the project's setup (failing tests, which C5 counts, the person saying no, and app tools), and the setup errors a CLAUDE.md line would prevent cost one quick retry. Keeping CLAUDE.md useful is covered by M1 to M5. The other IDs are not renumbered.
 
 ## 4. Context: what Claude carries in the chat
 

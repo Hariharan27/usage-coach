@@ -8,13 +8,13 @@ Private coaching on how you use Claude Code. Usage Coach reads your own Claude C
 - the **best Claude feature** for each one, how to use it, and a link to the Claude docs
 - a separate **metric and feature guide** (`usage-coach-guide.html`, next to the report): what each metric measures and why it matters, and what its best feature is, with its pros and a before-and-after example. Click ⓘ next to any metric to open it. It holds nothing about you, so you can share it with your team
 
-It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 42 things, grouped into 9 cards:
+It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 41 things, grouped into 9 cards:
 
 | Card | What it looks at |
 | --- | --- |
 | **Prompting** (6) | Goal stated, context given, definition of done, example shown, bundled asks, long pastes |
 | **Steering** (5) | Corrections per task, long loops, early stops, correction quality, fresh restart |
-| **Planning and checking** (5) | Plan before big changes, change size, checked changes, ended green, tool errors |
+| **Planning and checking** (4) | Plan before big changes, change size, checked changes, ended green |
 | **Context** (6) | Overlong sessions, cold restarts, cache breaks, cache efficiency, unused MCP servers, side work delegated |
 | **Project memory** (5) | CLAUDE.md coverage, CLAUDE.md health, kept up to date, repeated instructions, repeated mistakes |
 | **Automation and model** (5) | Power features used, repeated steps, skills and hooks in use, headless runs, model fit |

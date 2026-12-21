@@ -259,7 +259,7 @@ class WorkWatch:
         self.first_edit_at: int | None = None
         self.last_edit_at: int | None = None
         self.checks: list[dict[str, Any]] = []
-        self.tool_calls = self.tool_errors = self.searches = self.headless_runs = self.skills_run = 0
+        self.searches = self.headless_runs = self.skills_run = 0
         self.skills_used: list[str] = []  # skill names, so the report can tell the person's own skills from built-in ones
         self.delegated = False
         self.widest_search = 0  # the most searches one request of the person's needed
@@ -394,8 +394,6 @@ class WorkWatch:
 
     def _result(self, part: dict[str, Any]) -> None:
         failed = part.get("is_error") is True
-        self.tool_calls += 1
-        self.tool_errors += failed
         call = part.get("tool_use_id")
         if not isinstance(call, str):
             return
@@ -418,8 +416,6 @@ class WorkWatch:
             "lastEditAt": self.last_edit_at,
             "checks": [dict(check) for check in self.checks],
             "commits": [when for when, passed in self._commits if passed],
-            "toolCalls": self.tool_calls,
-            "toolErrors": self.tool_errors,
             "searches": self.searches,
             "widestSearch": self.widest_search,
             "widestSearchAt": self.widest_search_at,
