@@ -9,7 +9,7 @@ from unittest import mock
 from helpers import MINUTE, human, record, reply, tool, typed_skill
 
 from usage_coach import work
-from usage_coach.work import CHECK, WorkWatch
+from usage_coach.work import CHECK, WorkWatch, is_code
 
 START = 1796115600000  # 1 December 2026
 
@@ -74,6 +74,37 @@ class Edits(unittest.TestCase):
     def test_no_edits(self):
         summary = watch(tool(START, "Read", file_path="a.py"), reply(START, "done"))
         self.assertEqual((summary["edited"], summary["firstEditAt"], summary["lastEditAt"]), ([], None, None))
+
+
+class CodeAndChecks(unittest.TestCase):
+    """When each message's round last changed a code file, and when its tests, lints and builds ran."""
+
+    def run_log(self, *timed):
+        watcher, requests = WorkWatch(), []
+        for at, item in timed:
+            for one in item if isinstance(item, list) else [item]:
+                watcher.see(one, at)
+                if one.get("origin") == {"kind": "human"}:
+                    requests.append(watcher.typed(at))
+        return requests
+
+    def test_only_program_files_are_code(self):
+        for path in ("a.py", "src/App.TSX", "db/schema.sql", "run.sh", "x.go"):
+            with self.subTest(path):
+                self.assertTrue(is_code(path))
+        for path in ("README.md", "page.html", "site.css", "package.json", "ci.yaml", "notes.txt", "Makefile"):
+            with self.subTest(path):
+                self.assertFalse(is_code(path))
+
+    def test_each_round_keeps_its_last_code_change_and_its_checks(self):
+        first, second = self.run_log(
+            (START, human(START, "fix it")), (START + 1, tool(START + 1, "Edit", file_path="/w/a.py")),
+            (START + 2, tool(START + 2, "Bash", command="python3 -m pytest -q")), (START + 3, tool(START + 3, "Edit", file_path="/w/b.ts")),
+            (START + 4, tool(START + 4, "Edit", file_path="/w/README.md")),
+            (START + 5, human(START + 5, "now the docs")), (START + 6, tool(START + 6, "Write", file_path="/w/guide.md")),
+            (START + 7, tool(START + 7, "Bash", command="python3 gen.py")))
+        self.assertEqual((first["codeChangedAt"], first["checkedAt"]), (START + 3, [START + 2]), "a doc change after the code doesn't move it")
+        self.assertEqual((second["codeChangedAt"], second["checkedAt"]), (None, []), "running a script is not a check")
 
 
 class Planning(unittest.TestCase):
@@ -206,7 +237,7 @@ class RequestWork(unittest.TestCase):
         request = watcher.typed(START)
         self.feed(watcher, tool(START, "Grep", pattern="x"), bash(START, "rg foo"), tool(START, "Glob", pattern="*.py"),
                   tool(START, "Read", file_path="/a.py"), tool(START, "Grep", pattern="y"))
-        self.assertEqual(request, {"files": True, "opened": True, "searchesFirst": 3, "edited": [], "plan": False},
+        self.assertEqual(request, {"files": True, "opened": True, "searchesFirst": 3, "edited": [], "plan": False, "codeChangedAt": None, "checkedAt": []},
                          "the search after the file was opened doesn't count")
 
     def test_each_message_starts_its_own_record(self):
@@ -217,7 +248,7 @@ class RequestWork(unittest.TestCase):
         self.feed(watcher, reply(START + MINUTE, "Done"))
         self.assertEqual((first["files"], first["searchesFirst"]), (True, 0))
         self.assertEqual(first["edited"], ["/a.py"])
-        self.assertEqual(second, {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": False}, "an answer with no tools did no file work")
+        self.assertEqual(second, {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": False, "codeChangedAt": None, "checkedAt": []}, "an answer with no tools did no file work")
 
     def test_shell_commands_open_or_search(self):
         for command, expected in (("cat src/a.py", (True, True, 0)), ("grep -r foo src", (True, False, 1)), ("ls", (False, False, 0)),

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 19  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21. 19: Change size per task (2026-12-21)
+METRIC_VERSION = 20  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21. 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -156,9 +156,10 @@ METRICS = (
     _percent("changeSize", "Change size", PLANNING, "Tasks changing 15 or more files",
              "Tasks that changed 15 or more files, out of all tasks that changed a file. A task runs from its first message to the next "
              "task in the chat; which requests start a task comes from Claude's review.", "Saves time", 5, 20, strict=True, ease=0.7, mixed=True),
-    _percent("checkedChanges", "Checked changes", PLANNING, "Sessions where a check ran after the last change",
-             "Sessions that changed a file and ran a test, lint, type check or build after the last change, out of all sessions that changed a file.",
-             "Saves time", 60, 30, higher=True, ease=0.7),
+    _percent("checkedChanges", "Checked changes", PLANNING, "Tasks changing code where a check ran after the last change",
+             "Tasks that changed a code file and ran a test, lint, type check or build after the last code change, out of all tasks that "
+             "changed a code file. Docs, pages and settings files don't count. Which requests start a task comes from Claude's review.",
+             "Saves time", 60, 30, higher=True, ease=0.7, mixed=True),
     _percent("endedGreen", "Ended green", PLANNING, "Sessions whose last check passed",
              "Sessions where the last test, lint, type check or build passed, out of all sessions that ran one.", "Saves time", 85, 60, higher=True, ease=0.7),
     _percent("toolErrors", "Tool errors", PLANNING, "Tool calls that failed",

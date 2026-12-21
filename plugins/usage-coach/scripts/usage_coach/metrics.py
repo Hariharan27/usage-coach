@@ -13,6 +13,7 @@ from .logs import Session, is_list
 from .redact import snippet
 from .review import REPEATS, Chat, Item
 from .setup import HOOKS, MAX_LINES, MCP, Setup, is_connector
+from .work import is_code
 
 MINUTE_MS = 60 * 1000
 HABIT_CHATS = 2
@@ -213,11 +214,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     reread_total = sum(tokens * later for tokens, later in (reread(session, turn) for session, turn in pasted))
     edited = [session for session in sessions if work[session].get("edited")]
 
-    def checked(session: Session) -> bool:
-        last = work[session].get("lastEditAt") or 0
-        return any(check["at"] > last for check in work[session].get("checks", []))
-
-    unchecked = [session for session in edited if not checked(session)]
     with_checks = [session for session in sessions if work[session].get("checks")]
     red = [session for session in with_checks if not work[session]["checks"][-1]["passed"]]
     calls = sum(work[session].get("toolCalls", 0) for session in sessions)
@@ -252,10 +248,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                        + (f": about {reread_total:,} tokens in all. Most of that comes from the cache, which costs less than new input, "
                           "but it still fills the chat." if reread_total else "."),
                        [paste_found(session, turn) for session, turn in pasted]),
-        "checkedChanges": (len(edited), _percent(len(edited) - len(unchecked), len(edited)), share(unchecked),
-                           f"In {len(unchecked)} of {len(edited)} sessions with changes, no test, lint or build ran after the last change.",
-                           [Evidence(_item_at(session, work[session].get("lastEditAt"), by_turn),
-                                     "Claude changed files here, and no test, lint or build ran after the last change.") for session in unchecked]),
         "endedGreen": (len(with_checks), _percent(len(with_checks) - len(red), len(with_checks)), share(red),
                        f"In {len(red)} of {len(with_checks)} sessions with a check, the last check failed.",
                        [Evidence(_item_at(session, work[session]["checks"][-1]["at"], by_turn), "The last check in this chat failed.") for session in red]),
@@ -434,11 +426,17 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
 
     big: list[tuple[Item, int, bool]] = []  # each big task, the files it changed, and whether it was planned
     changing: list[tuple[Item, int]] = []  # each task that changed a file, and how many
+    coding: list[tuple[Item, int, bool]] = []  # each task that changed code, its code files, and whether a check ran after the last change
     for task, _ in tasks:
         turns = task_turns(task)
         changed = {path for turn in turns for path in turn.work.get("edited", [])}
         if changed:
             changing.append((task, len(changed)))
+        code_changes = [turn.work["codeChangedAt"] for turn in turns if turn.work.get("codeChangedAt") is not None]
+        if code_changes:
+            last = max(code_changes)
+            checked = any(at > last for turn in turns for at in turn.work.get("checkedAt", []))
+            coding.append((task, len({path for path in changed if is_code(path)}), checked))
         if len(changed) >= BIG_CHANGE:
             first = next(index for index, turn in enumerate(turns) if turn.work.get("edited"))
             planned = first > 0 or any(turn.work.get("plan") for turn in turns[:first + 1])
@@ -465,6 +463,22 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         times = corrected_on[task]
         after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
         return Evidence(task, f"This task changed {files} files in one go, which is hard to check.{after}", cost=files)
+
+    # Checked changes: a task that changed code was checked when a test, lint, type check or build ran after its last code change,
+    # before the next task. Running the changed script alone shows it runs, not that the change is right, so it doesn't count.
+    unchecked = [(task, files) for task, files, checked in coding if not checked]
+    checked_tasks = [task for task, _, checked in coding if checked]
+    checks_why = (f"In {len(unchecked)} of the {_plural(len(coding), 'task')} that changed code, no test, lint or build ran after the last change.")
+    if min(len(checked_tasks), len(unchecked)) >= COMPARE_MINIMUM:
+        without, with_check = (sum(corrected_on[task] for task in found) / len(found) for found in ([task for task, _ in unchecked], checked_tasks))
+        if without > with_check:
+            checks_why += f" Those needed {without:.1f} corrections each on average, against {with_check:.1f} when the change was checked."
+
+    def left_unchecked(task: Item, files: int) -> Evidence:
+        times = corrected_on[task]
+        after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
+        return Evidence(task, f"Claude changed {_plural(files, 'code file')} in this task, and no test, lint or build ran after the last change.{after}",
+                        cost=files)
 
     loops_why = f"{len(loops)} of the {_plural(len(tasks), 'task')} you started needed {LOOP_CORRECTIONS} or more corrections."
     if loops:
@@ -554,6 +568,8 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         "correctionsPerSession": (len(tasks), len(owned) * PER_TASKS / len(tasks) if tasks else None, share(corrected_tasks), corrections_why,
                                   [corrected_task(task) for task in corrected_tasks]),
         "longLoops": (len(tasks), _percent(len(loops), len(tasks)), share(loops), loops_why, [looping_task(task) for task in loops]),
+        "checkedChanges": (len(coding), _percent(len(checked_tasks), len(coding)), share([task for task, _ in unchecked]), checks_why,
+                           [left_unchecked(task, files) for task, files in unchecked]),
         "changeSize": (len(changing), _percent(len(large), len(changing)), share([task for task, _ in large]), size_why,
                        [changed_in_one_go(task, files) for task, files in large]),
         "planFirst": (len(big), _percent(len(big) - len(at_once), len(big)), share([task for task, _ in at_once]), plan_why,

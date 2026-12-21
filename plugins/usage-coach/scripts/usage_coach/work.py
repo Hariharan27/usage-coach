@@ -197,10 +197,20 @@ def _is_headless(words: list[str]) -> bool:
             and "/insights" not in words)
 
 
+# Program files: a test, lint or build can check a change to one. Docs, pages, styles and settings files are left out.
+CODE_FILES = frozenset({".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".java", ".kt", ".scala", ".go", ".rs", ".swift", ".cs",
+                        ".rb", ".php", ".c", ".cc", ".cpp", ".h", ".hpp", ".sql", ".sh", ".vue", ".svelte", ".dart"})
+
+
+def is_code(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in CODE_FILES
+
+
 def new_request(planning: bool = False) -> dict[str, Any]:
     """What Claude did for one message of the person's, before the next one: whether it worked on files, the searches before
-    it first opened one, the files it changed (`edited`), and whether plan mode was on before its first change (`plan`)."""
-    return {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": planning}
+    it first opened one, the files it changed (`edited`), whether plan mode was on before its first change (`plan`), when it
+    last changed a code file (`codeChangedAt`, or None) and when a test, lint, type check or build ran (`checkedAt`)."""
+    return {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": planning, "codeChangedAt": None, "checkedAt": []}
 
 
 class WorkWatch:
@@ -306,6 +316,8 @@ class WorkWatch:
         self.last_edit_at = at
         if path not in self.edited:
             self.edited.append(path)
+        if is_code(path):
+            self.request["codeChangedAt"] = at
         if path not in self.request["edited"]:
             self.request["edited"].append(path)
 
@@ -320,6 +332,7 @@ class WorkWatch:
         if any(CHECK.match(" ".join(words)) for words in segments):
             check = {"at": at, "passed": False}
             self.checks.append(check)
+            self.request["checkedAt"].append(at)
             if call:
                 self._waiting[call] = check
         if any(_git(words)[0] == "commit" for words in segments):

@@ -475,7 +475,7 @@ ADVICE: dict[str, dict[str, object]] = {
         "steps": ["Ask for a plan with numbered steps.", "Say: do step 1 only, then stop.", "Review and commit each step."]},
     "checkedChanges": {
         "tip": "Ask Claude to run the tests after its last change.",
-        "detail": "Some chats ended with changes that no test, lint or build had checked.",
+        "detail": "Some tasks ended with code changes that no test, lint or build had checked.",
         "steps": ["End your request with: then run the tests and show me.", "Add a hook that runs the tests after edits."]},
     "endedGreen": {
         "tip": "Don't finish on a failing check: ask Claude to fix it first.",

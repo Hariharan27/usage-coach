@@ -76,7 +76,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | C1 | Plan before big changes | J + E | Done (21 Dec) |
 | C2 | Explore before edit | — | Retired (21 Dec) |
 | C3 | Change size | J + E | Done (21 Dec) |
-| C4 | Checked changes | E | Not started |
+| C4 | Checked changes | J + E | Done (22 Dec) |
 | C5 | Ended green | E | Not started |
 | C6 | Tool errors | E | Not started |
 | X1 | Overlong sessions | E | Not started (also: flag several tasks in one chat, from P1) |
@@ -328,6 +328,24 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 19; review version stays 4 |
 | Real-log check (21 Dec) | Sample, 0 tokens: **1 of 21 tasks that changed files was large: 4.8%, Advanced** (the proposal's quick count said 1 of 19, 5.3%; the report finds 2 more small tasks). The large one: "lets create a react package…", 40 files, 1 correction. Per chat the same sample was 2 of 8, 25%, Basic. C1 is unchanged at 43% |
 | Today (21 Dec, code only) | Month: 7 of 43 chats, 16%, Practicing. The 103-file chat was built "one step at a time" over 62 messages, and the 22-file chat held 13 tasks |
+
+### C4 · Checked changes (agreed 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Unit | A task (P1's task lines) that changed a code file. Its work runs from its first message to the next task in the chat, as in C1 and C3. Was: a whole chat that changed any file |
+| Code file | A program file: `.py .ts .tsx .js .jsx .mjs .cjs .java .kt .scala .go .rs .swift .cs .rb .php .c .cc .cpp .h .hpp .sql .sh .vue .svelte .dart`. Docs, HTML pages, CSS, JSON and YAML don't count, because no test applies to them |
+| Checked | A test, lint, type check or build (the existing CHECK pattern) ran after the task's last code change, before the next task. Running the changed script itself does not count: it shows the file runs, not that the change is right (agreed 22 Dec; counting it would give 94% on the sample, close to always) |
+| Value | Checked tasks ÷ tasks that changed code. Higher is better |
+| Bands | Unchanged: Advanced 60% or more, Practicing 30% to under 60%, Basic under 30% |
+| Minimum | 5 tasks that changed code |
+| Source | Logs for changes and checks, Claude's review for where tasks start (J + E, mixed) |
+| Why | "In 7 of the 17 tasks that changed code, no test, lint or build ran after the last change." Plus, with 5 or more tasks on each side and only when worse: "Those needed X corrections each on average, against Y when the change was checked." |
+| Evidence | The task's first message: "Claude changed N code files in this task, and no test, lint or build ran after the last change. You then corrected Claude N times on this task." Most code files first (cost = code files) |
+| Logs | Each message now keeps when its round last changed a code file (`codeChangedAt`) and when checks ran in it (`checkedAt`). Needs a new collect (no tokens) |
+| Version | Metric version 20; review version stays 4 |
+| Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5, C1 and C3 give the same results). **9 of 15 tasks that changed code were checked: 60%, Advanced** (just on the line). The probe said 10 of 17, 59%: it also counted two tasks whose code was in Claude's scratchpad, which the log reader leaves out as not project work (one was "we have 35 right…", which changed `gen_35.py` there). Unchecked, most code files first: the word-choice branch (5), "run the ai service alone with synthetic request…" (3), "check the ballpark game…" (3), "include yes or no as well in self assessment…" (2), "short demo video…" (1), "add the devils advocate…" (1). Too few for a cost line |
+| Today (22 Dec, code only) | Month: 16 of 43 chats, 37%. 14 of the 27 misses changed only docs, and others ran tests and then changed a doc (one chat ran 162 checks). Code only, per chat: 19 of 26, 73%. Probe per task on the sample: 10 of 17, 59%, Practicing |
 
 ### C2 · Explore before edit (retired 21 Dec 2026)
 

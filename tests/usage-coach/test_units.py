@@ -991,16 +991,21 @@ class PlanningCard(unittest.TestCase):
 
     @staticmethod
     def planned(rounds, review=None):
-        """A chat whose rounds changed files: each round is (number of files, plan mode on before its first change). Files are
-        named by round, so no two rounds change the same file."""
+        """A chat whose rounds changed files: each round is (number of files, plan mode on before its first change), optionally
+        followed by when a check ran ("after" or "before" the round's last change, or None) and the files' extension (".py" by
+        default). Files are named by round, so no two rounds change the same file."""
         return rounds, review or make_review()
 
     def plan_results(self, *chats, metric="planFirst"):
         sessions = []
         for index, (rounds, _) in enumerate(chats):
             session = make_session(f"s{index}", [f"s{index}{letter}" for letter in "abcd"[:len(rounds)]])
-            for number, (turn, (files, plan)) in enumerate(zip(session.turns, rounds)):
-                turn.work = {"files": bool(files), "opened": bool(files), "searchesFirst": 0, "edited": [f"/w/r{number}f{i}.py" for i in range(files)], "plan": plan}
+            for number, (turn, (files, plan, *more)) in enumerate(zip(session.turns, rounds)):
+                check, extension = (more + [None, ".py"][len(more):])[:2]
+                changed_at = START + number * MINUTE + 1 if files and extension == ".py" else None
+                turn.work = {"files": bool(files), "opened": bool(files), "searchesFirst": 0, "edited": [f"/w/r{number}f{i}{extension}" for i in range(files)],
+                             "plan": plan, "codeChangedAt": changed_at,
+                             "checkedAt": {"after": [START + number * MINUTE + 2], "before": [START + number * MINUTE]}.get(check, [])}
             sessions.append(session)
         chats_ = chats_from(sessions)
         analysis = analyse(chats_, reviews_for(chats_, [review for _, review in chats]), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
@@ -1065,13 +1070,35 @@ class PlanningCard(unittest.TestCase):
         too_few = size(*[self.planned([(15, False)])] * 4, self.planned([(0, False)]))
         self.assertEqual((too_few.value, too_few.level), (100, None), "4 tasks that changed files are too few")
 
-    def test_checked_changes_look_at_chats_that_changed_something(self):
-        checked = {"checks": [{"at": START + 30 * MINUTE, "passed": True}]}
-        early = {"checks": [{"at": START, "passed": True}]}  # before the last change, so it checked nothing
-        works = [self.edits(15, **checked), self.edits(1, **checked), self.edits(1, **early)] + [self.edits(1)] * 2 + [{}] * 5
-        results = self.results(works)
-        self.assertEqual((results["checkedChanges"].value, results["checkedChanges"].level["name"]), (40, "Practicing"))
-        self.assertEqual(len(results["checkedChanges"].evidence), 3)
+    def test_checked_changes_are_counted_per_task_on_code(self):
+        def checks(*chats):
+            return self.plan_results(*chats, metric="checkedChanges")
+
+        result = checks(
+            self.planned([(2, False, "after")]),  # checked
+            self.planned([(1, False, "before")]),  # the check ran before the change, so it checked nothing
+            self.planned([(1, False), (0, False, "after")]),  # checked in a later message of the same task
+            self.planned([(1, False), (1, False, "after")], make_review(tasks=[("s3b", True)])),  # two tasks: only the second checked
+            self.planned([(3, False, None, ".md")]),  # docs only: not counted
+            self.planned([(4, False), (0, False)], make_review(corrections=[("s5b", True)])),  # unchecked, then corrected
+            self.planned([(1, False, "after")]))
+        self.assertEqual((round(result.value, 1), result.goal["now"], result.level["name"]), (57.1, "57%", "Practicing"))
+        self.assertEqual(result.why, "In 3 of the 7 tasks that changed code, no test, lint or build ran after the last change.")
+        self.assertEqual([found.item.turn.id for found in result.evidence][0], "s5a", "most code files first")
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s1a", "s3a", "s5a"])
+        self.assertEqual(result.evidence[0].happened, "Claude changed 4 code files in this task, and no test, lint or build ran after the last change. "
+                                                      "You then corrected Claude 1 time on this task.")
+        self.assertEqual(result.metric.source, "Claude's review of each chat, together with what your logs show")
+
+    def test_checked_changes_compare_corrections_and_need_5_tasks(self):
+        checked = [self.planned([(1, False, "after")])] * 5
+        unchecked = [self.planned([(1, False), (0, False)], make_review(corrections=[(f"s{i}b", True)])) for i in range(5, 10)]
+        result = self.plan_results(*checked, *unchecked, metric="checkedChanges")
+        self.assertTrue(result.why.endswith(" Those needed 1.0 corrections each on average, against 0.0 when the change was checked."), result.why)
+        result = self.plan_results(*checked[:4], self.planned([(0, False)]), *unchecked, metric="checkedChanges")
+        self.assertNotIn("on average", result.why, "4 checked tasks are too few to compare")
+        too_few = self.plan_results(*checked[:4], self.planned([(2, False, None, ".html")]), metric="checkedChanges")
+        self.assertEqual((too_few.value, too_few.level), (100, None), "4 tasks that changed code are too few")
 
     def test_ended_green_uses_the_last_check_of_each_chat(self):
         green, red = {"checks": [{"at": START, "passed": False}, {"at": START + MINUTE, "passed": True}]}, {"checks": [{"at": START, "passed": True}, {"at": START + MINUTE, "passed": False}]}
