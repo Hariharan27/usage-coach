@@ -206,11 +206,49 @@ def is_code(path: str) -> bool:
     return os.path.splitext(path)[1].lower() in CODE_FILES
 
 
+# A failing test run, lint or build, as its output says it. A command piped through `tail` or `grep` returns no error even when
+# its tests fail, so the output is read as well. Counts of zero ("0 failed", "Found 0 errors") are not failures.
+FAILURE = re.compile(
+    r"""
+    \b[1-9]\d*\ (?:failed|failures?|errors?)\b
+  | ^(?:FAILED|FAIL)\b
+  | \berror\ TS\d+
+  | \bTests?:\s+[1-9]\d*\ failed
+  | ^npm\ ERR!
+  | \bBUILD\ FAILURE\b
+  | ^error(?:\[E\d+\])?:\ (?:could\ not\ compile|aborting)
+  | ^Traceback\ \(most\ recent\ call\ last\)
+    """,
+    re.VERBOSE | re.MULTILINE,
+)
+FAILURE_LIMIT = 80  # characters of the failure line kept for the report
+
+
+def failure_in(text: str) -> str | None:
+    """The first line of a check's output that shows it failed, cut short, or None when the output shows no failure."""
+    found = FAILURE.search(text)
+    if not found:
+        return None
+    start = text.rfind("\n", 0, found.start()) + 1
+    end = text.find("\n", found.end())
+    line = text[start:end if end >= 0 else len(text)].strip()
+    return line if len(line) <= FAILURE_LIMIT else line[:FAILURE_LIMIT - 1].rstrip() + "…"
+
+
+def _result_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(part["text"] for part in content if isinstance(part, dict) and isinstance(part.get("text"), str))
+    return ""
+
+
 def new_request(planning: bool = False) -> dict[str, Any]:
     """What Claude did for one message of the person's, before the next one: whether it worked on files, the searches before
     it first opened one, the files it changed (`edited`), whether plan mode was on before its first change (`plan`), when it
-    last changed a code file (`codeChangedAt`, or None) and when a test, lint, type check or build ran (`checkedAt`)."""
-    return {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": planning, "codeChangedAt": None, "checkedAt": []}
+    last changed a code file (`codeChangedAt`, or None) and the tests, lints, type checks and builds it ran (`checks`: when, whether
+    each passed, and the line that showed a failure)."""
+    return {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": planning, "codeChangedAt": None, "checks": []}
 
 
 class WorkWatch:
@@ -330,9 +368,9 @@ class WorkWatch:
     def _bash(self, command: str, call: str | None, at: int) -> None:
         segments = _segments(command)
         if any(CHECK.match(" ".join(words)) for words in segments):
-            check = {"at": at, "passed": False}
+            check = {"at": at, "passed": False}  # until its result comes back
             self.checks.append(check)
-            self.request["checkedAt"].append(at)
+            self.request["checks"].append(check)  # the same record, so its result shows in both
             if call:
                 self._waiting[call] = check
         if any(_git(words)[0] == "commit" for words in segments):
@@ -363,7 +401,10 @@ class WorkWatch:
             return
         check = self._waiting.pop(call, None)
         if isinstance(check, dict):
-            check["passed"] = not failed
+            says = failure_in(_result_text(part.get("content")))
+            check["passed"] = not failed and says is None
+            if says:
+                check["says"] = says
         commit = self._waiting.pop(f"commit:{call}", None)
         if isinstance(commit, list):
             commit[1] = not failed

@@ -53,11 +53,11 @@ def reply(at, text):
     return record("assistant", at, message={"role": "assistant", "content": [{"type": "text", "text": text}]})
 
 
-def tool(at, name, failed=False, **given):
-    """A tool call and its result."""
+def tool(at, name, failed=False, said="x", **given):
+    """A tool call and its result; `said` is the result's text, or a list of its parts."""
     call = f"call-{next(_ids)}"
     return [record("assistant", at, message={"role": "assistant", "content": [{"type": "tool_use", "id": call, "name": name, "input": given}]}),
-            record("user", at, message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": call, "is_error": failed, "content": "x"}]})]
+            record("user", at, message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": call, "is_error": failed, "content": said}]})]
 
 
 def request(at, read=0, written=0, fresh=0, model="big-model", name=None, **fields):

@@ -9,7 +9,7 @@ from unittest import mock
 from helpers import MINUTE, human, record, reply, tool, typed_skill
 
 from usage_coach import work
-from usage_coach.work import CHECK, WorkWatch, is_code
+from usage_coach.work import CHECK, WorkWatch, failure_in, is_code
 
 START = 1796115600000  # 1 December 2026
 
@@ -103,8 +103,31 @@ class CodeAndChecks(unittest.TestCase):
             (START + 4, tool(START + 4, "Edit", file_path="/w/README.md")),
             (START + 5, human(START + 5, "now the docs")), (START + 6, tool(START + 6, "Write", file_path="/w/guide.md")),
             (START + 7, tool(START + 7, "Bash", command="python3 gen.py")))
-        self.assertEqual((first["codeChangedAt"], first["checkedAt"]), (START + 3, [START + 2]), "a doc change after the code doesn't move it")
-        self.assertEqual((second["codeChangedAt"], second["checkedAt"]), (None, []), "running a script is not a check")
+        self.assertEqual((first["codeChangedAt"], first["checks"]), (START + 3, [{"at": START + 2, "passed": True}]), "a doc change after the code doesn't move it")
+        self.assertEqual((second["codeChangedAt"], second["checks"]), (None, []), "running a script is not a check")
+
+    def test_a_check_fails_when_its_output_says_so_even_through_a_pipe(self):
+        def last(said, failed=False):
+            [request] = self.run_log((START, human(START, "test it")), (START + 1, tool(START + 1, "Bash", failed=failed, said=said, command="pytest -q | tail -3")))
+            return request["checks"][-1]
+
+        self.assertEqual(last("4 failed, 668 passed, 1 warning in 3.77s"), {"at": START + 1, "passed": False, "says": "4 failed, 668 passed, 1 warning in 3.77s"})
+        self.assertEqual(last([{"type": "text", "text": "ok\nFAILED tests/test_a.py::test_one - assert 1 == 2"}])["says"], "FAILED tests/test_a.py::test_one - assert 1 == 2")
+        self.assertEqual(last("x", failed=True), {"at": START + 1, "passed": False}, "a failed command fails without a line to show")
+        self.assertEqual(last("724 passed in 4.34s"), {"at": START + 1, "passed": True})
+
+    def test_failure_lines(self):
+        for text in ("1 failed, 42 passed in 0.14s", "1 warning, 1 error in 1.15s", "src/a.tsx(115,33): error TS2322: Type 'x'",
+                     "Tests:       2 failed, 10 passed, 12 total", "npm ERR! code ELIFECYCLE", "[INFO] BUILD FAILURE", "FAIL\tgithub.com/x/y\t0.2s",
+                     "error[E0308]: mismatched types\nerror: could not compile `app`", "Traceback (most recent call last):\n  File \"a.py\"",
+                     "FAILED (failures=2)", "✖ 3 problems (3 errors, 0 warnings)"):
+            with self.subTest(text):
+                self.assertIsNotNone(failure_in(text))
+        for text in ("12 passed in 0.5s", "0 failed", "Found 0 errors. Watching for file changes.", "Success: no issues found in 3 source files",
+                     "All checks passed!", "BUILD SUCCESS", "ok  \tgithub.com/x/y\t0.2s", "test_error_handling PASSED", ""):
+            with self.subTest(text):
+                self.assertIsNone(failure_in(text))
+        self.assertEqual(len(failure_in("1 failed " + "x" * 200)), 80, "a long line is cut short")
 
 
 class Planning(unittest.TestCase):
@@ -237,7 +260,7 @@ class RequestWork(unittest.TestCase):
         request = watcher.typed(START)
         self.feed(watcher, tool(START, "Grep", pattern="x"), bash(START, "rg foo"), tool(START, "Glob", pattern="*.py"),
                   tool(START, "Read", file_path="/a.py"), tool(START, "Grep", pattern="y"))
-        self.assertEqual(request, {"files": True, "opened": True, "searchesFirst": 3, "edited": [], "plan": False, "codeChangedAt": None, "checkedAt": []},
+        self.assertEqual(request, {"files": True, "opened": True, "searchesFirst": 3, "edited": [], "plan": False, "codeChangedAt": None, "checks": []},
                          "the search after the file was opened doesn't count")
 
     def test_each_message_starts_its_own_record(self):
@@ -248,7 +271,7 @@ class RequestWork(unittest.TestCase):
         self.feed(watcher, reply(START + MINUTE, "Done"))
         self.assertEqual((first["files"], first["searchesFirst"]), (True, 0))
         self.assertEqual(first["edited"], ["/a.py"])
-        self.assertEqual(second, {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": False, "codeChangedAt": None, "checkedAt": []}, "an answer with no tools did no file work")
+        self.assertEqual(second, {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": False, "codeChangedAt": None, "checks": []}, "an answer with no tools did no file work")
 
     def test_shell_commands_open_or_search(self):
         for command, expected in (("cat src/a.py", (True, True, 0)), ("grep -r foo src", (True, False, 1)), ("ls", (False, False, 0)),

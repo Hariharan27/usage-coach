@@ -77,7 +77,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | C2 | Explore before edit | — | Retired (21 Dec) |
 | C3 | Change size | J + E | Done (21 Dec) |
 | C4 | Checked changes | J + E | Done (22 Dec) |
-| C5 | Ended green | E | Not started |
+| C5 | Ended green | J + E | Done (22 Dec) |
 | C6 | Tool errors | E | Not started |
 | X1 | Overlong sessions | E | Not started (also: flag several tasks in one chat, from P1) |
 | X2 | Cold restarts | E | Not started |
@@ -346,6 +346,24 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 20; review version stays 4 |
 | Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5, C1 and C3 give the same results). **9 of 15 tasks that changed code were checked: 60%, Advanced** (just on the line). The probe said 10 of 17, 59%: it also counted two tasks whose code was in Claude's scratchpad, which the log reader leaves out as not project work (one was "we have 35 right…", which changed `gen_35.py` there). Unchecked, most code files first: the word-choice branch (5), "run the ai service alone with synthetic request…" (3), "check the ballpark game…" (3), "include yes or no as well in self assessment…" (2), "short demo video…" (1), "add the devils advocate…" (1). Too few for a cost line |
 | Today (22 Dec, code only) | Month: 16 of 43 chats, 37%. 14 of the 27 misses changed only docs, and others ran tests and then changed a doc (one chat ran 162 checks). Code only, per chat: 19 of 26, 73%. Probe per task on the sample: 10 of 17, 59%, Practicing |
+
+### C5 · Ended green (agreed 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Unit | A task (P1's task lines) in which a test, lint, type check or build ran, from its first message to the next task, as in C1, C3 and C4. Was: a whole chat |
+| Failed | The command returned an error, **or** its output shows failures: a nonzero "N failed" or "N errors", a line starting `FAILED`, `error TS…`, "Tests: N failed", `npm ERR!`, `BUILD FAILURE`, `FAIL` (go, jest), `error[` / "error: could not compile" (cargo), or a Python traceback. "0 failed" and "Found 0 errors" are not failures. Was: only a command error, which piping through `tail` or `grep` hides (229 of 852 checks in the month failed and counted as passed) |
+| Ended green | The task's last check passed |
+| Value | Tasks that ended green ÷ tasks with a check. Higher is better |
+| Bands | Unchanged: Advanced 85% or more, Practicing 60% to under 85%, Basic under 60% |
+| Minimum | 5 tasks with a check |
+| Source | Logs for checks, Claude's review for where tasks start (J + E, mixed) |
+| Why | "In 1 of the 17 tasks with a check, the last check failed and the task ended there." |
+| Evidence | The task's first message: "The last check failed: 1 failed, 42 passed. The task ended there. You then corrected Claude N times on this task." The quoted line is the first failure line of the output, cut to 80 characters; "The last check failed." when only the command error shows. Newest first |
+| Logs | Each check keeps whether it passed and, when it failed, that line (`says`). Each message keeps its checks (`checks`, replacing C4's `checkedAt`). Needs a new collect (no tokens) |
+| Version | Metric version 21; review version stays 4 |
+| Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5, C1, C3 and C4 give the same results). **16 of 16 tasks with a check ended green: 100%, Advanced** (the probe's 17th task was the scratchpad one C4 also leaves out). Month: 212 of 656 checks now read as failed (none did before); per chat 32 of 34 ended green. Side effect: R2 Time to result counts the first *passing* check, so a piped failing check no longer ends the clock early; the month's median moved from 12.8 to 13.3 minutes, same level. R2 is tightened on its own later |
+| Today (22 Dec, code only) | Month: 34 of 34 chats ended green, 100%, because no piped check could fail. Reading the output: 31 of 34 chats, 91% (the ballpark chat ended on "1 warning, 1 error"). Probe per task on the sample: 17 of 17, 100% |
 
 ### C2 · Explore before edit (retired 21 Dec 2026)
 

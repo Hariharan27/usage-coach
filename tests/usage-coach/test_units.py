@@ -992,8 +992,8 @@ class PlanningCard(unittest.TestCase):
     @staticmethod
     def planned(rounds, review=None):
         """A chat whose rounds changed files: each round is (number of files, plan mode on before its first change), optionally
-        followed by when a check ran ("after" or "before" the round's last change, or None) and the files' extension (".py" by
-        default). Files are named by round, so no two rounds change the same file."""
+        followed by when a check ran ("after" or "before" the round's last change, "red" for a failing one after it, or None) and
+        the files' extension (".py" by default). Files are named by round, so no two rounds change the same file."""
         return rounds, review or make_review()
 
     def plan_results(self, *chats, metric="planFirst"):
@@ -1005,7 +1005,9 @@ class PlanningCard(unittest.TestCase):
                 changed_at = START + number * MINUTE + 1 if files and extension == ".py" else None
                 turn.work = {"files": bool(files), "opened": bool(files), "searchesFirst": 0, "edited": [f"/w/r{number}f{i}{extension}" for i in range(files)],
                              "plan": plan, "codeChangedAt": changed_at,
-                             "checkedAt": {"after": [START + number * MINUTE + 2], "before": [START + number * MINUTE]}.get(check, [])}
+                             "checks": {"after": [{"at": START + number * MINUTE + 2, "passed": True}],
+                                        "before": [{"at": START + number * MINUTE, "passed": True}],
+                                        "red": [{"at": START + number * MINUTE + 2, "passed": False, "says": "1 failed, 42 passed"}]}.get(check, [])}
             sessions.append(session)
         chats_ = chats_from(sessions)
         analysis = analyse(chats_, reviews_for(chats_, [review for _, review in chats]), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
@@ -1100,11 +1102,34 @@ class PlanningCard(unittest.TestCase):
         too_few = self.plan_results(*checked[:4], self.planned([(2, False, None, ".html")]), metric="checkedChanges")
         self.assertEqual((too_few.value, too_few.level), (100, None), "4 tasks that changed code are too few")
 
-    def test_ended_green_uses_the_last_check_of_each_chat(self):
-        green, red = {"checks": [{"at": START, "passed": False}, {"at": START + MINUTE, "passed": True}]}, {"checks": [{"at": START, "passed": True}, {"at": START + MINUTE, "passed": False}]}
-        result = self.results([green] * 4 + [red] + [{}] * 5)["endedGreen"]
+    def test_ended_green_uses_the_last_check_of_each_task(self):
+        def green(*chats):
+            return self.plan_results(*chats, metric="endedGreen")
+
+        result = green(
+            self.planned([(1, False, "red"), (1, False, "after")]),  # failed, then fixed: green
+            self.planned([(1, False, "after"), (0, False, "red")], make_review(corrections=[("s1b", True)])),  # ended red, then corrected
+            self.planned([(1, False, "red"), (0, False, "after")], make_review(tasks=[("s2b", True)])),  # two tasks: the first ended red
+            self.planned([(2, False)]),  # no check: not counted
+            *[self.planned([(1, False, "after")])] * 4)
+        self.assertEqual((round(result.value, 1), result.goal["now"], result.level["name"]), (75.0, "75%", "Practicing"))
+        self.assertEqual(result.why, "In 2 of the 8 tasks with a check, the last check failed and the task ended there.")
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s1a", "s2a"])
+        self.assertIn("The last check failed: 1 failed, 42 passed. The task ended there. You then corrected Claude 1 time on this task.",
+                      [found.happened for found in result.evidence])
+        self.assertEqual(result.metric.source, "Claude's review of each chat, together with what your logs show")
+
+    def test_ended_green_without_a_failure_line_and_with_too_few_tasks(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a"]) for i in range(5)]
+        for index, session in enumerate(sessions):
+            session.turns[0].work = {"edited": [], "plan": False, "codeChangedAt": None, "checks": [{"at": START, "passed": index > 0}]}
+        chats = chats_from(sessions)
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * 5), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        result = {found.metric.id: found for found in analysis.results}["endedGreen"]
         self.assertEqual((result.value, result.level["name"]), (80, "Practicing"))
-        self.assertEqual(result.evidence[0].happened, "The last check in this chat failed.")
+        self.assertEqual(result.evidence[0].happened, "The last check failed. The task ended there.")
+        too_few = self.plan_results(*[self.planned([(1, False, "red")])] * 4, self.planned([(1, False)]), metric="endedGreen")
+        self.assertEqual((too_few.value, too_few.level), (0, None), "4 tasks with a check are too few")
 
     def test_tool_errors_are_a_share_of_all_tool_calls(self):
         result = self.results([{"toolCalls": 100, "toolErrors": 3}, {"toolCalls": 100, "toolErrors": 9}, {"toolCalls": 0}] + [{}] * 2)["toolErrors"]

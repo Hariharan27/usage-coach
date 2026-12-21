@@ -214,8 +214,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     reread_total = sum(tokens * later for tokens, later in (reread(session, turn) for session, turn in pasted))
     edited = [session for session in sessions if work[session].get("edited")]
 
-    with_checks = [session for session in sessions if work[session].get("checks")]
-    red = [session for session in with_checks if not work[session]["checks"][-1]["passed"]]
     calls = sum(work[session].get("toolCalls", 0) for session in sessions)
     errors = sum(work[session].get("toolErrors", 0) for session in sessions)
     failing = [session for session in sessions if work[session].get("toolErrors", 0) >= MANY_ERRORS]
@@ -248,9 +246,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                        + (f": about {reread_total:,} tokens in all. Most of that comes from the cache, which costs less than new input, "
                           "but it still fills the chat." if reread_total else "."),
                        [paste_found(session, turn) for session, turn in pasted]),
-        "endedGreen": (len(with_checks), _percent(len(with_checks) - len(red), len(with_checks)), share(red),
-                       f"In {len(red)} of {len(with_checks)} sessions with a check, the last check failed.",
-                       [Evidence(_item_at(session, work[session]["checks"][-1]["at"], by_turn), "The last check in this chat failed.") for session in red]),
         "toolErrors": (calls, _percent(errors, calls), share(failing), f"{errors} of {calls} tool calls failed, such as a wrong command or a missing file.",
                        [Evidence(first(session), f"{work[session]['toolErrors']} of {work[session]['toolCalls']} tool calls failed in this chat.") for session in failing]),
         "sideWork": (len(wide), _percent(len(wide) - len(alone), len(wide)), share(alone),
@@ -427,15 +422,19 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     big: list[tuple[Item, int, bool]] = []  # each big task, the files it changed, and whether it was planned
     changing: list[tuple[Item, int]] = []  # each task that changed a file, and how many
     coding: list[tuple[Item, int, bool]] = []  # each task that changed code, its code files, and whether a check ran after the last change
+    last_checks: list[tuple[Item, dict[str, Any]]] = []  # each task that ran a check, and its last check
     for task, _ in tasks:
         turns = task_turns(task)
         changed = {path for turn in turns for path in turn.work.get("edited", [])}
         if changed:
             changing.append((task, len(changed)))
+        ran = [check for turn in turns for check in turn.work.get("checks", [])]
+        if ran:
+            last_checks.append((task, max(ran, key=lambda check: check["at"])))
         code_changes = [turn.work["codeChangedAt"] for turn in turns if turn.work.get("codeChangedAt") is not None]
         if code_changes:
             last = max(code_changes)
-            checked = any(at > last for turn in turns for at in turn.work.get("checkedAt", []))
+            checked = any(check["at"] > last for turn in turns for check in turn.work.get("checks", []))
             coding.append((task, len({path for path in changed if is_code(path)}), checked))
         if len(changed) >= BIG_CHANGE:
             first = next(index for index, turn in enumerate(turns) if turn.work.get("edited"))
@@ -473,6 +472,17 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         without, with_check = (sum(corrected_on[task] for task in found) / len(found) for found in ([task for task, _ in unchecked], checked_tasks))
         if without > with_check:
             checks_why += f" Those needed {without:.1f} corrections each on average, against {with_check:.1f} when the change was checked."
+
+    # Ended green: the last test, lint, type check or build of a task passed. A failure counts when the command failed or its
+    # output said so, since a check piped through tail or grep reports no error of its own.
+    red = [(task, check) for task, check in last_checks if not check["passed"]]
+    green_why = f"In {len(red)} of the {_plural(len(last_checks), 'task')} with a check, the last check failed and the task ended there."
+
+    def ended_red(task: Item, check: dict[str, Any]) -> Evidence:
+        times = corrected_on[task]
+        after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
+        said = f": {check['says']}" if check.get("says") else ""
+        return Evidence(task, f"The last check failed{said}. The task ended there.{after}")
 
     def left_unchecked(task: Item, files: int) -> Evidence:
         times = corrected_on[task]
@@ -570,6 +580,8 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         "longLoops": (len(tasks), _percent(len(loops), len(tasks)), share(loops), loops_why, [looping_task(task) for task in loops]),
         "checkedChanges": (len(coding), _percent(len(checked_tasks), len(coding)), share([task for task, _ in unchecked]), checks_why,
                            [left_unchecked(task, files) for task, files in unchecked]),
+        "endedGreen": (len(last_checks), _percent(len(last_checks) - len(red), len(last_checks)), share([task for task, _ in red]), green_why,
+                       [ended_red(task, check) for task, check in red]),
         "changeSize": (len(changing), _percent(len(large), len(changing)), share([task for task, _ in large]), size_why,
                        [changed_in_one_go(task, files) for task, files in large]),
         "planFirst": (len(big), _percent(len(big) - len(at_once), len(big)), share([task for task, _ in at_once]), plan_why,

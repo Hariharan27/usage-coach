@@ -67,7 +67,7 @@
 | C1 | Plan before big changes | Tasks changing 4 or more files where plan mode was on, or Claude first answered without changing anything | Logs · J + E | Under 25% | 25% to under 50% | 50% or more | Shift+Tab for plan mode, correct the plan, then let Claude edit |
 | C3 | Change size | Tasks changing 15 or more files | Logs · J + E | Over 20% | 5% to 20% | Under 5% *(proposed)* | "Plan it, then do step 1 only": smaller, safer changes |
 | C4 | Checked changes | Tasks changing code where a test, lint or build ran after the last code change (running the changed script alone doesn't count) | Logs · J + E | Under 30% | 30% to under 60% | 60% or more | "…then run the tests and show me", then add a hook |
-| C5 | Ended green | Of sessions with a check, those where the last check passed | Logs · E | Under 60% | 60% to under 85% | 85% or more *(proposed)* | Don't stop on a failing check; ask Claude to fix it before you finish |
+| C5 | Ended green | Of tasks with a check, those where the last check passed (a failure counts when the command or its output shows one) | Logs · J + E | Under 60% | 60% to under 85% | 85% or more *(proposed)* | Don't stop on a failing check; ask Claude to fix it before you finish |
 | C6 | Tool errors | Tool calls that failed: wrong command, missing file, failed build | Logs · E | Over 15% | 5% to 15% | Under 5% *(proposed)* | Put the project's commands in CLAUDE.md ("use pnpm", "tests: `make test`") |
 
 C2 *Explore before edit* (edited files that Claude read first) was retired on 21 Dec 2026: Claude Code's Edit tool already refuses to change a file it hasn't read, so it measured a built-in guard, not a habit. Looking before building is covered by C1 and P2. The other IDs are not renumbered.
