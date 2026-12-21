@@ -8,6 +8,34 @@ Written 22 Dec 2026 at the end of the session that finished Steering (S1–S5), 
 
 Tightening every sub-parameter in [parameters-9-main-43-sub.md](parameters-9-main-43-sub.md) so that each is measurable, explainable and backed by the person's own history: a number from a known source, a fixed rule, a level band, a cost ("what it cost you"), and a real example. The plan, the spec of every finished metric and the status table are in [metric-tightening-plan.md](metric-tightening-plan.md). Two metrics were retired (C2, C6), so the list is now **41**; the other IDs are not renumbered.
 
+## The product
+
+**Usage Coach** is a Claude Code plugin (in `plugins/usage-coach/`). It reads a person's own Claude Code logs on their computer (`~/.claude/projects/*/*.jsonl`), has Claude review their chats against a short guide, and opens a private HTML report. The report groups the metrics into 9 cards (Prompting, Steering, Planning and checking, Context, Project memory, Automation and model, Results, Safety, Delivery). Each metric shows a level (Basic, Practicing, Advanced), a target, why it matters for this person, their own examples, and a tip. See [the plugin README](../plugins/usage-coach/README.md).
+
+The user runs it on their own logs, and we tighten each metric so that its number, its "why" and its examples are true to what happened in their chats.
+
+**Methods** (see the plan's spec template): **E** is an exact count from the logs, in code, with no token cost. **H** is a rule in code. **J** is a question Claude answers while reviewing a chat; the answer is saved and reused.
+
+## Where the code is
+
+Run everything from `usage-coach/` (the git repo, inside `/Users/ideas2it/Documents/Claude Usage Coach/`).
+
+| Part | File |
+|---|---|
+| Metric definitions: name, card, counted text, bands, `mixed`, `METRIC_VERSION` | `plugins/usage-coach/scripts/usage_coach/goals.py` (`METRICS`) |
+| Numbers, why text and examples | `plugins/usage-coach/scripts/usage_coach/metrics.py`: `_from_reviews` (anything per task or using the review), `_from_work` (per chat, from what Claude did), `_count` (simple per-chat counts) |
+| Reading the logs | `logs.py` (chats, messages, compactions, cache), `work.py` (files, plan mode, checks, commits per message), `safety.py`, `setup.py` (CLAUDE.md, MCP servers, skills, hooks), `delivery.py` (git) |
+| Chat review: pages, review lines, `REVIEW_VERSION` (4) | `review.py`, and the guide Claude reads in `plugins/usage-coach/skills/usage-coach/` (`SKILL.md`, `reference/review-guide.md`) |
+| Report page | `report.py` (`REWRITE` lists the metrics whose examples get a "better" rewrite) |
+| Feature guide text for each metric | `plugins/usage-coach/data/feature-guide.json` |
+| Demo person used by the tests | `tools/demo_persona.py` (`test_demo.py` checks each card's planned level) |
+| Tests | `tests/usage-coach/` (`test_units.py` for metrics, `test_work.py` for the log reader, `test_flow.py` checks the docs and README match `METRICS`) |
+| Docs kept in step | `docs/parameters-9-main-43-sub.md` (one row per metric; the file name still says 43), `plugins/usage-coach/README.md` (card list), `CLAUDE.md` |
+
+**Changing a metric usually touches:** its entry in `goals.py`, its code in `metrics.py` (and `work.py`/`logs.py` when it needs new log fields, which means a re-collect), its tests, its row in the parameters doc, its spec in the plan, and `METRIC_VERSION`. **Retiring a metric** also touches `feature-guide.json`, the demo persona, the README card list, the counts in the parameters doc and `CLAUDE.md`, and the count tests in `test_units.py`.
+
+Instructions that apply: `usage-coach/CLAUDE.md` ("production grade with tests", follow the plan) and `/Users/ideas2it/Documents/Claude Usage Coach/CLAUDE.md`, which is outside the repo ("Always write production grade files. when you write something ask questions if you are not sure.").
+
 ## How we work (agreed with the user)
 
 1. **One metric at a time.** First show how it is counted today and what the user's real logs say, using code only (no review run). Then propose the change as a short "today vs after the change" table with examples from the user's own chats. Judge by impact, not presence.
