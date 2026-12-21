@@ -95,25 +95,43 @@ class Edits(unittest.TestCase):
 
     def test_no_edits(self):
         summary = watch(tool(START, "Read", file_path="a.py"), reply(START, "done"))
-        self.assertEqual((summary["edited"], summary["firstEditAt"], summary["lastEditAt"], summary["planBeforeEdit"]), ([], None, None, False))
+        self.assertEqual((summary["edited"], summary["firstEditAt"], summary["lastEditAt"]), ([], None, None))
 
 
 class Planning(unittest.TestCase):
-    def test_plan_permission_mode_before_edit(self):
-        summary = watch(human(START, "plan it", permissionMode="plan"), tool(START, "Edit", file_path="a.py"))
-        self.assertTrue(summary["planBeforeEdit"])
+    """Whether plan mode was on before the first change of each message's round. Records are fed as the log reader does: a
+    typed message is seen first, then starts its own request."""
 
-    def test_exit_plan_mode_tool_before_edit(self):
-        summary = watch(tool(START, "ExitPlanMode", plan="steps"), tool(START, "Edit", file_path="a.py"))
-        self.assertTrue(summary["planBeforeEdit"])
+    def run_log(self, *items):
+        watcher, requests = WorkWatch(), []
+        for item in items:
+            for one in item if isinstance(item, list) else [item]:
+                watcher.see(one, START)
+                if one.get("origin") == {"kind": "human"}:
+                    requests.append(watcher.typed(START, planning=one.get("permissionMode") == "plan"))
+        return requests
 
-    def test_plan_only_after_first_edit(self):
-        summary = watch(tool(START, "Write", file_path="a.py"), tool(START, "EnterPlanMode"), human(START, "x", permissionMode="plan"),
-                        tool(START, "Edit", file_path="a.py"))
-        self.assertFalse(summary["planBeforeEdit"])
+    def test_a_message_typed_in_plan_mode_plans_its_own_round_only(self):
+        first, second = self.run_log(human(START, "look around"), reply(START, "ok"), human(START, "plan it", permissionMode="plan"),
+                                     tool(START, "Edit", file_path="a.py"))
+        self.assertEqual((first["plan"], second["plan"], second["edited"]), (False, True, ["a.py"]))
 
-    def test_plan_without_any_edit(self):
-        self.assertFalse(watch(human(START, "x", permissionMode="plan"))["planBeforeEdit"])
+    def test_plan_mode_tools_and_results_before_the_first_change(self):
+        [request] = self.run_log(human(START, "go"), tool(START, "ExitPlanMode", plan="steps"), tool(START, "Edit", file_path="a.py"))
+        self.assertTrue(request["plan"])
+        planned_result = [dict(one, permissionMode="plan") for one in tool(START, "Read", file_path="a.py")]
+        [request] = self.run_log(human(START, "go"), planned_result, tool(START, "Edit", file_path="a.py"))
+        self.assertTrue(request["plan"], "a tool result logged in plan mode")
+
+    def test_plan_mode_after_the_first_change_does_not_count(self):
+        [request] = self.run_log(human(START, "go"), tool(START, "Write", file_path="a.py"), tool(START, "EnterPlanMode"),
+                                 tool(START, "Edit", file_path="b.py"))
+        self.assertEqual((request["plan"], request["edited"]), (False, ["a.py", "b.py"]))
+
+    def test_each_round_lists_its_own_files_once(self):
+        first, second = self.run_log(human(START, "a"), tool(START, "Edit", file_path="a.py"), tool(START, "Edit", file_path="./a.py"),
+                                     human(START, "b"), tool(START, "Write", file_path="b.py"), tool(START, "Edit", file_path="a.py"))
+        self.assertEqual((first["edited"], second["edited"]), (["a.py"], ["b.py", "a.py"]))
 
 
 class Checks(unittest.TestCase):
@@ -210,7 +228,8 @@ class RequestWork(unittest.TestCase):
         request = watcher.typed(START)
         self.feed(watcher, tool(START, "Grep", pattern="x"), bash(START, "rg foo"), tool(START, "Glob", pattern="*.py"),
                   tool(START, "Read", file_path="/a.py"), tool(START, "Grep", pattern="y"))
-        self.assertEqual(request, {"files": True, "opened": True, "searchesFirst": 3}, "the search after the file was opened doesn't count")
+        self.assertEqual(request, {"files": True, "opened": True, "searchesFirst": 3, "edited": [], "plan": False},
+                         "the search after the file was opened doesn't count")
 
     def test_each_message_starts_its_own_record(self):
         watcher = WorkWatch()
@@ -219,7 +238,8 @@ class RequestWork(unittest.TestCase):
         second = watcher.typed(START + MINUTE)
         self.feed(watcher, reply(START + MINUTE, "Done"))
         self.assertEqual((first["files"], first["searchesFirst"]), (True, 0))
-        self.assertEqual(second, {"files": False, "opened": False, "searchesFirst": 0}, "an answer with no tools did no file work")
+        self.assertEqual(first["edited"], ["/a.py"])
+        self.assertEqual(second, {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": False}, "an answer with no tools did no file work")
 
     def test_shell_commands_open_or_search(self):
         for command, expected in (("cat src/a.py", (True, True, 0)), ("grep -r foo src", (True, False, 1)), ("ls", (False, False, 0)),
@@ -324,9 +344,13 @@ class Robustness(unittest.TestCase):
     def test_sidechain_records_are_ignored(self):
         side = [dict(one, isSidechain=True) for one in tool(START, "Edit", file_path="a.py") + bash(START, "git push -f")]
         side.append(dict(human(START, "x", permissionMode="plan"), isSidechain=True))
-        summary = watch(side, tool(START, "Agent", prompt="x"))
+        watcher = WorkWatch()
+        request = watcher.typed(START)
+        for one in [*side, *tool(START, "Agent", prompt="x")]:
+            watcher.see(one, START)
+        summary = watcher.summary()
         self.assertEqual((summary["edited"], summary["destructive"], summary["toolCalls"]), ([], [], 1))
-        self.assertFalse(summary["planBeforeEdit"])
+        self.assertEqual((request["edited"], request["plan"]), ([], False))
 
     def test_a_part_with_only_settings_or_sudo_is_no_command(self):
         # Found in real logs: once VAR=x, sudo and env are dropped, nothing is left of the part.
@@ -357,7 +381,7 @@ class Robustness(unittest.TestCase):
     def test_summary_keys_and_json(self):
         summary = at_times((START, human(START, "go", permissionMode="plan")), (START + MINUTE, tool(START, "Read", file_path="a.py")),
                            (START + 2 * MINUTE, tool(START, "Edit", file_path="a.py")), (START + 3 * MINUTE, bash(START, "pytest && git commit -m x")))
-        self.assertEqual(set(summary), {"edited", "editedExisting", "readFirst", "planBeforeEdit", "firstEditAt", "lastEditAt", "checks",
+        self.assertEqual(set(summary), {"edited", "editedExisting", "readFirst", "firstEditAt", "lastEditAt", "checks",
                                         "editedInGit", "commits", "toolCalls", "toolErrors", "searches", "widestSearch", "widestSearchAt", "delegated", "destructive",
                                         "headlessRuns", "skillsRun", "skillsUsed"})
         self.assertEqual(json.loads(json.dumps(summary)), summary)

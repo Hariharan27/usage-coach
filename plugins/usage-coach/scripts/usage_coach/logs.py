@@ -329,7 +329,7 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
                 watches.cache.compacted()
             watches.cache.see(record, at, in_period)
             if kind == "turn":
-                request = watches.work.typed(at)
+                request = watches.work.typed(at, planning=record.get("permissionMode") == "plan")
                 # Reading and typing time before a message belongs to that message.
                 current = Turn(uuid if isinstance(uuid, str) and uuid else f"{session.id}:{at}", at, text, before, interrupted, gap,
                                pointed=points_to_source(text), pasted=is_paste(text), work=request)

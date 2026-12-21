@@ -64,7 +64,7 @@
 
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
-| C1 | Plan before big changes | Sessions changing 4 or more files that started in plan mode | Logs · E | Under 25% | 25% to under 50% | 50% or more | Shift+Tab for plan mode, correct the plan, then let Claude edit |
+| C1 | Plan before big changes | Tasks changing 4 or more files where plan mode was on, or Claude first answered without changing anything | Logs · J + E | Under 25% | 25% to under 50% | 50% or more | Shift+Tab for plan mode, correct the plan, then let Claude edit |
 | C2 | Explore before edit | Edited files that Claude read first | Logs · E | Under 50% | 50% to under 80% | 80% or more *(proposed)* | "Read @payments/ and explain the flow first" |
 | C3 | Change size | Sessions changing 15 or more files | Insights · E | Over 20% | 5% to 20% | Under 5% *(proposed)* | "Plan it, then do step 1 only": smaller, safer changes |
 | C4 | Checked changes | Sessions with edits where a test, lint or build ran after the last edit | Logs · E | Under 30% | 30% to under 60% | 60% or more | "…then run the tests and show me", then add a hook |

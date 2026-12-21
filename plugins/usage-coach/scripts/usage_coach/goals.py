@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 16  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task (2026-12-21)
+METRIC_VERSION = 17  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task (2026-12-21)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -149,9 +149,10 @@ METRICS = (
             "project within 30 minutes), out of those and the tasks that got a 3rd correction. Corrections come from Claude's review.",
             50, 25, higher=True),
     # Planning and checking
-    _percent("planFirst", "Plan before big changes", PLANNING, "Sessions changing 4 or more files that started with a plan",
-             "Sessions that changed 4 or more files and used plan mode before the first change, out of all sessions that changed 4 or more files.",
-             "Saves time", 50, 25, higher=True, ease=0.7),
+    _percent("planFirst", "Plan before big changes", PLANNING, "Tasks changing 4 or more files that started with a plan",
+             "Requests that start a new task (the tasks Goal stated counts) whose work changed 4 or more files, where before the first change "
+             "plan mode was on or Claude first answered without changing anything, out of all such tasks. Which requests start a task "
+             "comes from Claude's review.", "Saves time", 50, 25, higher=True, ease=0.7, mixed=True),
     _percent("exploreFirst", "Explore before edit", PLANNING, "Edited files that Claude read first",
              "Existing files Claude read before its first change to them, out of all existing files it changed. New files don't count.",
              "Saves time", 80, 50, higher=True, ease=0.7),

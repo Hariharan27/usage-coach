@@ -198,9 +198,10 @@ def _is_headless(words: list[str]) -> bool:
             and "/insights" not in words)
 
 
-def new_request() -> dict[str, Any]:
-    """What Claude did for one message of the person's, before the next one."""
-    return {"files": False, "opened": False, "searchesFirst": 0}
+def new_request(planning: bool = False) -> dict[str, Any]:
+    """What Claude did for one message of the person's, before the next one: whether it worked on files, the searches before
+    it first opened one, the files it changed (`edited`), and whether plan mode was on before its first change (`plan`)."""
+    return {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": planning}
 
 
 class WorkWatch:
@@ -210,7 +211,6 @@ class WorkWatch:
         self.edited: list[str] = []
         self.edited_existing: list[str] = []
         self.read_first: list[str] = []
-        self.plan_before_edit = False
         self.first_edit_at: int | None = None
         self.last_edit_at: int | None = None
         self.checks: list[dict[str, Any]] = []
@@ -230,7 +230,6 @@ class WorkWatch:
         self._created: set[str] = set()  # files this chat wrote whole, which Claude knows and which didn't exist before
         self._cwd = ""  # the folder the chat runs in, for relative paths in shell commands
         self._typed = TypedSkills()
-        self._planned = False
         self._waiting: dict[str, dict[str, Any] | list[Any]] = {}  # tool call id -> the check or commit waiting for its result
 
     def _skill(self, name: str | None) -> None:
@@ -238,11 +237,17 @@ class WorkWatch:
         if name and name.strip().lstrip("/") not in self.skills_used:
             self.skills_used.append(name.strip().lstrip("/"))
 
-    def typed(self, at: int) -> dict[str, Any]:
-        """The person sent a message: a new request starts, so its searches are counted from zero. Returns its record."""
+    def typed(self, at: int, planning: bool = False) -> dict[str, Any]:
+        """The person sent a message: a new request starts, so its searches are counted from zero. `planning`: the message was
+        sent in plan mode. Returns its record."""
         self._burst, self._asked_at = 0, at
-        self.request = new_request()
+        self.request = new_request(planning)
         return self.request
+
+    def _plan_seen(self) -> None:
+        """Plan mode was on: it counts for this request if Claude has not changed a file for it yet."""
+        if not self.request["edited"]:
+            self.request["plan"] = True
 
     def _opened(self) -> None:
         """Claude opened or changed a file for the current request."""
@@ -260,13 +265,16 @@ class WorkWatch:
     def see(self, record: dict[str, Any], at: int) -> None:
         if not isinstance(record, dict) or record.get("isSidechain"):
             return
-        if record.get("permissionMode") == "plan":
-            self._planned = True
         if isinstance(record.get("cwd"), str) and record["cwd"].startswith("/"):
             self._cwd = record["cwd"]
         message = record.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         kind = record.get("type")
+        if record.get("permissionMode") == "plan":
+            # A typed message in plan mode belongs to the request it starts (see `typed`), not to the one before it.
+            result = kind == "user" and isinstance(content, list) and any(isinstance(part, dict) and part.get("type") == "tool_result" for part in content)
+            if kind != "user" or result:
+                self._plan_seen()
         typed = self._typed.see(record)
         if typed and COACH not in typed:
             self._skill(typed)
@@ -281,7 +289,7 @@ class WorkWatch:
 
     def _tool(self, name: str, given: dict[str, Any], call: Any, at: int) -> None:
         if name in _PLAN_TOOLS:
-            self._planned = True
+            self._plan_seen()
         elif name in _DELEGATES:
             self.delegated = True
         elif name in _SEARCH_TOOLS:
@@ -300,10 +308,12 @@ class WorkWatch:
         path = os.path.normpath(path)  # one file, however the path is written
         self._opened()
         if self.first_edit_at is None:
-            self.first_edit_at, self.plan_before_edit = at, self._planned
+            self.first_edit_at = at
         self.last_edit_at = at
         if path not in self.edited:
             self.edited.append(path)
+        if path not in self.request["edited"]:
+            self.request["edited"].append(path)
         if name not in _IN_PLACE:
             self._created.add(path)
         elif path not in self.edited_existing and path not in self._created:
@@ -365,7 +375,6 @@ class WorkWatch:
             "editedInGit": any(_in_git(os.path.dirname(path)) for path in self.edited if os.path.isabs(path)),
             "editedExisting": list(self.edited_existing),
             "readFirst": list(self.read_first),
-            "planBeforeEdit": self.plan_before_edit,
             "firstEditAt": self.first_edit_at,
             "lastEditAt": self.last_edit_at,
             "checks": [dict(check) for check in self.checks],

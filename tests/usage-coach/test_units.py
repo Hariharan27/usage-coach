@@ -208,6 +208,19 @@ class Safety(SandboxCase):
         self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).secret_files, session.secret_files)
 
 
+class PlanInLogs(SandboxCase):
+    def test_each_message_keeps_its_changed_files_and_plan_mode(self):
+        write_log(self.root, "a", [
+            human(START, "Look around"), *tool(START + 1, "Read", file_path="/w/a.py"), reply(START + 2, "Here is the approach."),
+            human(START + MINUTE, "Plan the change", permissionMode="plan"), *tool(START + MINUTE + 1, "ExitPlanMode", plan="steps"),
+            *tool(START + MINUTE + 2, "Edit", file_path="/w/a.py"), *tool(START + MINUTE + 3, "Write", file_path="/w/b.py"),
+            human(START + 2 * MINUTE, "Thanks")])
+        [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
+        self.assertEqual([(turn.work["edited"], turn.work["plan"]) for turn in session.turns],
+                         [([], False), (["/w/a.py", "/w/b.py"], True), ([], False)], "a message typed in plan mode plans its own round")
+        self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).turns[1].work["edited"], ["/w/a.py", "/w/b.py"])
+
+
 class Cache(SandboxCase):
     def read(self, *records, name="a"):
         write_log(self.root, name, records)
@@ -505,7 +518,7 @@ OWN_SKILL = "release-notes"  # a skill the person wrote, set up in every sample 
 
 def work_summary(**changes):
     """What WorkWatch.summary gives for a chat in which Claude did nothing, with `changes` on top."""
-    return {"edited": [], "editedExisting": [], "readFirst": [], "planBeforeEdit": False, "firstEditAt": None, "lastEditAt": None, "checks": [], "commits": [],
+    return {"edited": [], "editedExisting": [], "readFirst": [], "firstEditAt": None, "lastEditAt": None, "checks": [], "commits": [],
             "toolCalls": 0, "toolErrors": 0, "searches": 0, "delegated": False, "destructive": [], "headlessRuns": 0, "skillsRun": 0, "skillsUsed": [], **changes}
 
 
@@ -977,13 +990,51 @@ class PlanningCard(unittest.TestCase):
         files = [f"/w/f{i}.py" for i in range(count)]
         return {"edited": files, "editedExisting": files, "firstEditAt": START + MINUTE, "lastEditAt": START + 20 * MINUTE, **more}
 
-    def test_plan_before_big_changes_looks_only_at_chats_with_4_or_more_files(self):
-        works = [self.edits(4, planBeforeEdit=True)] * 2 + [self.edits(5)] * 3 + [self.edits(3)] * 5
-        result = self.results(works)["planFirst"]
+    @staticmethod
+    def planned(rounds, review=None):
+        """A chat whose rounds changed files: each round is (number of files, plan mode on before its first change). Files are
+        named by round, so no two rounds change the same file."""
+        return rounds, review or make_review()
+
+    def plan_results(self, *chats):
+        sessions = []
+        for index, (rounds, _) in enumerate(chats):
+            session = make_session(f"s{index}", [f"s{index}{letter}" for letter in "abcd"[:len(rounds)]])
+            for number, (turn, (files, plan)) in enumerate(zip(session.turns, rounds)):
+                turn.work = {"files": bool(files), "opened": bool(files), "searchesFirst": 0, "edited": [f"/w/r{number}f{i}.py" for i in range(files)], "plan": plan}
+            sessions.append(session)
+        chats_ = chats_from(sessions)
+        analysis = analyse(chats_, reviews_for(chats_, [review for _, review in chats]), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        return {result.metric.id: result for result in analysis.results}["planFirst"]
+
+    def test_plan_before_big_changes_is_counted_per_task(self):
+        result = self.plan_results(
+            self.planned([(4, False)]),  # changed at once
+            self.planned([(0, False), (4, False)]),  # talked first: planned
+            self.planned([(5, True)]),  # plan mode: planned
+            self.planned([(2, False), (2, False)]),  # 4 files over two rounds, changed at once
+            self.planned([(3, False)]),  # too small
+            self.planned([(2, False), (0, False), (2, False)], make_review(tasks=[("s5c", True)])),  # two tasks of 2 files each
+            self.planned([(6, False), (0, False)], make_review(corrections=[("s6b", True)])))  # changed at once, then corrected
         self.assertEqual((result.value, result.goal["now"], result.level["name"]), (40, "40%", "Practicing"))
-        self.assertEqual(len(result.evidence), 3)
-        self.assertEqual({found.item.turn.id for found in result.evidence}, {"s2a", "s3a", "s4a"}, "the message Claude was working on at its first change")
-        self.assertIn("In 3 of 5 sessions that changed 4 or more files", result.why)
+        self.assertEqual(result.why, "In 3 of the 5 tasks that changed 4 or more files, Claude began changing them at once, with no plan to look at first.")
+        self.assertEqual([found.item.turn.id for found in result.evidence][0], "s6a", "most files first")
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s0a", "s3a", "s6a"])
+        self.assertEqual(result.evidence[0].happened, "This task changed 6 files, and Claude began changing them at once, with no plan to look at first. "
+                                                      "You then corrected Claude 1 time on this task.")
+        self.assertEqual(result.metric.source, "Claude's review of each chat, together with what your logs show")
+
+    def test_plan_before_big_changes_compares_corrections_with_enough_on_each_side(self):
+        planned = [self.planned([(0, False), (4, False)])] * 5
+        at_once = [self.planned([(4, False), (0, False)], make_review(corrections=[(f"s{i}b", True)])) for i in range(5, 11)]
+        result = self.plan_results(*planned, *at_once)
+        self.assertTrue(result.why.endswith(" Those needed 1.0 corrections each on average, against 0.0 when you saw a plan first."), result.why)
+        result = self.plan_results(*planned[:4], self.planned([(1, False)]), *at_once)
+        self.assertNotIn("on average", result.why, "4 planned tasks are too few to compare")
+
+    def test_plan_before_big_changes_needs_5_big_tasks(self):
+        result = self.plan_results(*[self.planned([(4, False)])] * 4, self.planned([(1, False)]))
+        self.assertEqual((result.value, result.level), (0, None))
 
     def test_explore_before_edit_counts_existing_files(self):
         works = [self.edits(2, readFirst=["/w/f0.py", "/w/f1.py"])] * 4 + [self.edits(2, readFirst=["/w/f0.py"])]

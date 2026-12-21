@@ -45,6 +45,13 @@ Review-guide changes that need every chat read again. They wait until all the ju
 
 - **S4 (21 Dec):** give every message sent right after a stop (Esc or a refused tool) a `correction` line, `clear` or `vague`. Today such a message often has none, so S3 counts it as a redirect but S4 can't judge how clear it was.
 - **S5 (21 Dec):** drop the chat-level `restart: yes|no|none` line. S5 is now worked out from the correction lines and the chat times, so the line is read but not used.
+- **S1/S2 task grouping (21 Dec):** each `correction` line names the task it belongs to, e.g. `correction 9: clear, task 1`. Today code gives a correction to the latest task started before it, so going back to an earlier task ("the login from before is still broken") charges the wrong task. Also count corrections in a continued chat that come before its first counted task, which are dropped today. Affects S1, S2, S3, S5 and P1's impact line (all use `_corrections_per_task`). **Verify at the end:** on the real-log sample, compare per-task corrections and loops before and after, and spot-check that each correction's task is right.
+
+## Later (lowest priority, after the review raise)
+
+Cost-only changes. They don't change any number, so they wait until every metric is tightened and the review raise is done and verified.
+
+- **Review only new messages (21 Dec):** today a chat's key is its first and last message ID, so a chat continued after a run gets a new key and is reviewed again in full (or its whole last part, for a long chat). Instead, keep the parts already reviewed with their keys and answers, and put only the new messages in a new part, with the last few earlier messages shown as context (as long chats are split today). Also drop saved reviews that no longer match any chat, so `reviews.json` doesn't grow. Fits with the S1/S2 task-grouping fix, which lets a new correction name an earlier task. **Verify:** two runs in a row; the second reviews only the new messages and the old chats' numbers don't change.
 
 ## Order
 
@@ -66,7 +73,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | S3 | Early stops | J + E | Done (21 Dec) |
 | S4 | Correction quality | J | Done (21 Dec) |
 | S5 | Fresh restart | J + E | Done (21 Dec) — Steering card complete |
-| C1 | Plan before big changes | E | Not started |
+| C1 | Plan before big changes | J + E | Done (21 Dec) |
 | C2 | Explore before edit | E | Not started |
 | C3 | Change size | E | Not started |
 | C4 | Checked changes | E | Not started |
@@ -287,4 +294,21 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **0 stuck tasks: "Not enough data yet"** (unchanged; every chat's `restart:` answer was `none`). The one task with 2 corrections (the team email) ended its chat with no new chat in the same project, so it is left out. Month: 24 of 87 chats were followed by a new chat in the same project within 30 minutes. The yes and no paths are checked by the unit tests only |
 | Demo persona | Its two restarts were rewrites inside the same chat, which no longer count; each is now a new chat a few minutes later (18 sessions, was 16) |
 | Tests | 3rd correction is "no"; chat ended after the 2nd and a new chat in the same project within 30 minutes is "yes"; another project, a later start, a resumed chat, or more messages in the old chat are not; tasks with 2 corrections and nothing after are left out; examples quote the 3rd correction; cost line; not enough stuck tasks |
+
+### C1 · Plan before big changes (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: the files Claude changed after each message (Edit, MultiEdit, Write, NotebookEdit in the main chat), and whether plan mode was on (a plan-mode message, or the plan-mode tools) before a change in that round; P1's `task` lines |
+| Method | J + E: which messages start a task comes from the review; the rest is code. No new review question, so the review version stays 4 |
+| Unit and denominator | A request that starts a new task (as P1 counts them) whose work changed 4 or more files, counted from the task's first message up to the next task in the same chat. Was: a whole chat that changed 4 or more files |
+| Planned | Before the task's first change: plan mode was on, **or** "talked first": at least one message of the task got an answer with no file change, so the person saw the approach and replied before the changes began (decided 21 Dec). This also counts a task where Claude only asked a question first. Was: plan mode before the chat's first change, only |
+| Bands | Basic under 25% · Practicing 25% to under 50% · Advanced 50% or more (*proposed*), unchanged |
+| Minimum data | 5 big tasks |
+| Impact link | Corrections per big task (each correction belongs to the latest task before it): planned against changed at once; shown only with 5 or more on each side and when changed at once needed more |
+| Evidence | Each big task that was changed at once: the request, the files it changed and its corrections, most files first. The report rewrites it to ask for a plan first (`better` lines, as before) |
+| Logs | Each message's work now holds `edited` (the files changed in that round) and `plan` (plan mode before the round's first change). Older collected data has neither, so run collect again (no tokens; saved reviews are kept) |
+| Versions | Metric version raised to 17; review version stays 4 |
+| Real-log check (21 Dec) | Sample collected again (no tokens; all 10 saved reviews still match, and S1 to S5 give the same results). **3 of 7 big tasks planned: 43%, Practicing** (was 0% of 28 chats in the month, because only plan mode counted and it was used in 1 chat). All 3 talked first; none used plan mode. Changed at once: "lets create a react package…" (40 files, 1 correction), the word-choice branch (5), "can we do that with sample one" (4), "incorporate the communication game…" (4, 1 correction). Too few for a cost line. The month has 6 messages sent in plan mode |
+| Tests | Files and plan mode recorded per message, including a message typed in plan mode; a task's files counted up to the next task; plan mode or talking first counts as planned; small tasks left out; cost line rules; examples most files first; not enough big tasks |
 

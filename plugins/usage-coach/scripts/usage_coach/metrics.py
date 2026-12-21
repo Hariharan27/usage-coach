@@ -219,8 +219,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
 
     reread_total = sum(tokens * later for tokens, later in (reread(session, turn) for session, turn in pasted))
     edited = [session for session in sessions if work[session].get("edited")]
-    big = [session for session in edited if len(work[session]["edited"]) >= BIG_CHANGE]
-    unplanned = [session for session in big if not work[session].get("planBeforeEdit")]
     existing = sum(len(work[session].get("editedExisting", [])) for session in sessions)
     unread = {session: [path for path in work[session].get("editedExisting", []) if path not in work[session].get("readFirst", [])] for session in sessions}
     unread = {session: paths for session, paths in unread.items() if paths}
@@ -265,10 +263,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                        + (f": about {reread_total:,} tokens in all. Most of that comes from the cache, which costs less than new input, "
                           "but it still fills the chat." if reread_total else "."),
                        [paste_found(session, turn) for session, turn in pasted]),
-        "planFirst": (len(big), _percent(len(big) - len(unplanned), len(big)), share(unplanned),
-                      f"In {len(unplanned)} of {len(big)} sessions that changed {BIG_CHANGE} or more files, Claude started changing them without a plan.",
-                      [Evidence(_item_at(session, work[session].get("firstEditAt"), by_turn),
-                                f"Claude changed {len(work[session]['edited'])} files without a plan first.") for session in unplanned]),
         "exploreFirst": (existing, _percent(existing - sum(map(len, unread.values())), existing), share(unread),
                          f"Claude changed {_plural(sum(map(len, unread.values())), 'file')} it had not read first.",
                          [Evidence(_item_at(session, work[session].get("firstEditAt"), by_turn),
@@ -444,6 +438,40 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
                         f"{_minutes_text(minutes)} went on the corrections from here. A new chat with what you had learned is usually faster.",
                         cost=minutes)
 
+    # Plan before big changes: a task's work runs from its first message to the next task in the chat. A task that changed
+    # BIG_CHANGE or more files was planned when, before its first change, plan mode was on, or Claude answered one of its
+    # messages without changing anything, so the person saw the approach and replied before the changes began.
+    next_start: dict[Item, Item] = {}
+    for earlier, later in zip(tasks, tasks[1:]):
+        if earlier[0].session is later[0].session:
+            next_start[earlier[0]] = later[0]
+
+    def task_turns(task: Item) -> list[Any]:
+        turns = task.session.turns
+        end = position[next_start[task].turn.id] if task in next_start else len(turns)
+        return turns[position[task.turn.id]:end]
+
+    big: list[tuple[Item, int, bool]] = []  # each big task, the files it changed, and whether it was planned
+    for task, _ in tasks:
+        turns = task_turns(task)
+        changed = {path for turn in turns for path in turn.work.get("edited", [])}
+        if len(changed) >= BIG_CHANGE:
+            first = next(index for index, turn in enumerate(turns) if turn.work.get("edited"))
+            planned = first > 0 or any(turn.work.get("plan") for turn in turns[:first + 1])
+            big.append((task, len(changed), planned))
+    at_once = [(task, files) for task, files, planned in big if not planned]
+    plan_why = f"In {len(at_once)} of the {_plural(len(big), 'task')} that changed {BIG_CHANGE} or more files, Claude began changing them at once, with no plan to look at first."
+    planned_tasks = [task for task, _, planned in big if planned]
+    if min(len(planned_tasks), len(at_once)) >= COMPARE_MINIMUM:
+        without, with_plan = (sum(corrected_on[task] for task in found) / len(found) for found in ([task for task, _ in at_once], planned_tasks))
+        if without > with_plan:
+            plan_why += f" Those needed {without:.1f} corrections each on average, against {with_plan:.1f} when you saw a plan first."
+
+    def changed_at_once(task: Item, files: int) -> Evidence:
+        times = corrected_on[task]
+        after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
+        return Evidence(task, f"This task changed {files} files, and Claude began changing them at once, with no plan to look at first.{after}", cost=files)
+
     loops_why = f"{len(loops)} of the {_plural(len(tasks), 'task')} you started needed {LOOP_CORRECTIONS} or more corrections."
     if loops:
         loops_why += f" {_minutes_text(after_second)} went on the corrections after the 2nd, which a fresh start could have saved."
@@ -532,6 +560,8 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         "correctionsPerSession": (len(tasks), len(owned) * PER_TASKS / len(tasks) if tasks else None, share(corrected_tasks), corrections_why,
                                   [corrected_task(task) for task in corrected_tasks]),
         "longLoops": (len(tasks), _percent(len(loops), len(tasks)), share(loops), loops_why, [looping_task(task) for task in loops]),
+        "planFirst": (len(big), _percent(len(big) - len(at_once), len(big)), share([task for task, _ in at_once]), plan_why,
+                      [changed_at_once(task, files) for task, files in at_once]),
         "earlyStops": (redirects, _percent(len(stopped), redirects), share(let_finish), stops_why, [finished_round(item) for item in let_finish]),
         "correctionQuality": (len(corrections), _percent(len(corrections) - len(vague), len(corrections)), share(vague), quality_why,
                               [vague_correction(item) for item in vague]),
