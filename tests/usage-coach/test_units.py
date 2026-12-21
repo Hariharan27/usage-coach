@@ -16,7 +16,7 @@ from unittest import mock
 
 from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, request, tool, typed_skill, untagged, write_log
 
-from usage_coach.activity import is_top_model
+from usage_coach.activity import is_top_model, model_label
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
@@ -232,6 +232,15 @@ class PlanInLogs(SandboxCase):
         self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).turns[1].work["edited"], ["/w/a.py", "/w/b.py"])
 
 
+class ModelNames(unittest.TestCase):
+    def test_model_names_as_people_say_them(self):
+        for name, label in (("claude-opus-5-5", "Opus 5.5"), ("us.anthropic.claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-4-5-20250929", "Sonnet 4.5"),
+                            ("claude-opus-4-1[1m]", "Opus 4.1"), ("claude-opus-4-20250514", "Opus 4"), ("claude-3-5-sonnet-20241022", "Sonnet 3.5"),
+                            ("claude-haiku-5-5", "Haiku 5.5"), ("claude-fable-5-2", "Fable 5.2"), ("gpt-4o", "gpt-4o"), ("big", "big")):
+            with self.subTest(name):
+                self.assertEqual(model_label(name), label)
+
+
 class Cache(SandboxCase):
     def read(self, *records, name="a"):
         write_log(self.root, name, records)
@@ -272,6 +281,29 @@ class Cache(SandboxCase):
                 [session] = self.read(human(START, "Start"), request(START, written=90, model="big", **first), human(later, "Go on"), request(later, 0, 90, model="small", **asked))
                 self.assertEqual([(found["before"], found["after"]) for found in session.cache_breaks], [("big", "small")] * expected)
                 self.assertEqual(session.cold_restarts, [], "one cause for each problem")
+
+    def test_the_rubric_for_a_model_change(self):
+        """Each case of X3's rubric, as the logs show it. `asked` is the model the person asked for (requestedModel)."""
+        def breaks(*records):
+            [session] = self.read(*records)
+            return [(found["before"], found["after"], found["tokens"]) for found in session.cache_breaks]
+
+        opus, sonnet = {"model": "claude-opus-5-5", "requestedModel": "claude-opus-5-5"}, {"model": "claude-sonnet-5-5", "requestedModel": "claude-sonnet-5-5"}
+        start = [human(START, "Start"), request(START, written=90_000, **opus)]
+        self.assertEqual(breaks(*start, human(START + MINUTE, "Go on"), request(START + MINUTE, 0, 95_000, **sonnet)),
+                         [("claude-opus-5-5", "claude-sonnet-5-5", 95_000)], "the person switched: counted, with the tokens written again")
+        self.assertEqual(breaks(*start, human(START + MINUTE, "Go on"), request(START + MINUTE, 0, 95_000, model="claude-sonnet-5-5", requestedModel="claude-opus-5-5")),
+                         [], "Claude Code fell back by itself: the person still asked for Opus")
+        self.assertEqual(breaks(human(START, "Start"), request(START, written=90_000, model="claude-opus-5-5", requestedModel="opusplan"),
+                                human(START + MINUTE, "Do it"), request(START + MINUTE, 0, 95_000, model="claude-sonnet-5-5", requestedModel="opusplan")),
+                         [("claude-opus-5-5", "claude-sonnet-5-5", 95_000)], "opusplan switches by itself, but the person chose it: counted")
+        self.assertEqual(breaks(human(START, "Start"), request(START, written=90_000, **sonnet)), [], "a model picked before the first reply")
+        self.assertEqual(breaks(*start, compaction(START + MINUTE), human(START + MINUTE, "Go on"), request(START + MINUTE, 0, 40_000, **sonnet)),
+                         [], "right after Claude shortened the chat, the cache is rebuilt anyway")
+        self.assertEqual(breaks(*start, human(START + MINUTE, "Go on"), request(START + MINUTE, 90_000, 500, **sonnet)),
+                         [], "the cache was read, not written: it cost nothing")
+        self.assertEqual(breaks(*start, human(START + MINUTE, "Go on"), request(START + MINUTE, 0, 30_000, isSidechain=True, **sonnet),
+                                request(START + 2 * MINUTE, 95_000, 1_000, **opus)), [], "a subagent on another model is its own chat")
 
     def test_each_request_counts_once(self):
         old = [human(START - 2 * DAY, "Old"), request(START - 2 * DAY, 500, 500)]
@@ -676,7 +708,9 @@ class Numbers(unittest.TestCase):
             session.requests, session.tokens_sent, session.tokens_cached = 3, 1000, 899
         analysis, results = self.analyse()
         self.assertEqual([(results[name].goal["now"], results[name].goal["next"]) for name in ("coldRestarts", "cacheBreaks", "cacheEfficiency")], [("17%", "11% or less"), ("17%", "8% or less"), ("89%", "90% or more")])
-        self.assertEqual(results["cacheBreaks"].evidence[0].happened, "The model changed from big to small, so Claude had to read the whole chat again.")
+        self.assertEqual(results["cacheBreaks"].evidence[0].happened, "The model changed from big to small here, and Claude read the whole chat again. "
+                                                                      "Pick the model when you start; for a quick job on another model, open a new chat.",
+                         "older data has no tokens, and names that aren't Claude models are shown as written")
         self.assertEqual(results["coldRestarts"].evidence[0].item.turn.id, "s1t1")
         self.assertEqual(results["coldRestarts"].evidence[0].happened, "You went on after a break of more than an hour, so Claude had to read the whole chat "
                                                                        "again. For new work, start a new chat with a short summary; or /compact before you leave.",
@@ -685,6 +719,20 @@ class Numbers(unittest.TestCase):
                                                       "Each time Claude read the whole chat again.")
         self.assertTrue(results["cacheEfficiency"].needs_work)
         self.assertNotIn("cacheEfficiency", [result.metric.id for result in analysis.ranked], "it only supports the other two")
+
+    def test_cache_breaks_show_readable_models_and_the_tokens_costliest_first(self):
+        self.sessions[1].cache_breaks = [{"turn": "s1t1", "before": "claude-opus-5-5", "after": "claude-sonnet-5-5", "tokens": 240_000},
+                                         {"turn": "s1t2", "before": "claude-sonnet-5-5", "after": "us.anthropic.claude-opus-5-5", "tokens": 250_000}]
+        self.sessions[3].cache_breaks = [{"turn": "s3t1", "before": "claude-opus-4-1[1m]", "after": "claude-haiku-5-5", "tokens": 9_000}]
+        _, results = self.analyse()
+        result = results["cacheBreaks"]
+        self.assertEqual((result.goal["now"], result.level["name"]), ("33%", "Basic"))
+        self.assertEqual(result.why, "You changed the model partway through 2 of your 6 chats, 3 times in all. "
+                                     "Each time Claude read the whole chat again: about 499k tokens.")
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s1t2", "s3t1", "s1t1"], "one for each chat first, costliest first")
+        self.assertEqual(result.evidence[2].happened, "The model changed from Opus 5.5 to Sonnet 5.5 here, and Claude read the whole chat again: about 240k tokens. "
+                                                      "Pick the model when you start; for a quick job on another model, open a new chat.")
+        self.assertIn("from Opus 4.1 to Haiku 5.5 here", result.evidence[1].happened)
 
     def test_cold_restarts_show_the_break_and_the_tokens_costliest_first(self):
         hour = 60 * MINUTE

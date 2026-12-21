@@ -6,7 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
-from .activity import HEADLESS, is_top_model
+from .activity import HEADLESS, is_top_model, model_label
 from .delivery import delivery_metrics
 from .goals import CARDS, CHATS, METRICS, Metric, card_level, goal_for, level_for, progress_for, round_half_up
 from .logs import Session, is_list
@@ -148,7 +148,7 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     sent, cached = sum(session.tokens_sent for session in sessions), sum(session.tokens_cached for session in sessions)
     return {
         "coldRestarts": _cold_restarts(sessions, total),
-        "cacheBreaks": in_sessions([x for x in sessions if x.cache_breaks], "the model was changed partway, and Claude had to read the whole chat again."),
+        "cacheBreaks": _cache_breaks(sessions, total),
         "cacheEfficiency": (sum(session.requests for session in sessions), percent(cached, sent), 0, "Claude had to read more of your chats again than it should."),
         "unusedServers": (len(setup.servers), percent(len(unused), len(setup.servers)) or 0, SETUP_SHARE,
                           f"No chat in this period used: {_listed([server['name'] + ' (' + server['where'] + ')' for server in unused])}."),
@@ -678,6 +678,23 @@ def _cold_restarts(sessions: list[Session], total: int) -> tuple[int, float | No
     return total, _percent(len(cold), total), len(cold) / total if total else 0, why
 
 
+def _cache_breaks(sessions: list[Session], total: int) -> tuple[int, float | None, float, str]:
+    """Chats where the model was changed partway, out of all chats, with the tokens Claude had to read again."""
+    broken = [session for session in sessions if session.cache_breaks]
+    times = sum(len(session.cache_breaks) for session in broken)
+    tokens = sum(found.get("tokens", 0) for session in broken for found in session.cache_breaks)
+    why = f"You changed the model partway through {len(broken)} of your {_plural(total, 'chat')}, {_plural(times, 'time')} in all. "
+    why += f"Each time Claude read the whole chat again: about {_tokens_text(tokens)} tokens." if tokens else "Each time Claude read the whole chat again."
+    return total, _percent(len(broken), total), len(broken) / total if total else 0, why
+
+
+def _cache_break(item: Item, found: dict[str, Any]) -> Evidence:
+    tip = "Pick the model when you start; for a quick job on another model, open a new chat."
+    changed = f"The model changed from {model_label(found['before'])} to {model_label(found['after'])} here, and Claude read the whole chat again"
+    tokens = found.get("tokens", 0)
+    return Evidence(item, f"{changed}: about {_tokens_text(tokens)} tokens. {tip}" if tokens else f"{changed}. {tip}", cost=tokens)
+
+
 def _cold_restart(item: Item, found: dict[str, Any] | None) -> Evidence:
     tip = "For new work, start a new chat with a short summary; or /compact before you leave."
     if not found or not found.get("tokens"):
@@ -728,7 +745,7 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
             return [_cold_restart(by_turn[turn], next((found for found in session.cold_details if found["turn"] == turn), None))
                     for session in sessions for turn in session.cold_restarts]
         if metric.id == "cacheBreaks":
-            return [Evidence(by_turn[found["turn"]], f'The model changed from {found["before"]} to {found["after"]}, so Claude had to read the whole chat again.') for session in sessions for found in session.cache_breaks]
+            return [_cache_break(by_turn[found["turn"]], found) for session in sessions for found in session.cache_breaks]
         return []
 
     def result(metric: Metric) -> Result:

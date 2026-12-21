@@ -256,7 +256,8 @@ class _Watches:
         for at, gap, tokens in self.cache.cold:
             details.setdefault(_turn_at(session, at), {"turn": _turn_at(session, at), "gap": gap, "tokens": tokens})
         session.cold_details = list(details.values())
-        session.cache_breaks = [{"turn": _turn_at(session, at), "before": before, "after": after} for at, before, after in self.cache.breaks]
+        session.cache_breaks = [{"turn": _turn_at(session, at), "before": before, "after": after, "tokens": tokens}
+                                for at, before, after, tokens in self.cache.breaks]
         session.requests, session.tokens_sent, session.tokens_cached = self.cache.requests, self.cache.sent, self.cache.read
         session.models, session.files_changed = sorted(self.cache.models), len(self.tools.changed)
         session.features, session.servers = sorted(self.tools.features), sorted(self.tools.servers)

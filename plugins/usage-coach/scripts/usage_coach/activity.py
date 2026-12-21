@@ -43,6 +43,28 @@ _EDITS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "
 _TOOLS = {"EnterPlanMode": PLAN, "ExitPlanMode": PLAN, "Agent": SUBAGENTS, "Task": SUBAGENTS, "EnterWorktree": WORKTREES}
 
 
+_FAMILIES = ("fable", "mythos", "opus", "sonnet", "haiku")
+# claude-opus-5-5, us.anthropic.claude-opus-5-5, claude-sonnet-4-5-20250929, claude-opus-4-1[1m]; and the older claude-3-5-sonnet-20241022.
+_NEWER = re.compile(r"claude-(?P<family>[a-z]+)-(?P<major>\d{1,2})(?:-(?P<minor>\d{1,2}))?(?![\d])")
+_OLDER = re.compile(r"claude-(?P<major>\d{1,2})(?:-(?P<minor>\d{1,2}))?-(?P<family>[a-z]+)")
+
+
+def model_label(name: str) -> str:
+    """A model's name as people say it, such as "Opus 5.5" for claude-opus-5-5. Anything not recognised is shown as written."""
+    lowered = name.lower()
+    for pattern in (_NEWER, _OLDER):
+        found = pattern.search(lowered)
+        if found and found["family"] in _FAMILIES:
+            version = found["major"] + (f".{found['minor']}" if found["minor"] else "")
+            return f"{found['family'].capitalize()} {version}"
+    return name
+
+
+def _switches_itself(asked: Any) -> bool:
+    """A model setting that changes the model by itself partway, such as opusplan."""
+    return isinstance(asked, str) and "plan" in asked.lower()
+
+
 def is_top_model(name: str) -> bool:
     """Works for every spelling of a model's name, such as claude-opus-5-5 and us.anthropic.claude-opus-5-5."""
     return not TOP_MODELS.isdisjoint(re.split(r"[^a-z]+", name.lower()))
@@ -59,7 +81,7 @@ class CacheWatch:
     def __init__(self, seen: set[str]) -> None:
         self.read = self.sent = self.requests = 0
         self.cold: list[tuple[int, int, int]] = []  # when a chat went on after a long break, how long the break was, and the tokens written again
-        self.breaks: list[tuple[int, str, str]] = []  # when the model changed, from which, to which
+        self.breaks: list[tuple[int, str, str, int]] = []  # when the model changed, from which, to which, and the tokens written again
         self.models: set[str] = set()
         self._seen = seen
         self._own = ""
@@ -101,9 +123,10 @@ class CacheWatch:
         if last is None or written <= read:
             return
         if model != last[1]:
-            # When Claude Code itself falls back to another model, the person still asked for the same one.
-            if asked is None or asked != last[2]:
-                self.breaks.append((at, last[1], model))
+            # When Claude Code itself falls back to another model, the person still asked for the same one. A setting that
+            # switches by itself, such as opusplan (Opus to plan, Sonnet to do the work), was the person's choice, so it counts.
+            if asked is None or asked != last[2] or _switches_itself(asked):
+                self.breaks.append((at, last[1], model, written))
         elif typed and at - last[0] > BREAK_MS:
             self.cold.append((at, at - last[0], written))
 

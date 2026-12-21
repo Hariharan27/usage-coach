@@ -81,7 +81,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | C6 | Tool errors | — | Retired (22 Dec) |
 | X1 | Overlong sessions | E (+ J for the task count) | Done (22 Dec) |
 | X2 | Cold restarts | E | Done (22 Dec) |
-| X3 | Cache breaks | E | Not started |
+| X3 | Cache breaks | E | Done (22 Dec) |
 | X4 | Cache efficiency | E | Not started |
 | X5 | Unused MCP servers | E | Not started |
 | X6 | Side work delegated | E | Not started |
@@ -393,6 +393,22 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 24; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5 and X1 give the same results). **31 of 89 chats, 35%, Basic; 68 restarts, about 12.2M tokens read again.** Costliest: "the rebased branch is pushed right" (back after 10 hours, 708k), "can you create a new branch from the project IQ stage 1…" (16 hours, 666k), "can you up the porject IQ locally" (18 hours, 657k) |
 | Today (22 Dec, code only) | Month: 31 of 89 chats, 35%, Basic; 68 restarts. Raw logs: about 169k tokens read again per restart, 14.9M in all; most breaks overnight (13 to 20 hours). Costliest: "the rebased branch is pushed right" after 9.7 hours, 708k tokens |
+
+### X3 · Cache breaks (agreed 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Unit | Unchanged: chats where the model was changed partway and Claude wrote more of the chat to the cache than it read, out of all chats |
+| Rubric (exact, in code) | Counts: in the same main chat, a reply comes from another model than the reply before it, Claude wrote more of the chat to the cache than it read, and the model asked for (`requestedModel`) changed too, or the setting switches by itself (`opusplan`: Opus to plan, Sonnet to do the work; counted, agreed 22 Dec, since the person chose it and each switch re-reads the chat). Not counted: a fallback Claude Code makes by itself (the same model still asked for); a model picked before the first reply or after /clear (nothing cached yet; /clear starts a new chat); a switch right after a compaction (the cache is rebuilt anyway, X1); switching back while the old cache is warm (read, not written); a subagent on another model (its own chat); a switch after a break of more than an hour counts once, here, not also as a cold restart |
+| Bands, minimum | Unchanged: Advanced 0%, Practicing over 0% to 10%, Basic over 10%; 5 chats |
+| Why | "You changed the model partway through 2 of your 89 chats, 3 times in all. Each time Claude read the whole chat again: about 480k tokens." |
+| Evidence | The message where it changed: "The model changed from Opus 5.5 to Sonnet 5.5 here, and Claude read the whole chat again: about 240k tokens. Pick the model when you start; for a quick job on another model, open a new chat." Costliest first (cost = tokens) |
+| Model names | Readable (`activity.model_label`): "claude-opus-5-5", "us.anthropic.claude-opus-5-5" and dated ids become "Opus 5.5"; anything else is shown as written |
+| Logs | Each break also keeps the tokens written to the cache again (`tokens` in `Session.cache_breaks`). Needs a new collect (no tokens) |
+| Why kept | A single switch re-reads the whole chat (often 100k to 700k tokens), like a cold restart. It also keeps A5 (Model fit) honest: pick the model at the start, don't switch partway |
+| Version | Metric version 25; review version stays 4 |
+| Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
+| Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
 
 ### C6 · Tool errors (retired 22 Dec 2026)
 
