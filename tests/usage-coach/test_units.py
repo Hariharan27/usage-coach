@@ -17,6 +17,7 @@ from unittest import mock
 from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, request, tool, typed_skill, untagged, write_log
 
 from usage_coach.activity import is_top_model, model_label
+from usage_coach.commits import git_work
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
@@ -28,6 +29,8 @@ from usage_coach.review import chats_from, pages, parse_reviews, print_page
 from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name
 from usage_coach.setup import FEATURES, Setup, model_set_by_org, read_ci_jobs, read_custom_skills, read_setup, repeated_lines, server_key
 from usage_coach.store import CoachError, Store
+
+HOUR = 60 * MINUTE
 
 START = 1796115600000  # 1 December 2026
 # No agreed metric is a rating any more, but the rules for ratings stay, so they are checked on one made here.
@@ -1934,16 +1937,81 @@ class PowerFeatures(SandboxCase):
 class ResultsCard(SandboxCase):
     """R1 Work committed and R2 Time to result."""
 
-    def test_the_log_reader_knows_which_changes_are_in_a_git_project(self):
-        repo, loose = self.root / "repo", self.root / "notes"
-        (repo / ".git").mkdir(parents=True)
-        (repo / "src").mkdir()
+    def git(self, repo, *words, at=None):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        if at is not None:
+            env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = f"@{at // 1000} +0000"
+        subprocess.run(["git", "-C", str(repo), *words], check=True, capture_output=True, env=env)
+
+    def repo(self, email="me@example.com"):
+        repo = self.root / "repo"
+        repo.mkdir()
+        self.git(repo, "init", "-q")
+        if email:
+            self.git(repo, "config", "user.email", email)
+        self.git(repo, "config", "user.name", "Me")
+        (repo / ".gitignore").write_text("*.log\nnotes/\n")
+        return repo
+
+    def commit(self, repo, files, at, email="me@example.com"):
+        for name in files:
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(f"{name} {at}")
+        self.git(repo, "add", *files)
+        self.git(repo, "-c", f"user.email={email}", "commit", "-q", "-m", "change", at=at)
+
+    def test_the_log_reader_keeps_each_changed_files_last_change(self):
+        write_log(self.root / "logs", "a", [human(START, "Change it"), *tool(START + 1, "Write", file_path="/r/a.py"),
+                                            *tool(START + 2, "Edit", file_path="/r/b.py"), *tool(START + 3, "Edit", file_path="/r/./a.py")])
+        [session] = read_sessions(self.root / "logs", START - DAY, START + DAY)[0]
+        self.assertEqual(session.work["editedAt"], {"/r/a.py": START + 3, "/r/b.py": START + 2})
+
+    def test_only_files_git_tracks_count(self):
+        repo, loose = self.repo(), self.root / "loose"
         loose.mkdir()
-        for files, expected in (([repo / "src" / "a.py"], True), ([loose / "draft.md"], False), ([loose / "draft.md", repo / "gone" / "b.py"], True)):
-            with self.subTest(files):
-                write_log(self.root / "logs", "a", [human(START, "Change it"), *(one for path in files for one in tool(START, "Write", file_path=str(path)))])
-                [session] = read_sessions(self.root / "logs", START - DAY, START + DAY)[0]
-                self.assertEqual(session.work["editedInGit"], expected, "a folder that is gone is checked by its parents")
+        self.assertIsNone(git_work({"editedAt": {str(loose / "draft.md"): START}}), "outside git")
+        self.assertIsNone(git_work({"editedAt": {str(repo / "run.log"): START, str(repo / "notes" / "a.md"): START}}), "only ignored files")
+        self.assertIsNone(git_work({"editedAt": {"a.py": START}}), "a path that isn't absolute can't be placed")
+        self.assertIsNone(git_work({}), "an old run without edit times")
+        work = {"editedAt": {str(repo / "src" / "a.py"): START, str(repo / "run.log"): START + 5 * MINUTE, str(loose / "x.md"): START}}
+        self.assertEqual(git_work(work), {"files": 1, "lastEditAt": START, "by": ""}, "a new file git would track counts; the later ignored change doesn't")
+        self.assertEqual(git_work({**work, "commits": [START + MINUTE]})["by"], "chat", "Claude committed after the last tracked change")
+        self.assertEqual(git_work({**work, "commits": [START - MINUTE]})["by"], "", "a commit before the change doesn't count")
+
+    def test_your_own_commit_within_a_day_counts(self):
+        repo = self.repo()
+        work = {"editedAt": {str(repo / "a.py"): START, str(repo / "b.py"): START - MINUTE}}
+        self.commit(repo, ["other.py"], START + HOUR)
+        self.assertEqual(git_work(work)["by"], "", "a commit that doesn't touch the chat's files")
+        self.commit(repo, ["a.py"], START + 2 * DAY)
+        self.assertEqual(git_work(work)["by"], "", "more than a day later")
+        self.commit(repo, ["a.py"], START + 3 * HOUR, email="someone@example.com")
+        self.assertEqual(git_work(work)["by"], "", "someone else's commit")
+        self.commit(repo, ["b.py"], START + 5 * HOUR)
+        self.assertEqual(git_work(work), {"files": 2, "lastEditAt": START, "by": "you"})
+
+    def test_without_a_git_email_only_claudes_commit_counts(self):
+        repo = self.repo(email="")
+        self.commit(repo, ["a.py"], START + HOUR)
+        self.assertEqual(git_work({"editedAt": {str(repo / "a.py"): START}})["by"], "")
+
+    def test_every_repository_must_be_committed(self):
+        first = self.repo()
+        second = self.root / "second"
+        second.mkdir()
+        self.git(second, "init", "-q")
+        work = {"editedAt": {str(first / "a.py"): START, str(second / "b.py"): START + MINUTE}, "commits": [START + 2 * MINUTE]}
+        self.assertEqual(git_work(work), {"files": 2, "lastEditAt": START + MINUTE, "by": "chat"})
+        self.commit(first, ["a.py"], START + HOUR)
+        self.assertEqual(git_work({**work, "commits": []})["by"], "", "the second repository has no commit")
+
+    def test_a_repository_git_cant_read_is_not_counted(self):
+        broken = self.root / "broken"
+        (broken / ".git").mkdir(parents=True)  # a .git folder that isn't a repository
+        self.assertIsNone(git_work({"editedAt": {str(broken / "a.py"): START}}))
+        work = {"editedAt": {str(self.repo() / "a.py"): START}}
+        with mock.patch("usage_coach.commits.subprocess.run", side_effect=OSError("no git")):
+            self.assertIsNone(git_work(work))
 
     def results(self, works):
         sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"], work=work_summary(**work)) for i, work in enumerate(works)]
@@ -1953,19 +2021,36 @@ class ResultsCard(SandboxCase):
         analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
-    def test_work_committed_counts_only_changes_in_a_git_project(self):
-        changed = {"edited": ["/r/a.py"], "editedInGit": True, "lastEditAt": START + 40 * MINUTE}
-        works = [dict(changed, commits=[START + 50 * MINUTE])] * 3 + [dict(changed, commits=[START + 10 * MINUTE])] + [changed] \
-            + [{"edited": ["/n/draft.md"], "editedInGit": False, "lastEditAt": START + MINUTE}] * 5
-        result = self.results(works)["workCommitted"]
-        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (60, "60%", "Advanced"), "the 5 chats outside git are left out")
-        works[0] = works[3]
-        result = self.results(works)["workCommitted"]
+    def test_work_committed_counts_chats_that_changed_tracked_files(self):
+        def at(by, files=1):
+            return {"files": files, "lastEditAt": START + 40 * MINUTE, "by": by}
+
+        works = [at("chat"), at("you"), at("chat"), at(""), at("")] + [None] * 5
+        result = self.committed(works)
+        self.assertEqual((result.value, result.goal["now"], result.level["name"]), (60, "60%", "Advanced"), "your own commit counts; the 5 chats without tracked changes are left out")
+        works[0], works[4] = at("", 3), at("", 12)
+        result = self.committed(works)
         self.assertEqual((result.value, result.level["name"]), (40, "Practicing"))
-        self.assertEqual(result.why, "In 3 of 5 sessions that changed files in a git project, the work was not committed after the last change.")
-        self.assertEqual({found.item.turn.id for found in result.evidence}, {"s0b", "s3b", "s4b"}, "a commit before the last change does not count; examples point at the last change")
-        none = self.results([{"edited": ["/n/draft.md"], "editedInGit": False}] * 5)["workCommitted"]
+        self.assertEqual(result.why, "3 of your 5 chats that changed files in a git project left 16 changed files uncommitted. "
+                                     "If something breaks, there's no saved point to go back to.")
+        self.assertEqual([found.happened for found in result.evidence], [
+            '"text s4a": 12 files changed and never committed. Ask Claude to commit once the check passes.',
+            '"text s0a": 3 files changed and never committed. Ask Claude to commit once the check passes.',
+            '"text s3a": 1 file changed and never committed. Ask Claude to commit once the check passes.'], "most files first")
+        self.assertEqual([found.item.turn.id for found in result.evidence], ["s4b", "s0b", "s3b"], "examples point at the last change")
+        result = self.committed([at("chat")] * 5)
+        self.assertEqual((result.goal["now"], result.evidence), ("100%", []))
+        none = self.committed([None] * 5)
         self.assertEqual((none.goal["now"], none.level), ("Not enough data yet", None))
+
+    def committed(self, git_works):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(len(git_works))]
+        for session, git in zip(sessions, git_works):
+            session.turns[1].at = START + 30 * MINUTE
+            session.git_work = git
+        chats = chats_from(sessions)
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        return {result.metric.id: result for result in analysis.results}["workCommitted"]
 
     def test_time_to_result_is_the_middle_chat_to_a_passing_check_or_commit(self):
         works = [{"checks": [{"at": START + 5 * MINUTE, "passed": False}, {"at": START + 8 * MINUTE, "passed": True}]},

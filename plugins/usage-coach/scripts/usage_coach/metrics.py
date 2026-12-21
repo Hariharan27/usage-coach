@@ -322,6 +322,23 @@ def _item_at(session: Session, at: int | None, by_turn: dict[str, Item]) -> Item
     return by_turn[max(turns, key=lambda turn: turn.at).id]
 
 
+def _work_committed(in_git: list[Session], uncommitted: list[Session], by_turn: dict[str, Item], share: float) -> Counted:
+    """R1: chats whose changes to tracked files were committed afterwards, by Claude or by the person within a day."""
+    files = sum(session.git_work["files"] for session in uncommitted)
+    chats = _plural(len(in_git), "chat")
+    why = (f"{len(uncommitted)} of your {chats} that changed files in a git project left {_plural(files, 'changed file')} uncommitted. "
+           "If something breaks, there's no saved point to go back to." if uncommitted else
+           f"All {chats} that changed files in a git project were committed: by Claude in the chat, or by you within a day.")
+
+    def found(session: Session) -> Evidence:
+        count = session.git_work["files"]
+        happened = (f'"{snippet(session.turns[0].text.strip(), QUOTE_LIMIT)}": {_plural(count, "file")} changed and never committed. '
+                    "Ask Claude to commit once the check passes.")
+        return Evidence(_item_at(session, session.git_work.get("lastEditAt"), by_turn), happened, count)
+
+    return len(in_git), _percent(len(in_git) - len(uncommitted), len(in_git)), share, why, [found(session) for session in uncommitted]
+
+
 def _models_text(sessions: list[Session]) -> str:
     return " and ".join(dict.fromkeys(model_label(model) for session in sessions for model in session.models))
 
@@ -373,7 +390,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
         return Evidence(by_turn[turn.id], happened, tokens * later)
 
     reread_total = sum(tokens * later for tokens, later in (reread(session, turn) for session, turn in pasted))
-    edited = [session for session in sessions if work[session].get("edited")]
 
     side = [(session, turn, tokens) for session in sessions for turn in session.turns if (tokens := _side_tokens(turn.work)) >= SIDE_TOKENS]
     alone = [(session, turn, tokens) for session, turn, tokens in side if not turn.work.get("subagent")]
@@ -391,8 +407,8 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     quick = [session for session in sessions if not session.continued and len(session.turns) <= QUICK_MESSAGES
              and session.files_changed <= QUICK_FILES and session.requests <= QUICK_CALLS]
     oversized = [session for session in quick if session not in demanding and session.models and all(map(is_top_model, session.models))]
-    in_git = [session for session in edited if work[session].get("editedInGit")]
-    uncommitted = [session for session in in_git if not any(at >= (work[session].get("lastEditAt") or 0) for at in work[session].get("commits", []))]
+    in_git = [session for session in sessions if session.git_work]
+    uncommitted = sorted((session for session in in_git if not session.git_work["by"]), key=lambda session: -session.git_work["files"])
 
     minutes: dict[Session, float] = {}
     for session in sessions:
@@ -418,10 +434,7 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                      "it did it in your main chat." + (f" That text was read again with every later message: about {_tokens_text(side_again)} tokens." if side_again else ""),
                      [side_found(*one) for one in alone]),
         "modelFit": _model_fit(quick, oversized, setup, first, share(oversized)),
-        "workCommitted": (len(in_git), _percent(len(in_git) - len(uncommitted), len(in_git)), share(uncommitted),
-                          f"In {len(uncommitted)} of {len(in_git)} sessions that changed files in a git project, the work was not committed after the last change.",
-                          [Evidence(_item_at(session, work[session].get("lastEditAt"), by_turn), "Files were changed here, but the work was not committed afterwards.")
-                           for session in uncommitted]),
+        "workCommitted": _work_committed(in_git, uncommitted, by_turn, share(uncommitted)),
         "timeToResult": (len(minutes), middle, share(slow),
                          f"Over {_plural(len(minutes), 'session')} that reached a passing check or a commit, the middle one took {round_half_up(middle or 0)} minutes.",
                          [Evidence(first(session), f"It took {round_half_up(minutes[session])} minutes to reach a passing check or a commit.") for session in slow]),

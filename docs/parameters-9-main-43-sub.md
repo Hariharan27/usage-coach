@@ -124,8 +124,14 @@ A3 *Skills and hooks in use* (a custom skill ran, and a hook is set up) was reti
 
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
-| R1 | Work committed | Coding sessions that ended with a git commit (only sessions that changed files in a git project) | Insights · E | Under 30% | 30% to under 60% | 60% or more *(proposed)* | Finish each task to a small commit; ask Claude to commit when the check passes |
+| R1 | Work committed | Chats that changed files git tracks (not ignored ones) whose changes were committed afterwards: by Claude in the chat, or by you within a day | Logs + git history · E | Under 30% | 30% to under 60% | 60% or more *(proposed)* | Finish each task to a small commit; ask Claude to commit when the check passes, or add a Stop hook that reminds you |
 | R2 | Time to result | Median minutes from the first prompt to a passing check or a commit | Logs · E | Over 45 min | 20 to 45 min | Under 20 min *(proposed)* | Clear first prompt + a check to run: both shorten the path to a result |
+
+**What each finding shows as its cost:**
+- **R1:** changed files left uncommitted, most first.
+
+**Changed since 17 Dec:**
+- **R1:** only files git tracks count (not ignored ones), and your own commits to those files within a day count, not only Claude's. Read from git history, not Insights.
 
 ## 8. Safety: a gate
 

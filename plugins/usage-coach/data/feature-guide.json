@@ -462,7 +462,7 @@
     },
     "workCommitted": {
       "feature": "Finish each task with a commit",
-      "how": "When the check passes, ask Claude to commit the change",
+      "how": "When the check passes, ask Claude to commit the change, or add a Stop hook that reminds you of uncommitted changes",
       "related": "Checked changes, /rewind",
       "docs": "https://code.claude.com/docs/en/common-workflows",
       "why": "Work that is never committed is easy to lose or mix up with the next task, and it is hard to tell what was finished.",

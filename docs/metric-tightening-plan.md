@@ -96,7 +96,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | A3 | Skills and hooks in use | — | Retired (22 Dec) |
 | A4 | Headless runs | E | Done (22 Dec) |
 | A5 | Model fit | E + J | Done (22 Dec) — Automation and model card complete |
-| R1 | Work committed | E | Not started |
+| R1 | Work committed | E | Done (22 Dec) |
 | R2 | Time to result | E | Not started |
 | F1 | Skip-permissions mode | E | Not started |
 | F2 | Risky allow rules | E | Not started |
@@ -410,6 +410,24 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### R1 · Work committed (agreed 22 Dec 2026)
+
+Judged by kind of user and kept: committing in small steps protects everyone's work. Today's count only saw commits Claude ran, after any last change, so it was wrong for people who commit by hand (terminal, IDE, GitHub Desktop) or by hook, for chats whose last change was to an ignored file or one outside the repository (memory, plans), and for chats that changed only ignored files.
+
+| Field | Decision |
+|---|---|
+| Source, method | Logs + git history · E (was Logs · E; the PDF says Insights · E). Read-only: `git check-ignore` and `git log`, no file contents or commit messages |
+| Unit | A chat that changed files git tracks: committed or new, not ignored, in a git project (the repository's root found from each file) |
+| Committed when | Every repository the chat changed has a commit after the last change to its tracked files: by Claude in the chat, or by the person (their `user.email`) touching those files within **24 hours**. With no git email, only Claude's commits count. A chat with more than 500 tracked files is checked on its latest 500 |
+| Not counted | Chats that changed only ignored files or files outside git; repositories git can't read (the folder is gone, or git is missing) |
+| Bands, minimum | PDF's, unchanged: under 30% Basic, 30% to under 60% Practicing, 60% or more Advanced; 5 chats |
+| Cost | Changed files left uncommitted: "3 of your 5 chats that changed files in a git project left 16 changed files uncommitted. If something breaks, there's no saved point to go back to." |
+| Evidence | One per uncommitted chat, most files first, on its last change, quoting its first message: ""i have got the access to the auditor side…": 39 files changed and never committed. Ask Claude to commit once the check passes." |
+| Advice | Ask Claude to commit when the check passes, or add a Stop hook that reminds you of uncommitted changes (feature guide updated) |
+| Collect | Each changed file's last change is kept (`editedAt`, replacing `editedInGit`); collect asks git and keeps `Session.git_work` (files, last change, who committed). Needs a new collect, 0 tokens |
+| Version | Metric version 41; review version stays 4 |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/r1_v41_after.py`). Month, 91 chats: 25 changed tracked files (was 28 "in git"): 17 committed by Claude, 3 by you within a day, 5 not committed: **80%, Advanced** (was 43%, Practicing). Not committed: Project IQ "i have got the access to the auditor side…" (39 files), usage-coach "the ask after a meeting with mam…" (4), Ascend "hi" (2; committed later, but after more than a day), Ascend "can you check the ballpark…" (1), usage-coach "the ask after last meeting with mam…" (1). Reviewed chats: **86%, Advanced** (was 29%, Basic). Every other metric gives the same result as before |
 
 ### A5 · Model fit (agreed 22 Dec 2026)
 

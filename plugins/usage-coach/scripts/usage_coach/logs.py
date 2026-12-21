@@ -78,6 +78,9 @@ class Session:
     cold_details: list[dict[str, Any]] = field(default_factory=list)  # each cold restart: its message, the break (ms) and the tokens read again
     # The instruction files Claude Code loaded into the chat (see memory.describe), or None when its log doesn't say
     instructions: list[dict[str, Any]] | None = None
+    # R1: the changed files git tracks, the last change to them, and who committed them ("chat", "you" or ""); None when
+    # the chat changed no such file. Set at collect from the repositories (see commits.git_work)
+    git_work: dict[str, Any] | None = None
     checkout: str | None = None  # the folder that holds the chat's .git: a worktree has its own (set by collect)
     repo: str | None = None  # the repository, the same for all its worktrees (set by collect)
 

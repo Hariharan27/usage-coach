@@ -7,7 +7,6 @@ import re
 import shlex
 import tempfile
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from .activity import COACH, TypedSkills
@@ -185,13 +184,6 @@ def _destructive(words: list[str], known: dict[str, str] | None = None) -> list[
     return []
 
 
-@lru_cache(maxsize=4096)
-def _in_git(folder: str) -> bool:
-    """Whether a folder is inside a git project. The folder need not exist any more: its parents are checked."""
-    path = Path(folder)
-    return any((parent / ".git").exists() for parent in (path, *path.parents))
-
-
 # Program files: a test, lint or build can check a change to one. Docs, pages, styles and settings files are left out.
 CODE_FILES = frozenset({".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".java", ".kt", ".scala", ".go", ".rs", ".swift", ".cs",
                         ".rb", ".php", ".c", ".cc", ".cpp", ".h", ".hpp", ".sql", ".sh", ".vue", ".svelte", ".dart"})
@@ -286,6 +278,7 @@ class WorkWatch:
 
     def __init__(self) -> None:
         self.edited: list[str] = []
+        self.edited_at: dict[str, int] = {}  # each changed file's last change, for R1's check of what was committed
         self.first_edit_at: int | None = None
         self.last_edit_at: int | None = None
         self.checks: list[dict[str, Any]] = []
@@ -385,7 +378,7 @@ class WorkWatch:
         self._opened()
         if self.first_edit_at is None:
             self.first_edit_at = at
-        self.last_edit_at = at
+        self.last_edit_at = self.edited_at[path] = at
         if path not in self.edited:
             self.edited.append(path)
         if is_code(path):
@@ -453,8 +446,7 @@ class WorkWatch:
     def summary(self) -> dict[str, Any]:
         return {
             "edited": list(self.edited),
-            # Only a change inside a git project can be committed, so Work committed counts these chats alone.
-            "editedInGit": any(_in_git(os.path.dirname(path)) for path in self.edited if os.path.isabs(path)),
+            "editedAt": dict(self.edited_at),
             "firstEditAt": self.first_edit_at,
             "lastEditAt": self.last_edit_at,
             "checks": [dict(check) for check in self.checks],
