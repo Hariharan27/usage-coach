@@ -84,7 +84,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | X3 | Cache breaks | E | Done (22 Dec) |
 | X4 | Cache efficiency | — | Retired (22 Dec) |
 | X5 | Unused MCP servers | — | Retired (22 Dec) |
-| X6 | Side work delegated | E | Not started |
+| X6 | Side work delegated | E | Done (22 Dec) |
 | M1 | CLAUDE.md coverage | E | Not started |
 | M2 | CLAUDE.md health | E | Not started |
 | M3 | Kept up to date | E | Not started |
@@ -409,6 +409,22 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### X6 · Side work delegated (agreed 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Unit | Per request of the person's (was per chat): a **big side search** is a request where Claude's own looking around added 20k tokens or more (`SIDE_TOKENS`) to the main chat. Looking around = the output of searches (Grep, Glob, and shell commands with grep, rg, find and the like) plus files Claude read (Read, or a shell viewer such as cat or sed on one file) and did not change in the same request. Files it changed are the work itself, not side work. Tokens = characters ÷ 4; an image counts as 1,600 tokens |
+| Delegated | A subagent (Agent or Task) ran **for that request** (was: anywhere in the chat) |
+| Value | Delegated big side searches ÷ all big side searches |
+| Bands, minimum | Unchanged: Advanced 40% or more, Practicing 10% to under 40%, Basic under 10%; 5 requests |
+| Why | "In 12 of your 14 requests where Claude's own searching and reading added 20k tokens or more, it did it in your main chat. That text was read again with every later message: about 16M tokens." |
+| Evidence | The request: "Claude searched 28 times and read 43 files here, adding about 74k tokens to the chat. It was read again with each of your next 12 messages. Next time, say: use a subagent to find where X is handled." Costliest first (cost = tokens × later messages, as for long pastes) |
+| Logs | Each request also keeps `searches`, `reads`, `lookedChars` (characters by file read; searches under "") and `subagent`. The chat-level `widestSearch`, `widestSearchAt` and `delegated` are removed (nothing else used them). Needs a new collect (no tokens) |
+| Version | Metric version 28; review version stays 4 |
+| Shell reads | A viewer's files are told apart from its options, their values and a sed or awk script (`sed -n 1,40p a.py` reads a.py). Whether a file was opened (P2, C1) keeps its first, looser rule, so no earlier result moves; the looser rule also takes `head -n 5` with no file as opening one, which can be tightened with P2 |
+| Real-log check (22 Dec) | Month collected again (no tokens; no earlier per-message field changed, and S1 to S5, C1 to C5, X1 and X2 give the same results). **17 requests, 2 delegated: 12%, Practicing** (today's rule: 20%). Why: "In 15 of your 17 requests … about 10.5M tokens." Costliest example: "Claude searched 2 times and read 27 files here, adding about 43k tokens to the chat. It was read again with each of your next 66 messages." The probe found 14, because it counted the Read tool only; shell reads add 3 |
+| Today (22 Dec, code only) | Month: 56 chats with a request of 5 or more searches, 11 with a subagent anywhere: 20%, Practicing. 5 searches add little (median about 4k tokens). Requests adding 20k+: 14 in 13 chats, 2 delegated, about 16M tokens read again later; 10k+: 55, 4 delegated, about 30M (`verify-data/scripts/x6_probe.py`, Read tool only) |
 
 ### X5 · Unused MCP servers (retired 22 Dec 2026)
 

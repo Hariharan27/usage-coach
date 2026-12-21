@@ -497,7 +497,7 @@ ADVICE: dict[str, dict[str, object]] = {
         "steps": ["Pick the model with /model before your first message.", "If you need another model, start a new chat."]},
     "sideWork": {
         "tip": "Hand wide searches to a subagent.",
-        "detail": "In four chats Claude searched five or more times by itself for one request, which filled the chat with search results. When you "
+        "detail": "In four requests Claude's own searches added 20k tokens or more to the chat, and every later message read them again. When you "
                   "asked for a subagent in the payments chat, only the answer came back.",
         "steps": ["When you need to find something across the code, say: use a subagent to find where X is handled.",
                   "Ask for a short list back, not the whole search."]},

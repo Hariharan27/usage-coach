@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 27  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21). 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22). 21: Ended green per task, failures read from the output (2026-12-22). 22: Tool errors retired (2026-12-22). 23: Overlong sessions with tasks carried and size (2026-12-22). 24: Cold restarts with the break and tokens read again (2026-12-22). 25: Cache breaks with the tokens read again, opusplan counted (2026-12-22). 26: Cache efficiency retired (2026-12-22). 27: Unused MCP servers retired (2026-12-22)
+METRIC_VERSION = 28  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21). 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22). 21: Ended green per task, failures read from the output (2026-12-22). 22: Tool errors retired (2026-12-22). 23: Overlong sessions with tasks carried and size (2026-12-22). 24: Cold restarts with the break and tokens read again (2026-12-22). 25: Cache breaks with the tokens read again, opusplan counted (2026-12-22). 26: Cache efficiency retired (2026-12-22). 27: Unused MCP servers retired (2026-12-22). 28: Side work delegated per request, by the tokens added (2026-12-22)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -172,8 +172,9 @@ METRICS = (
              "Saves usage", 5, 25, ease=0.7, strict=True),
     _percent("cacheBreaks", "Cache breaks", CONTEXT, "Sessions where a model switch reset the cache",
              "Sessions where the model was changed partway and Claude had to read most of the chat again, divided by all sessions.", "Saves usage", 0, 10, ease=0.7),
-    _percent("sideWork", "Side work delegated", CONTEXT, "Sessions with wide searches that handed them to a subagent",
-             "Sessions where one of your requests made Claude search 5 or more times, and that started a subagent, out of all such sessions.", "Saves usage", 40, 10,
+    _percent("sideWork", "Side work delegated", CONTEXT, "Big side searches handed to a subagent",
+             "Your requests where Claude's own searching, and reading files it did not change, added 20k tokens or more to the main chat, "
+             "and that it handed to a subagent, out of all such requests.", "Saves usage", 40, 10,
              higher=True, ease=0.7),
     # Project memory
     _percent("memoryCoverage", "CLAUDE.md coverage", MEMORY, "Active projects with a CLAUDE.md",

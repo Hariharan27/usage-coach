@@ -226,19 +226,52 @@ class Searches(unittest.TestCase):
     def test_one_count_per_call(self):
         self.assertEqual(watch(bash(START, "grep a f | grep b"))["searches"], 1)
 
-    def test_the_widest_search_is_the_most_one_request_needed(self):
-        watcher = WorkWatch()
-        for at, searches in ((START, 3), (START + MINUTE, 6), (START + 2 * MINUTE, 2)):
-            watcher.typed(at)
-            for _ in range(searches):
-                for one in tool(at, "Grep", pattern="x"):  # the call and its result
-                    watcher.see(one, at)
-        summary = watcher.summary()
-        self.assertEqual((summary["searches"], summary["widestSearch"], summary["widestSearchAt"]), (11, 6, START + MINUTE))
 
-    def test_searches_before_any_message_still_count(self):
-        summary = watch(*(tool(START, "Glob", pattern="*") for _ in range(4)))
-        self.assertEqual((summary["widestSearch"], summary["widestSearchAt"]), (4, None))
+
+class SideWork(unittest.TestCase):
+    """What Claude's own looking around added to the main chat for each request (X6)."""
+
+    def feed(self, watcher, *groups):
+        for group in groups:
+            for one in group:
+                watcher.see(one, START)
+
+    def test_searches_and_reads_add_their_output_to_their_own_request(self):
+        watcher = WorkWatch()
+        first = watcher.typed(START)
+        self.feed(watcher, tool(START, "Grep", said="a" * 900, pattern="x"), bash(START, "rg foo"), tool(START, "Read", said="b" * 50, file_path="/w/../w/a.py"),
+                  tool(START, "Read", said="c" * 70, file_path="/w/a.py"), tool(START, "Read", said=[{"type": "image", "source": {}}, {"type": "text", "text": "dd"}], file_path="/w/shot.png"))
+        second = watcher.typed(START + MINUTE)
+        self.feed(watcher, tool(START, "Glob", said="e" * 30, pattern="*.py"))
+        self.assertEqual((first["searches"], first["reads"], first["lookedChars"]), (2, 3, {"": 901, "/w/a.py": 120, "/w/shot.png": work.IMAGE_CHARS + 2}),
+                         "one file read twice adds up; an image counts as IMAGE_CHARS")
+        self.assertEqual((second["searches"], second["lookedChars"]), (1, {"": 30}))
+
+    def test_shell_viewers_are_reads_of_their_files(self):
+        for command, reads, key in (("cat /w/a.py", 1, "/w/a.py"), ("sed -n 1,40p /w/a.py", 1, "/w/a.py"), ("head -n 20 /w/a.py", 1, "/w/a.py"),
+                                    ("cat /w/a.py /w/b.py", 2, ""), ("grep -n x /w/a.py | head -5", 0, ""), ("ls /w", 0, None)):
+            with self.subTest(command):
+                watcher = WorkWatch()
+                request = watcher.typed(START)
+                self.feed(watcher, tool(START, "Bash", said="z" * 10, command=command))
+                self.assertEqual(request["reads"], reads)
+                self.assertEqual(request["lookedChars"], {} if key is None else {key: 10}, "a search's output counts once, with the search")
+
+    def test_a_result_that_comes_after_the_next_message_stays_with_its_request(self):
+        watcher = WorkWatch()
+        first = watcher.typed(START)
+        watcher.see(call(START, "Grep", call_id="slow", pattern="x"), START)
+        second = watcher.typed(START + MINUTE)
+        watcher.see(record("user", START, message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": "slow", "content": "x" * 40}]}), START)
+        self.assertEqual((first["lookedChars"], second["lookedChars"]), ({"": 40}, {}))
+
+    def test_a_subagent_counts_for_the_request_it_ran_in(self):
+        watcher = WorkWatch()
+        first = watcher.typed(START)
+        self.feed(watcher, tool(START, "Agent", prompt="find x"))
+        second = watcher.typed(START + MINUTE)
+        self.feed(watcher, tool(START, "Grep", pattern="x"))
+        self.assertEqual((first["subagent"], second["subagent"]), (True, False))
 
 
 class RequestWork(unittest.TestCase):
@@ -254,8 +287,9 @@ class RequestWork(unittest.TestCase):
         request = watcher.typed(START)
         self.feed(watcher, tool(START, "Grep", pattern="x"), bash(START, "rg foo"), tool(START, "Glob", pattern="*.py"),
                   tool(START, "Read", file_path="/a.py"), tool(START, "Grep", pattern="y"))
-        self.assertEqual(request, {"files": True, "opened": True, "searchesFirst": 3, "edited": [], "plan": False, "codeChangedAt": None, "checks": []},
-                         "the search after the file was opened doesn't count")
+        self.assertEqual(request, {"files": True, "opened": True, "searchesFirst": 3, "edited": [], "plan": False, "codeChangedAt": None, "checks": [],
+                                   "searches": 4, "reads": 1, "lookedChars": {"": 4, "/a.py": 1}, "subagent": False},
+                         "the search after the file was opened doesn't count first, but all four added to the chat")
 
     def test_each_message_starts_its_own_record(self):
         watcher = WorkWatch()
@@ -265,7 +299,8 @@ class RequestWork(unittest.TestCase):
         self.feed(watcher, reply(START + MINUTE, "Done"))
         self.assertEqual((first["files"], first["searchesFirst"]), (True, 0))
         self.assertEqual(first["edited"], ["/a.py"])
-        self.assertEqual(second, {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": False, "codeChangedAt": None, "checks": []}, "an answer with no tools did no file work")
+        self.assertEqual(second, {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": False, "codeChangedAt": None, "checks": [],
+                                  "searches": 0, "reads": 0, "lookedChars": {}, "subagent": False}, "an answer with no tools did no file work")
 
     def test_shell_commands_open_or_search(self):
         for command, expected in (("cat src/a.py", (True, True, 0)), ("grep -r foo src", (True, False, 1)), ("ls", (False, False, 0)),
@@ -279,9 +314,13 @@ class RequestWork(unittest.TestCase):
 
 class Delegation(unittest.TestCase):
     def test_agent_and_task(self):
-        self.assertTrue(watch(tool(START, "Agent", prompt="x"))["delegated"])
-        self.assertTrue(watch(tool(START, "Task", prompt="x"))["delegated"])
-        self.assertFalse(watch(tool(START, "Read", file_path="a"))["delegated"])
+        for name, expected in (("Agent", True), ("Task", True), ("Read", False)):
+            with self.subTest(name):
+                watcher = WorkWatch()
+                request = watcher.typed(START)
+                for one in tool(START, name, prompt="x", file_path="a"):
+                    watcher.see(one, START)
+                self.assertEqual(request["subagent"], expected)
 
 
 class Destructive(unittest.TestCase):
@@ -375,8 +414,8 @@ class Robustness(unittest.TestCase):
         for one in [*side, *tool(START, "Agent", prompt="x")]:
             watcher.see(one, START)
         summary = watcher.summary()
-        self.assertEqual((summary["edited"], summary["destructive"], summary["delegated"]), ([], [], True), "only the main chat's Agent call counts")
-        self.assertEqual((request["edited"], request["plan"]), ([], False))
+        self.assertEqual((summary["edited"], summary["destructive"]), ([], []))
+        self.assertEqual((request["edited"], request["plan"], request["subagent"]), ([], False, True), "only the main chat's Agent call counts")
 
     def test_a_part_with_only_settings_or_sudo_is_no_command(self):
         # Found in real logs: once VAR=x, sudo and env are dropped, nothing is left of the part.
@@ -408,7 +447,7 @@ class Robustness(unittest.TestCase):
         summary = at_times((START, human(START, "go", permissionMode="plan")), (START + MINUTE, tool(START, "Read", file_path="a.py")),
                            (START + 2 * MINUTE, tool(START, "Edit", file_path="a.py")), (START + 3 * MINUTE, bash(START, "pytest && git commit -m x")))
         self.assertEqual(set(summary), {"edited", "firstEditAt", "lastEditAt", "checks",
-                                        "editedInGit", "commits", "searches", "widestSearch", "widestSearchAt", "delegated", "destructive",
+                                        "editedInGit", "commits", "searches", "destructive",
                                         "headlessRuns", "skillsRun", "skillsUsed"})
         self.assertEqual(json.loads(json.dumps(summary)), summary)
         self.assertEqual(summary["commits"], [START + 3 * MINUTE])

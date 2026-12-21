@@ -84,7 +84,7 @@ X5 *Unused MCP servers* (connected servers no chat used) was retired on 22 Dec 2
 | X1 | Overlong sessions | Sessions that hit automatic compaction (examples show the tasks carried and the size reached) | Logs · E (+ J) | Over 30% | 10% to 30% | Under 10% | `/clear` between tasks; `/compact` at a natural stop |
 | X2 | Cold restarts | Sessions picked up again after the cache expired (examples show the break and the tokens read again) | Logs · E | Over 25% | 5% to 25% | Under 5% *(proposed)* | `/compact` before a long break, or start fresh after it |
 | X3 | Cache breaks | Sessions where the model was switched mid-way, including by `opusplan` (not Claude Code's own fallback) | Logs · E | Over 10% | Over 0% to 10% | 0% | Choose the model at the start, not mid-task |
-| X6 | Side work delegated | Sessions with wide searches that handed them to a subagent (a wide search: one request that needs 5 or more searches) | Logs · E | Under 10% | 10% to under 40% | 40% or more *(proposed)* | "Use a subagent to find where X is handled" |
+| X6 | Side work delegated | Requests with a big side search that ran in a subagent (a big side search: Claude's own searching, and reading files it did not change, added 20k tokens or more to the main chat for one request) | Logs · E | Under 10% | 10% to under 40% | 40% or more *(proposed)* | "Use a subagent to find where X is handled" |
 
 ## 5. Project memory: say it once
 

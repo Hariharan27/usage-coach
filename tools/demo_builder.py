@@ -23,6 +23,7 @@ DAY_MS = 24 * HOUR_MS
 SYSTEM_TOKENS = 14_000  # the system prompt and tools, cached across sessions
 MESSAGE_TOKENS = 900  # what one message of the person's adds to the chat
 TOOL_TOKENS = 1_400  # what one tool call and its result add to the chat
+SEARCH_CHARS = 16_400  # what one broad search adds to the chat: about 4k tokens, so 5 of them for one request are worth a subagent
 REPLY_TOKENS = 500
 COMPACTED_TOKENS = 6_000  # what is left of a chat after compaction
 FRESH_TOKENS = 40
@@ -188,8 +189,9 @@ class ChatLog:
         return self._tool("Bash", {"command": command, "description": "Run a command"}, failed, "exit code 1" if failed else "done")
 
     def grep(self, *patterns: str) -> ChatLog:
+        """A broad search across the project: each one lists a few hundred matching lines (SEARCH_CHARS)."""
         for pattern in patterns:
-            self._tool("Grep", {"pattern": pattern, "path": str(self.folder)})
+            self._tool("Grep", {"pattern": pattern, "path": str(self.folder), "output_mode": "content"}, output=(f"src/x.js:1: {pattern}\n" * SEARCH_CHARS)[:SEARCH_CHARS])
         return self
 
     def agent(self, description: str) -> ChatLog:

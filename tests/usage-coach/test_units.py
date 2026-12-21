@@ -571,7 +571,7 @@ OWN_SKILL = "release-notes"  # a skill the person wrote, set up in every sample 
 def work_summary(**changes):
     """What WorkWatch.summary gives for a chat in which Claude did nothing, with `changes` on top."""
     return {"edited": [], "firstEditAt": None, "lastEditAt": None, "checks": [], "commits": [],
-            "searches": 0, "delegated": False, "destructive": [], "headlessRuns": 0, "skillsRun": 0, "skillsUsed": [], **changes}
+            "searches": 0, "destructive": [], "headlessRuns": 0, "skillsRun": 0, "skillsUsed": [], **changes}
 
 
 def make_session(name, ids, minutes=2, compactions=0, project="/work/app", pointed=True, work=None, files=True):
@@ -1456,10 +1456,12 @@ class ContextCard(SandboxCase):
     def test_the_log_reader_counts_searches_per_request(self):
         records = [human(START, "Find where totals are worked out")]
         records += [one for i in range(5) for one in tool(START + i * 1000, "Grep", pattern=f"total{i}")]
-        records += [human(START + MINUTE, "Now fix it"), *tool(START + MINUTE + 1000, "Grep", pattern="fix")]
+        records += [human(START + MINUTE, "Now fix it"), *tool(START + MINUTE + 1000, "Grep", said="y" * 80, pattern="fix")]
         write_log(self.root, "a", records)
         [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
-        self.assertEqual((session.work["searches"], session.work["widestSearch"], session.work["widestSearchAt"]), (6, 5, START))
+        self.assertEqual(session.work["searches"], 6)
+        self.assertEqual([(turn.work["searches"], turn.work["lookedChars"]) for turn in session.turns], [(5, {"": 5}), (1, {"": 80})])
+        self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).turns[1].work["lookedChars"], {"": 80})
 
     def results(self, works):
         sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"], work=work_summary(**work)) for i, work in enumerate(works)]
@@ -1469,16 +1471,37 @@ class ContextCard(SandboxCase):
         analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
-    def test_side_work_looks_at_requests_that_needed_5_or_more_searches(self):
-        wide = {"searches": 40, "widestSearch": 6, "widestSearchAt": START + MINUTE}
-        spread = {"searches": 40, "widestSearch": 4}  # many searches, but never 5 for one request
-        result = self.results([dict(wide, delegated=True)] * 2 + [wide] * 3 + [spread] * 5)["sideWork"]
+    def side_results(self, requests):
+        """One chat per entry; each entry gives what Claude looked at for the chat's first request (the second is a later message)."""
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(len(requests))]
+        for session, looked in zip(sessions, requests):
+            session.turns[0].work.update(looked)
+            session.turns[1].at = START + MINUTE
+        chats = chats_from(sessions)
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        return {result.metric.id: result for result in analysis.results}["sideWork"]
+
+    def test_side_work_counts_requests_by_what_their_looking_around_added(self):
+        big = {"searches": 28, "reads": 43, "lookedChars": {"": 200_000, "/w/a.py": 96_000}, "edited": []}
+        edited = dict(big, edited=["/w/a.py"])  # 50k tokens of searches, plus a file it changed: that one is the work itself
+        small = {"searches": 30, "reads": 2, "lookedChars": {"": 79_996}, "edited": []}  # many searches, but under 20k tokens
+        result = self.side_results([dict(big, subagent=True)] * 2 + [big, edited, edited] + [small] * 3)
         self.assertEqual((result.value, result.goal["now"], result.level["name"]), (40, "40%", "Advanced"))
-        result = self.results([dict(wide, delegated=True)] + [wide] * 4 + [spread] * 5)["sideWork"]
+        result = self.side_results([dict(big, subagent=True), edited, edited, big, big] + [small] * 3)
         self.assertEqual((result.value, result.level["name"]), (20, "Practicing"))
-        self.assertEqual({found.item.turn.id for found in result.evidence}, {"s1b", "s2b", "s3b", "s4b"}, "the request that needed the searches")
-        self.assertEqual(result.evidence[0].happened, "One request here made Claude search 6 times by itself instead of handing it to a subagent.")
-        self.assertIn("where one request needed 5 or more searches", result.why)
+        self.assertEqual([(found.item.turn.id, found.cost) for found in result.evidence], [("s3a", 74_000), ("s4a", 74_000), ("s1a", 50_000), ("s2a", 50_000)],
+                         "costliest first; a request with a subagent is not shown")
+        self.assertEqual(result.evidence[0].happened, "Claude searched 28 times and read 43 files here, adding about 74k tokens to the chat. "
+                                                      "It was read again with your next message. Next time, say: use a subagent to find where X is handled.")
+
+    def test_side_work_wording_and_levels(self):
+        reads = {"searches": 0, "reads": 3, "lookedChars": {"/w/a.py": 100_000}, "edited": []}
+        result = self.side_results([reads] * 4 + [dict(reads, subagent=True)])
+        self.assertEqual((result.value, result.level["name"]), (20, "Practicing"))
+        self.assertEqual(result.why, "In 4 of your 5 requests where Claude's own searching and reading added 20k tokens or more, it did it in your main chat. "
+                                     "That text was read again with every later message: about 100k tokens.")
+        self.assertTrue(result.evidence[0].happened.startswith("Claude read 3 files here, adding about 25k tokens to the chat."))
+        self.assertFalse(self.side_results([reads] * 4).goal["enough"], "fewer than 5 requests")
 
 
 class ProjectMemoryCard(SandboxCase):

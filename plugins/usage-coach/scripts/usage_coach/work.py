@@ -18,6 +18,7 @@ _DELEGATES = {"Agent", "Task"}
 _SEARCH_TOOLS = {"Grep", "Glob"}
 _SEARCHERS = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "find"}
 # Shell commands that show a file's content. Claude often reads a file this way instead of with the Read tool.
+IMAGE_CHARS = 6_400  # an image Claude looked at, counted like about 1,600 tokens of text
 _VIEWERS = {"cat", "head", "tail", "sed", "awk", "less", "more", "bat", "nl", "grep", "egrep", "fgrep", "rg", "diff"}
 _OPERATORS = "();<>|&\n"
 # Words that run the next word as the command, such as `sudo pytest` or `env CI=1 npm test`.
@@ -243,12 +244,47 @@ def _result_text(content: Any) -> str:
     return ""
 
 
+_VALUE_OPTIONS = {"head": {"-n", "-c"}, "tail": {"-n", "-c"}, "sed": {"-e", "-f"}, "awk": {"-f", "-v", "-F"}}
+
+
+def _viewed_files(words: list[str]) -> list[str]:
+    """The files a viewer such as cat, head or sed shows: not its options, their values or a sed or awk script."""
+    takes_value = _VALUE_OPTIONS.get(words[0], set())
+    script = words[0] in ("sed", "awk") and not any(word in ("-e", "-f") for word in words[1:])
+    files, skip = [], False
+    for word in words[1:]:
+        if skip:
+            skip = False
+        elif word in takes_value:
+            skip = True
+        elif word.startswith("-"):
+            continue
+        elif script:
+            script = False
+        elif "$" not in word and "`" not in word and not word.isdigit():
+            files.append(word)
+    return files
+
+
+def _result_size(content: Any) -> int:
+    """How many characters a tool's result added to the chat, with each image counted as IMAGE_CHARS."""
+    if isinstance(content, str):
+        return len(content)
+    if not isinstance(content, list):
+        return 0
+    return sum(len(part["text"]) if isinstance(part.get("text"), str) else IMAGE_CHARS if part.get("type") == "image" else 0
+               for part in content if isinstance(part, dict))
+
+
 def new_request(planning: bool = False) -> dict[str, Any]:
     """What Claude did for one message of the person's, before the next one: whether it worked on files, the searches before
     it first opened one, the files it changed (`edited`), whether plan mode was on before its first change (`plan`), when it
     last changed a code file (`codeChangedAt`, or None) and the tests, lints, type checks and builds it ran (`checks`: when, whether
-    each passed, and the line that showed a failure)."""
-    return {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": planning, "codeChangedAt": None, "checks": []}
+    each passed, and the line that showed a failure). Also what Claude looked at in the main chat: its searches, the files it read
+    (`reads`), how many characters each added to the chat (`lookedChars`: by file read, with all searches and reads of several files
+    at once under ""), and whether it started a subagent (`subagent`)."""
+    return {"files": False, "opened": False, "searchesFirst": 0, "edited": [], "plan": planning, "codeChangedAt": None, "checks": [],
+            "searches": 0, "reads": 0, "lookedChars": {}, "subagent": False}
 
 
 class WorkWatch:
@@ -261,11 +297,7 @@ class WorkWatch:
         self.checks: list[dict[str, Any]] = []
         self.searches = self.headless_runs = self.skills_run = 0
         self.skills_used: list[str] = []  # skill names, so the report can tell the person's own skills from built-in ones
-        self.delegated = False
-        self.widest_search = 0  # the most searches one request of the person's needed
-        self.widest_search_at: int | None = None  # when the person sent that request
-        self._burst = 0  # searches since the person's last message
-        self._asked_at: int | None = None
+        self._looking: dict[str, tuple[dict[str, Any], str]] = {}  # tool call id -> its request, and the file it read ("" for a search)
         # What Claude did for the person's latest message: whether it touched files, and how many searches it ran before
         # it first opened or changed one. Shared with that message's Turn, so it fills in as the log is read.
         self.request: dict[str, Any] = new_request()
@@ -283,7 +315,6 @@ class WorkWatch:
     def typed(self, at: int, planning: bool = False) -> dict[str, Any]:
         """The person sent a message: a new request starts, so its searches are counted from zero. `planning`: the message was
         sent in plan mode. Returns its record."""
-        self._burst, self._asked_at = 0, at
         self.request = new_request(planning)
         return self.request
 
@@ -296,14 +327,23 @@ class WorkWatch:
         """Claude opened or changed a file for the current request."""
         self.request["files"] = self.request["opened"] = True
 
-    def _searched(self) -> None:
+    def _searched(self, call: Any) -> None:
         self.searches += 1
-        self._burst += 1
         self.request["files"] = True
+        self.request["searches"] += 1
         if not self.request["opened"]:
             self.request["searchesFirst"] += 1
-        if self._burst > self.widest_search:
-            self.widest_search, self.widest_search_at = self._burst, self._asked_at
+        self._looked(call, "")
+
+    def _read(self, call: Any, paths: list[str]) -> None:
+        """Claude read files to look at them. Their size counts as side work unless the same request changes them."""
+        self._opened()
+        self.request["reads"] += len(paths)
+        self._looked(call, paths[0] if len(paths) == 1 else "")
+
+    def _looked(self, call: Any, key: str) -> None:
+        if isinstance(call, str):
+            self._looking[call] = (self.request, key)
 
     def see(self, record: dict[str, Any], at: int) -> None:
         if not isinstance(record, dict) or record.get("isSidechain"):
@@ -334,13 +374,13 @@ class WorkWatch:
         if name in _PLAN_TOOLS:
             self._plan_seen()
         elif name in _DELEGATES:
-            self.delegated = True
+            self.request["subagent"] = True
         elif name in _SEARCH_TOOLS:
-            self._searched()
+            self._searched(call)
         elif name == "Skill" and COACH not in str(given.get("skill")):  # running the coach itself is not a habit
             self._skill(given.get("skill") if isinstance(given.get("skill"), str) else None)
         elif name == "Read" and isinstance(given.get("file_path"), str):
-            self._opened()
+            self._read(call, [os.path.normpath(given["file_path"])])
         elif name in _CHANGES and isinstance(given.get(_CHANGES[name]), str):
             self._changed(given[_CHANGES[name]], at)
         elif name == "Bash" and isinstance(given.get("command"), str):
@@ -378,14 +418,21 @@ class WorkWatch:
             self._commits.append(commit)
             if call:
                 self._waiting[f"commit:{call}"] = commit
-        if any(words[0] in _SEARCHERS for words in segments):
-            self._searched()
+        searched = any(words[0] in _SEARCHERS for words in segments)
+        if searched:
+            self._searched(call)
+        shown, viewed = False, []
         for words in segments:
             # A search command such as grep also shows content, but finding where to look is not opening a file.
-            if words[0] in _VIEWERS:
-                viewed = [self._path(word) for word in words[1:] if not word.startswith("-") and "$" not in word and "`" not in word]
-                if viewed and words[0] not in _SEARCHERS:
-                    self._opened()
+            if words[0] in _VIEWERS and words[0] not in _SEARCHERS:
+                # Whether a file was opened keeps its first rule (any word after the viewer), which P2 and C1 were checked with.
+                shown = shown or any(not word.startswith("-") and "$" not in word and "`" not in word for word in words[1:])
+                viewed += [self._path(word) for word in _viewed_files(words)]
+        if shown:
+            self._opened()
+        self.request["reads"] += len(viewed)
+        if viewed and not searched:  # a search's output is already counted with the search
+            self._looked(call, viewed[0] if len(viewed) == 1 else "")
         if any(_is_headless(words) for words in segments):
             self.headless_runs += 1
         known = _assignments(command)
@@ -397,6 +444,10 @@ class WorkWatch:
         call = part.get("tool_use_id")
         if not isinstance(call, str):
             return
+        looked = self._looking.pop(call, None)
+        if looked:
+            request, key = looked
+            request["lookedChars"][key] = request["lookedChars"].get(key, 0) + _result_size(part.get("content"))
         check = self._waiting.pop(call, None)
         if isinstance(check, dict):
             says = failure_in(_result_text(part.get("content")))
@@ -417,9 +468,6 @@ class WorkWatch:
             "checks": [dict(check) for check in self.checks],
             "commits": [when for when, passed in self._commits if passed],
             "searches": self.searches,
-            "widestSearch": self.widest_search,
-            "widestSearchAt": self.widest_search_at,
-            "delegated": self.delegated,
             "destructive": [dict(entry) for entry in self.destructive],
             "headlessRuns": self.headless_runs,
             "skillsRun": self.skills_run,

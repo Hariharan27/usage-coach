@@ -31,7 +31,7 @@ QUICK_FILES = 2
 BIG_CHANGE = 4  # files: a change this size deserves a plan first
 LARGE_CHANGE = 15  # files: a change this size is hard to review
 MANY_TASKS = 6  # tasks in one chat: enough to carry a lot of unrelated history
-WIDE_SEARCH = 5  # searches for one request of the person's: enough to hand to a subagent
+SIDE_TOKENS = 20_000  # what Claude's own searching and reading added to the main chat for one request: worth a subagent (about 10% of a 200k context)
 SLOW_RESULT_MINUTES = 45
 COMPARE_MINIMUM = 5  # tasks needed on each side before the cost with and without a goal, or a file, is compared
 PER_TASKS = 10  # corrections are shown per 10 tasks, so one decimal is enough: "2.5 per 10 tasks"
@@ -172,6 +172,13 @@ def is_custom_skill(name: str, custom: list[str]) -> bool:
     return any(name == own or name.startswith(f"{own}:") for own in custom)
 
 
+def _side_tokens(request: dict[str, Any]) -> int:
+    """What Claude's own looking around added to the main chat for one request: its searches, and the files it read but did not change."""
+    edited = set(request.get("edited", []))
+    chars = sum(count for key, count in request.get("lookedChars", {}).items() if key not in edited)
+    return round(chars / CHARACTERS_PER_TOKEN)
+
+
 def _item_at(session: Session, at: int | None, by_turn: dict[str, Item]) -> Item:
     """The message Claude was working on at that time, or the chat's first message."""
     turns = [turn for turn in session.turns if at is None or turn.at <= at] or session.turns[:1]
@@ -207,8 +214,19 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     reread_total = sum(tokens * later for tokens, later in (reread(session, turn) for session, turn in pasted))
     edited = [session for session in sessions if work[session].get("edited")]
 
-    wide = [session for session in sessions if work[session].get("widestSearch", 0) >= WIDE_SEARCH]
-    alone = [session for session in wide if not work[session].get("delegated")]
+    side = [(session, turn, tokens) for session in sessions for turn in session.turns if (tokens := _side_tokens(turn.work)) >= SIDE_TOKENS]
+    alone = [(session, turn, tokens) for session, turn, tokens in side if not turn.work.get("subagent")]
+
+    def side_found(session: Session, turn: Any, tokens: int) -> Evidence:
+        later = len(session.turns) - session.turns.index(turn) - 1
+        looked = [_plural(count, kind) for count, kind in ((turn.work.get("searches", 0), "time"), (turn.work.get("reads", 0), "file")) if count]
+        did = f"Claude searched {looked[0]} and read {looked[1]}" if len(looked) == 2 else (
+            f"Claude searched {looked[0]}" if turn.work.get("searches") else f"Claude read {looked[0]}" if looked else "Claude looked around")
+        again = " It was read again with your next message." if later == 1 else f" It was read again with each of your next {later} messages." if later else ""
+        return Evidence(by_turn[turn.id], f"{did} here, adding about {_tokens_text(tokens)} tokens to the chat.{again} "
+                                          "Next time, say: use a subagent to find where X is handled.", tokens * later)
+
+    side_again = sum(found.cost for found in (side_found(*one) for one in alone))
     skill = any(is_custom_skill(name, setup.skills) for session in sessions for name in work[session].get("skillsUsed", []))
     hooks = HOOKS in setup.features
     runs = sum(work[session].get("headlessRuns", 0) for session in sessions) + sum(HEADLESS in session.features for session in sessions)
@@ -236,10 +254,10 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                        + (f": about {reread_total:,} tokens in all. Most of that comes from the cache, which costs less than new input, "
                           "but it still fills the chat." if reread_total else "."),
                        [paste_found(session, turn) for session, turn in pasted]),
-        "sideWork": (len(wide), _percent(len(wide) - len(alone), len(wide)), share(alone),
-                     f"In {len(alone)} of {len(wide)} sessions where one request needed {WIDE_SEARCH} or more searches, Claude searched by itself instead of handing it to a subagent.",
-                     [Evidence(_item_at(session, work[session].get("widestSearchAt"), by_turn), f"One request here made Claude search {work[session]['widestSearch']} times by itself instead of handing it to a subagent.")
-                      for session in alone]),
+        "sideWork": (len(side), _percent(len(side) - len(alone), len(side)), share({session for session, _, _ in alone}),
+                     f"In {len(alone)} of your {_plural(len(side), 'request')} where Claude's own searching and reading added {_tokens_text(SIDE_TOKENS)} tokens or more, "
+                     "it did it in your main chat." + (f" That text was read again with every later message: about {_tokens_text(side_again)} tokens." if side_again else ""),
+                     [side_found(*one) for one in alone]),
         "skillsAndHooks": (2, (skill + hooks) * 50.0, SETUP_SHARE,
                            f"{'A custom skill ran in a chat' if skill else 'No custom skill ran in a chat'}, and "
                            f"{'a hook is set up' if hooks else 'no hook is set up'}.", []),
