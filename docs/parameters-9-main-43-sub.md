@@ -94,7 +94,7 @@ M3 *Kept up to date* (projects whose CLAUDE.md changed in the last 90 days) was 
 |---|---|---|---|---|---|---|---|
 | M1 | CLAUDE.md coverage | Chats in a project with a CLAUDE.md (in its folder or a folder above it, or rules in `.claude/rules`), out of all chats in projects | Config + Logs · E | Under 50% | 50% to under 100% | 100% | Run `/init` in each project, then trim it |
 | M2 | CLAUDE.md health | Chats that loaded a CLAUDE.md file over 200 lines or with the same rule twice (from what each chat's log says was loaded; auto memory left out) | Logs + Config · E | Over 50% | Over 0% to 50% | 0% | Keep it under 200 lines; move procedures into skills |
-| M4 | Repeated instructions | Chats where you typed a rule you also gave in another chat | Logs · H + J | 3 or more chats | 2 chats | 1 chat or fewer | Save the rule in CLAUDE.md; use an output style for tone and length |
+| M4 | Repeated instructions | Reviewed chats where you typed a rule you also gave in another chat, out of all reviewed chats | Logs · H + J | Over 30% | Over 10% to 30% | 10% or less | Save the rule in CLAUDE.md; use an output style for tone and length |
 | M5 | Repeated mistakes | Chats where you corrected a mistake already corrected in another chat | Logs · J | 3 or more chats | 2 chats | 1 chat or fewer | Write a "don't" rule in CLAUDE.md; a hook if it must never happen |
 
 ## 6. Automation and model

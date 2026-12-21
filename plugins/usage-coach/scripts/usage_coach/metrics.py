@@ -737,6 +737,31 @@ def _instruction_label(path: str, project: str) -> str:
     return "~" + path[len(home):] if is_inside(path, home) else path
 
 
+def _repeated_rules(rules: dict[str, list[Item]], total: int, projects: list[dict[str, Any]]) -> dict[str, Counted]:
+    """Chats where the person typed a rule they also gave in another chat, out of all reviewed chats, with one example for each rule."""
+    folders = {project["folder"] for project in projects}
+    hit = {item.session for items in rules.values() for item in items}
+    times = sum(map(len, rules.values()))
+    listed = ", ".join(f'"{label}" ({_plural(len({item.session for item in items}), "chat")})' for label, items in rules.items())
+    why = f"You typed {_plural(len(rules), 'rule')} again in later chats, {_plural(times, 'time')} in all: {listed}. Save each once and you won't type it again."
+
+    def rule_found(label: str, items: list[Item]) -> Evidence:
+        chats = {item.session for item in items}
+        names = list(dict.fromkeys(item.session.name for item in items))
+        shortest = min(items, key=lambda item: len(item.turn.text.strip()))
+        where = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+        if len(names) == 1 and all(session.project in folders for session in chats):
+            tip = f"Add it to {names[0]}'s CLAUDE.md, or to your personal one if it fits every project."
+        else:
+            tip = "Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project."
+        happened = (f'{label}: you asked for this in {_plural(len(chats), "chat")} in {where}, {_plural(len(items), "time")}, '
+                    f'such as "{snippet(shortest.turn.text.strip(), QUOTE_LIMIT)}". {tip}')
+        return Evidence(shortest, happened, len(chats))
+
+    return {"repeatedInstructions": (total, _percent(len(hit), total), len(hit) / total if total else 0, why,
+                                     [rule_found(label, items) for label, items in rules.items()])}
+
+
 def _memory_health(sessions: list[Session], setup: Setup, by_turn: dict[str, Item]) -> dict[str, Counted]:
     """Chats that loaded a CLAUDE.md that is too long or repeats a rule, out of chats that loaded any. What was loaded comes from
     the log; a chat whose log doesn't say uses the files on disk for its project."""
@@ -789,9 +814,10 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
     setup = setup or Setup()
     counted = _count(sessions, projects, setup)
     demanding = {chat.session for chat in chats if reviews[chat.key]["work"] != "simple"}
-    extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn),
-             **_memory_coverage(sessions, projects, by_turn), **_memory_health(sessions, setup, by_turn), **_delivery(delivery)}
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
+    extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn),
+             **_memory_coverage(sessions, projects, by_turn), **_repeated_rules(repeated["rule"], total, projects),
+             **_memory_health(sessions, setup, by_turn), **_delivery(delivery)}
 
     def evidence_for(metric: Metric) -> list[Evidence]:
         if metric.topic in repeated:

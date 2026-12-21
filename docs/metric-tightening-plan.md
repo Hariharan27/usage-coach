@@ -88,7 +88,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | M1 | CLAUDE.md coverage | E | Done (22 Dec) |
 | M2 | CLAUDE.md health | E | Done (22 Dec) |
 | M3 | Kept up to date | — | Retired (22 Dec) |
-| M4 | Repeated instructions | H + J | Not started |
+| M4 | Repeated instructions | H + J | Done (22 Dec) |
 | M5 | Repeated mistakes | J | Not started |
 | A1 | Power features used | E | Not started |
 | A2 | Repeated steps | H | Not started |
@@ -409,6 +409,19 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### M4 · Repeated instructions (agreed 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| A repeat | Unchanged: the review notes each rule (a wish about how Claude should work or write that would also make sense in other chats), in the same words for the same rule in any wording or language; a rule noted in 2 or more chats is repeated |
+| Value | A share (was a raw count of chats): reviewed chats with a repeated rule ÷ all reviewed chats |
+| Bands, minimum | Advanced 10% or less, Practicing over 10% to 30%, Basic over 30% (was 1 chat or fewer / 2 / 3 or more, whatever the sample); 5 reviewed chats |
+| Why | "You typed 3 rules again in later chats, 12 times in all: "Keep it short" (4 chats), "Don't add a co-author tag" (3 chats), "Explain in simple words for the end user" (2 chats). Save each once and you won't type it again." |
+| Evidence | One per rule (was one per message), most chats first (cost = chats), on its shortest message: "Keep it short: you asked for this in 4 chats in Ascend and mvp, 6 times, such as "make it short". Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project." For a rule seen in one project only: "… Add it to Ascend's CLAUDE.md, or to your personal one if it fits every project." (The CLAUDE.md draft still collects every repeated rule for the personal file) |
+| Version | Metric version 32; review version stays 4. No new collect: the reviews are reused |
+| Real-log check (22 Dec) | Saved reviews, no tokens (S1 to S5, C1 to C5, X1, X2, X6, M1 and M2 give the same results). The 10 reviewed chats come from 9 sessions, and the report counts sessions as chats: **4 of 9, 44%, Basic**. Why: "You typed 3 rules again in later chats, 12 times in all: …". Examples: "Keep it short: you asked for this in 4 chats in Ascend and mvp, 6 times, such as "make it short". Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project."; "Don't add a co-author tag: … in 3 chats in Ascend, 4 times, such as "remove co author line". Add it to Ascend's CLAUDE.md, or to your personal one if it fits every project." |
+| Today (22 Dec, code only) | 10 reviewed chats, 13 rule notes. Repeated: "Keep it short" 4 chats, 6 times (Ascend, mvp); "Don't add a co-author tag" 3 chats, 4 times (Ascend); "Explain in simple words for the end user" 2 chats (Ascend, mvp; one in Tamil). None was in a CLAUDE.md the chat loaded. 4 of 10 chats: "In 4 of 10 chats", Basic |
 
 ### M3 · Kept up to date (retired 22 Dec 2026)
 

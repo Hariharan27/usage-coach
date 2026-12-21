@@ -101,9 +101,9 @@ class Flow(SandboxCase):
         explained = json.loads(re.search(r'id="data">(.*?)</script>', guide_text, re.DOTALL)[1])
         self.assertEqual([m["id"] for m in explained["metrics"]], [m["id"] for m in shown["metrics"]], "every metric in the report has a card")
         self.assertNotRegex(guide_text, f"{SECRET}|Fix bug|Keep it short|/work/app", "the guide page holds nothing about the person")
-        self.assertEqual(next(m["now"] for m in shown["metrics"] if m["id"] == "repeatedInstructions"), "In 6 of 6 chats")
+        self.assertEqual(next(m["now"] for m in shown["metrics"] if m["id"] == "repeatedInstructions"), "100%")
         repeated = next(m for m in shown["metrics"] if m["id"] == "repeatedInstructions")
-        self.assertEqual((repeated["next"], repeated["nextShown"], repeated["target"]), ("1 chat or fewer", "Reach the target", "1 chat or fewer"))
+        self.assertEqual((repeated["next"], repeated["target"]), ("55% or less", "10% or less"))
         self.assertEqual(next(m["examples"][0]["happened"] for m in shown["metrics"] if m["id"] == "goalStated"),
                          "This request started a task without saying the outcome it was for. You then corrected Claude 1 time on this task.")
         [draft] = next(m["drafts"] for m in shown["metrics"] if m["id"] == "repeatedInstructions")
