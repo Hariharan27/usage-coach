@@ -142,13 +142,9 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
         features.add(MCP)
     tried, untried = [x for x in setup.applies if x in features], [x for x in setup.applies if x not in features]
 
-    uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
     return {
         "coldRestarts": _cold_restarts(sessions, total),
         "cacheBreaks": _cache_breaks(sessions, total),
-        "memoryCoverage": (len(projects), percent(len(projects) - len(uncovered), len(projects)),
-                           # A missing file is a chance to save time, not a problem that was seen, so it counts half.
-                           sum(session.project in uncovered for session in sessions) / total / 2 if total else 0, f"No CLAUDE.md in: {', '.join(uncovered.values())}."),
         "memoryHealth": (len(setup.memory_files), percent(len(unhealthy), len(setup.memory_files)), SETUP_SHARE, f"{'; '.join(unhealthy)}."),
         "powerFeatures": (len(setup.applies), percent(len(tried), len(setup.applies)), SETUP_SHARE,
                           f"You used {len(tried)} of {len(setup.applies)}: {', '.join(tried) or 'none'}. Not used yet: {', '.join(untried)}."),
@@ -715,6 +711,30 @@ def _cold_restart(item: Item, found: dict[str, Any] | None) -> Evidence:
                           f"{_tokens_text(found['tokens'])} tokens. {tip}", cost=found["tokens"])
 
 
+def _memory_coverage(sessions: list[Session], projects: list[dict[str, Any]], by_turn: dict[str, Item]) -> dict[str, Counted]:
+    """Chats in a project that has a CLAUDE.md (here or in a folder above), out of all chats in projects."""
+    names = {project["folder"]: project["name"] for project in projects}
+    uncovered = {project["folder"] for project in projects if not project["covered"]}
+    in_projects = [session for session in sessions if session.project in names]
+    missing: dict[str, list[Session]] = defaultdict(list)
+    for session in in_projects:
+        if session.project in uncovered:
+            missing[session.project].append(session)
+    chats = sum(map(len, missing.values()))
+    why = (f"{chats} of your {len(in_projects)} project chats ran in {_plural(len(missing), 'project')} with no CLAUDE.md. "
+           "Each chat there starts without the project's folders, commands and rules.")
+
+    def project_found(folder: str, found: list[Session]) -> Evidence:
+        latest = max(found, key=lambda session: session.turns[0].at)
+        messages = sum(len(session.turns) for session in found)
+        return Evidence(by_turn[latest.turns[0].id], f"{names[folder]}: {_plural(len(found), 'chat')} and {_plural(messages, 'message')} in this period, "
+                                                     "with no CLAUDE.md. Run /init there, then trim it to what Claude gets wrong.", len(found))
+
+    # A missing file is a chance to save time, not a problem that was seen, so it counts half.
+    return {"memoryCoverage": (len(in_projects), _percent(len(in_projects) - chats, len(in_projects)), chats / len(sessions) / 2 if sessions else 0,
+                               why, [project_found(folder, found) for folder, found in missing.items()])}
+
+
 def _memory_fresh(projects: list[dict[str, Any]]) -> dict[str, Counted]:
     with_file = [project for project in projects if project.get("memoryFresh") is not None]
     stale = [project["name"] for project in with_file if not project["memoryFresh"]]
@@ -737,12 +757,11 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
     by_turn = {item.turn.id: item for chat in chats for item in chat.items}
     sessions = list(dict.fromkeys(chat.session for chat in chats))
     total = len(sessions)
-    uncovered = {project["folder"]: project["name"] for project in projects if not project["covered"]}
     setup = setup or Setup()
     counted = _count(sessions, projects, setup)
     demanding = {chat.session for chat in chats if reviews[chat.key]["work"] != "simple"}
     extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn),
-             **_memory_fresh(projects), **_delivery(delivery)}
+             **_memory_coverage(sessions, projects, by_turn), **_memory_fresh(projects), **_delivery(delivery)}
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
 
     def evidence_for(metric: Metric) -> list[Evidence]:

@@ -18,6 +18,7 @@ from .work import WorkWatch
 
 IDLE_CAP_MS = 5 * 60 * 1000
 MEMORY_FILES = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
+_ABOVE_FILES = ("CLAUDE.md", "CLAUDE.local.md")  # what Claude Code loads from the folders above the one a chat runs in
 _WRAPPERS = re.compile(
     r"<(system-reminder|artifact-view-context|recent-project-folders|local-command-caveat|ide_[a-z_]+)(?:\s[^>]*)?>.*?</\1>", re.DOTALL)
 _COMMAND = re.compile(
@@ -220,8 +221,26 @@ def is_real_project(folder: str, home: str | None = None, temporary: Iterable[st
     return not any(_inside(folder, parent) for parent in (*temporary, *claude))
 
 
-def has_claude_md(folder: str) -> bool:
-    return any(Path(folder, name).exists() for name in MEMORY_FILES)
+def has_claude_md(folder: str, home: str | None = None) -> bool:
+    """Whether Claude starts a chat in this project with project rules, as Claude Code loads them: a CLAUDE.md file in the project,
+    a .md file in its .claude/rules folder, or a CLAUDE.md or CLAUDE.local.md in a folder above it. The walk up stops below the home
+    folder, whose own files are about everything, and never reaches the filesystem root, which Claude Code skips."""
+    project = Path(os.path.abspath(folder))
+    if any((project / name).is_file() for name in MEMORY_FILES):
+        return True
+    rules = project / ".claude" / "rules"
+    try:
+        if rules.is_dir() and any(path.is_file() for path in rules.rglob("*.md")):
+            return True
+    except OSError:  # an unreadable folder holds nothing Claude could load either
+        pass
+    home_path = Path(os.path.abspath(home or str(Path.home())))
+    for parent in project.parents:
+        if parent == home_path or parent == parent.parent:
+            break
+        if any((parent / name).is_file() for name in _ABOVE_FILES):
+            return True
+    return False
 
 
 def _born(path: Path) -> float:

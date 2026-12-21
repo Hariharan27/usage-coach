@@ -20,7 +20,7 @@ from usage_coach.activity import is_top_model, model_label
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
-from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, memory_changed, points_to_source, project_for, read_sessions
+from usage_coach.logs import PASTE_CHARACTERS, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, memory_changed, has_claude_md, points_to_source, project_for, read_sessions
 from usage_coach.metrics import analyse, is_custom_skill
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
@@ -446,7 +446,8 @@ class Goals(unittest.TestCase):
             goal = goal_for(METRIC[metric], 1, 4)
             self.assertEqual((goal["enough"], goal["now"], goal["next"]), (False, "Not enough data yet", None))
             self.assertIsNone(level_for(METRIC[metric], 1, 4))
-        self.assertTrue(goal_for(METRIC["memoryCoverage"], 100, 1)["met"])
+        self.assertTrue(goal_for(METRIC["memoryCoverage"], 100, 5)["met"])
+        self.assertFalse(goal_for(METRIC["memoryCoverage"], 100, 4)["enough"], "CLAUDE.md coverage needs 5 project chats")
         for metric, value in (("overlong", 101), ("rating", 2.1), ("repeatedInstructions", 10), ("longLoops", 101), ("overlong", -1), ("timeToResult", -1)):
             with self.subTest(metric), self.assertRaises(ValueError):
                 goal_for(METRIC[metric], value, 9)
@@ -634,6 +635,20 @@ class Numbers(unittest.TestCase):
                          "This chat grew to 3 messages and held 1 task. Claude shortened it 1 time. A /clear when you start a new task keeps each chat small.")
         self.assertEqual((results["goalStated"].goal["now"], results["contextGiven"].goal["now"], results["headlessRuns"].goal["now"]), ("100%", "100%", "6 runs"))
         self.assertEqual(analysis.totals, {"sessions": 6, "messages": 18, "projects": 1, "activeMinutes": 36})
+
+    def test_claude_md_coverage_counts_chats_in_projects(self):
+        for session, project in zip(self.sessions, ["/work/app"] * 3 + ["/work/shop", "/work/done", "/home/me"]):
+            session.project = project
+        self.sessions[1].turns[0].at = START + MINUTE  # app's latest chat
+        projects = [{"folder": "/work/app", "name": "app", "covered": False}, {"folder": "/work/shop", "name": "shop", "covered": False},
+                    {"folder": "/work/done", "name": "done", "covered": True}]
+        _, results = self.analyse(projects=projects)
+        result = results["memoryCoverage"]
+        self.assertEqual((result.goal["now"], result.level["name"]), ("20%", "Basic"), "1 of the 5 chats in projects; the chat in the home folder is left out")
+        self.assertEqual(result.why, "4 of your 5 project chats ran in 2 projects with no CLAUDE.md. Each chat there starts without the project's folders, commands and rules.")
+        self.assertEqual([(found.item.turn.id, found.cost) for found in result.evidence], [("s1t0", 3), ("s3t0", 1)], "most chats first, on the latest chat's first message")
+        self.assertEqual(result.evidence[0].happened, "app: 3 chats and 9 messages in this period, with no CLAUDE.md. Run /init there, then trim it to what Claude gets wrong.")
+        self.assertEqual(result.evidence[1].happened, "shop: 1 chat and 3 messages in this period, with no CLAUDE.md. Run /init there, then trim it to what Claude gets wrong.")
 
     def test_overlong_chats_show_their_tasks_and_size(self):
         first, other = self.sessions[0], self.sessions[1]
@@ -1505,7 +1520,32 @@ class ContextCard(SandboxCase):
 
 
 class ProjectMemoryCard(SandboxCase):
-    """M3 Kept up to date and M5 Repeated mistakes. M1, M2 and M4 have their own tests in SetUp and Numbers."""
+    """M1 coverage on disk, M3 Kept up to date and M5 Repeated mistakes. M1's count, M2 and M4 have their own tests in SetUp and Numbers."""
+
+    def test_project_rules_are_found_where_claude_code_loads_them(self):
+        home = self.root / "home"
+        project = home / "work" / "client" / "app"
+        project.mkdir(parents=True)
+
+        def covered_by(*files):
+            for name in files:
+                (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+                (self.root / name).write_text("- Use pnpm\n")
+            try:
+                return has_claude_md(str(project), str(home))
+            finally:
+                for name in files:
+                    (self.root / name).unlink()
+
+        for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", ".claude/rules/testing.md", ".claude/rules/api/routes.md"):
+            with self.subTest(name):
+                self.assertTrue(covered_by(f"home/work/client/app/{name}"))
+        for name, expected in (("home/work/client/CLAUDE.md", True), ("home/work/CLAUDE.local.md", True),
+                               ("home/work/client/.claude/CLAUDE.md", False), ("home/CLAUDE.md", False), ("home/work/client/app/.claude/rules/notes.txt", False),
+                               ("home/work/client/app/docs/CLAUDE.md", False)):
+            with self.subTest(name):
+                self.assertEqual(covered_by(name), expected, "folders above count up to, not including, home; a subfolder's file loads only later")
+        self.assertFalse(has_claude_md(str(project), str(home)))
 
     def test_when_a_claude_md_last_changed(self):
         folder = self.root / "app"

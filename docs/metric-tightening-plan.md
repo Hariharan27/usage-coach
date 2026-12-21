@@ -85,7 +85,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | X4 | Cache efficiency | — | Retired (22 Dec) |
 | X5 | Unused MCP servers | — | Retired (22 Dec) |
 | X6 | Side work delegated | E | Done (22 Dec) |
-| M1 | CLAUDE.md coverage | E | Not started |
+| M1 | CLAUDE.md coverage | E | Done (22 Dec) |
 | M2 | CLAUDE.md health | E | Not started |
 | M3 | Kept up to date | E | Not started |
 | M4 | Repeated instructions | H + J | Not started |
@@ -409,6 +409,22 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### M1 · CLAUDE.md coverage (agreed 22 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Unit | Per chat (was per project): chats in a project that has a CLAUDE.md ÷ all chats in projects. Chats outside a project (home, temporary and Claude's own scratch folders) are left out, as before |
+| Has a CLAUDE.md | `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the project folder, or `CLAUDE.md` or `CLAUDE.local.md` in a folder above it, stopping below the home folder (and never the filesystem root); or a `.md` file in the project's `.claude/rules/` (any depth). The personal `~/.claude/CLAUDE.md` does not count: it is not about one project. Rule from the Claude Code memory docs (22 Dec): "Claude Code loads CLAUDE.md and CLAUDE.local.md from your current working directory and the directories above it", skips the root, and loads `.claude/rules/` files without `paths` at launch (path-scoped ones when Claude touches a matching file) |
+| Bands, minimum | Unchanged: Advanced 100%, Practicing 50% to under 100%, Basic under 50%; minimum 5 chats (was 1 project) |
+| Weight | Unchanged: chats in projects without one ÷ all chats, halved (a missing file is a chance, not a problem seen) |
+| Why | "69 of your 87 project chats ran in 9 projects with no CLAUDE.md. Each chat there starts without the project's folders, commands and rules." |
+| Evidence | One per project without one, most chats first (cost = chats), on the first message of its latest chat: "Ascend: 34 chats and 484 messages in this period, with no CLAUDE.md. Run /init there, then trim it to what Claude gets wrong." |
+| Not counted as a cost | Chats with and without a CLAUDE.md barely differed in how they started (13% against 0% began with 3 or more searches before opening a file), so M1 stays a setup check |
+| Also follows | The CLAUDE.md drafts are offered only for projects with no CLAUDE.md here or above. M2 (health) and M3 (kept up to date) still read the project's own files |
+| Version | Metric version 29; review version stays 4 |
+| Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1, X2 and X6 give the same results). **18 of 87 project chats, 21%, Basic.** Why: "69 of your 87 project chats ran in 9 projects with no CLAUDE.md. …" First example: "Ascend: 34 chats and 484 messages in this period, with no CLAUDE.md. Run /init there, then trim it to what Claude gets wrong." Then Project IQ (12), CSA (11), Interior Design (4) |
+| Today (22 Dec, code only) | Month: 2 of 11 projects, 18%, Basic. By chats: 18 of 87, 21%. Ascend 34 chats, Project IQ 12, CSA 11 (none has one); Claude Usage Coach (2 lines) and usage-coach (8 lines) have one. No personal ~/.claude/CLAUDE.md, no parent files beyond Claude Usage Coach, no `.claude/rules/` |
 
 ### X6 · Side work delegated (agreed 22 Dec 2026)
 
