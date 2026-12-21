@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 5
+METRIC_VERSION = 6  # 6: Goal stated counts every request that starts a new task (2026-12-21)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
@@ -112,8 +112,10 @@ def _chat_share(id: str, name: str, group: str, measure: str, counted: str, savi
 # The 43 sub-parameters of docs/parameters-9-main-43-sub.md, in its order. Bands marked "proposed" there are used as written.
 METRICS = (
     # Prompting
-    _judged("goalStated", "Goal stated", PROMPTING, "First requests that say what is wanted and why",
-            "Chats whose first request says the outcome it is for, not only the action, out of all chats. Decided in Claude's review.",
+    _judged("goalStated", "Goal stated", PROMPTING, "New tasks that say what is wanted and why",
+            "Requests that start a new task and say the outcome or the reason, not only the action, out of all requests that start one, "
+            "anywhere in a chat. Questions, follow-ups, corrections, small one-step actions and the first message of a chat that goes on "
+            "from an earlier one are left out. Decided in Claude's review.",
             70, 40, higher=True),
     _percent("contextGiven", "Context given", PROMPTING, "First requests that point to the file or source",
              "Chats whose first request names a file with @, a path or a file name, out of all chats.", "Saves time", 50, 20, higher=True, ease=0.7),

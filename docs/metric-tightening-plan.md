@@ -1,0 +1,108 @@
+# Metric tightening plan (43 sub-parameters)
+
+21 Dec 2026. The working plan for tightening every sub-parameter in
+[parameters-9-main-43-sub.md](parameters-9-main-43-sub.md), one at a time, before and while refactoring the `usage-coach` skill.
+
+## Goal
+
+Every sub-parameter must be **measurable, explainable and backed by the person's own history**:
+a number from a known source, a fixed counting rule, a level band, and one real example from
+their logs, with a rewrite that shows how to use Claude better next time.
+
+## How we work
+
+1. **Discuss**: one metric per round, in short plain text. Judge impact, not just presence.
+2. **Agree**: write the agreed spec for that metric into this file (template below). Nothing is built before this.
+3. **Implement**: change the skill code and the review guide for that metric only. Production grade, with tests.
+4. **Verify**: run it on real logs, and check the number and the example against what happened in the chats.
+5. **Commit**: one commit per metric. Then mark it done in the status table and move to the next.
+
+## Spec template (filled in per metric)
+
+| Field | What to decide |
+|---|---|
+| Source | Logs, Insights, Config, Git or GitHub, and the exact fields or events read |
+| Method | E (exact count), H (rule in code) or J (yes/no question to Claude, answer saved) |
+| Unit and denominator | What one instance is (a first prompt, a session, a correction), and what is excluded |
+| Counting rule or rubric | For E/H: the exact rule. For J: the question, with yes/no examples and edge cases |
+| Bands | Basic, Practicing, Advanced, and which bars are still *proposed* |
+| Minimum data | Instances needed before a level is shown (default 5) |
+| Impact link | Which cost it explains (extra corrections, re-asks, time, tokens) and how we show it |
+| Evidence | Which instance is quoted as the example, and how the rewrite is written |
+| Tests | Unit cases (including edge cases) and the real-log check |
+| Open questions | Anything still undecided |
+
+## Order
+
+We go card by card, in the report's order:
+Prompting → Steering → Planning and checking → Context → Project memory → Automation and model → Results → Safety → Delivery.
+
+## Status
+
+| # | Sub-parameter | Method | Status |
+|---|---|---|---|
+| P1 | Goal stated | J | Done (21 Dec). Later: rule problems 2–4 |
+| P2 | Context given | E | In discussion |
+| P3 | Definition of done | E + J | Not started |
+| P4 | Example shown | J | Not started |
+| P5 | Bundled asks | J | Not started |
+| P6 | Long pastes | E | Not started |
+| S1 | Corrections per session | H | Not started |
+| S2 | Long loops | H | Not started |
+| S3 | Early stops | E | Not started |
+| S4 | Correction quality | J | Not started |
+| S5 | Fresh restart | E | Not started |
+| C1 | Plan before big changes | E | Not started |
+| C2 | Explore before edit | E | Not started |
+| C3 | Change size | E | Not started |
+| C4 | Checked changes | E | Not started |
+| C5 | Ended green | E | Not started |
+| C6 | Tool errors | E | Not started |
+| X1 | Overlong sessions | E | Not started (also: flag several tasks in one chat, from P1) |
+| X2 | Cold restarts | E | Not started |
+| X3 | Cache breaks | E | Not started |
+| X4 | Cache efficiency | E | Not started |
+| X5 | Unused MCP servers | E | Not started |
+| X6 | Side work delegated | E | Not started |
+| M1 | CLAUDE.md coverage | E | Not started |
+| M2 | CLAUDE.md health | E | Not started |
+| M3 | Kept up to date | E | Not started |
+| M4 | Repeated instructions | H + J | Not started |
+| M5 | Repeated mistakes | J | Not started |
+| A1 | Power features used | E | Not started |
+| A2 | Repeated steps | H | Not started |
+| A3 | Skills and hooks in use | E | Not started |
+| A4 | Headless runs | E | Not started |
+| A5 | Model fit | E | Not started |
+| R1 | Work committed | E | Not started |
+| R2 | Time to result | E | Not started |
+| F1 | Skip-permissions mode | E | Not started |
+| F2 | Risky allow rules | E | Not started |
+| F3 | Secret files touched | E | Not started |
+| F4 | Destructive commands | E | Not started |
+| D1 | Deployment frequency | E | Not started |
+| D2 | Lead time for changes | E | Not started |
+| D3 | Change failure rate | E | Not started |
+| D4 | Time to restore service | E | Not started |
+
+## Agreed specs
+
+(Each metric's filled-in template is added here once agreed.)
+
+### P1 · Goal stated (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: every typed message. Slash commands are not typed messages |
+| Method | J: in the review, Claude writes `task N: yes` or `task N: no` for each message that starts a new task, anywhere in the chat and in every part of a long chat. Saved and reused |
+| Unit and denominator | One request that starts a new task. Not tasks, so not counted: plain questions, next steps, follow-ups and corrections of the work before, messages that only continue ("continue"), and small one-step actions that need no goal (open a file or report, push a branch, send a file, run one command). The first message of a chat that goes on from an earlier one (begun before the period, resumed, or opening with a continuation summary) is left out |
+| Rubric | `yes` only when the request names the outcome or the reason: "so that…", a target ("loads under 1 s"), who it is for, or the problem it solves. More detail with no outcome is `no` ("add a cache to the orders API"). A reason alone is `yes` ("refactor auth.ts, it's too hard for new joiners to read") |
+| Bands | Basic under 40% · Practicing 40% to under 70% · Advanced 70% or more (*proposed*) |
+| Minimum data | 5 counted tasks |
+| Impact link | Each correction belongs to the latest task started before it in the same chat. Average corrections per task without a goal against tasks with one; shown only when each side has 5 or more tasks and tasks without a goal needed more |
+| Evidence | The request that started a task without a goal, with how many corrections that task needed; the report adds a rewrite with the goal, file and check (`better` lines) |
+| Tests | Task lines parsed and checked (yes/no only, right chat, no duplicates, old `goal:` line refused with a hint); several tasks in one chat counted; corrections tied to the right task; continued chats' first message left out; impact line only with enough data and a real gap |
+| Old reviews | Review version raised to 4 and metric version to 6, so the next run reviews every chat again |
+| Real-log check (21 Dec) | Review run on 20 of 40 pages (31 of 87 chats, about 250k tokens). 126 task lines, 122 counted: **52%, Practicing**. Up to 9 tasks in one chat. Corrections: 0.25 per task with a goal and 0.25 without, so no cost line is shown for this person |
+| Found in the run | (1) Commit, push, rebase and "open a PR" requests with two or more steps were counted as tasks. **Decided 21 Dec: keep counting them**; the review guide now says a request with two or more steps is a task, even when each step is small. (2) "New task" against "next step" is judged unevenly ("continue building… with a new option" got a line; "ok lets build the skill" did not). (3) Problem-only messages ("why does the label show for old weeks") count as `yes`, which may be generous. (4) A pasted document with no words of the person's own was judged both ways |
+| Hand-off to X1 | Several unrelated tasks in one chat is flagged under Context (X1 Overlong sessions), not in P1. Decide how when we reach X1 |

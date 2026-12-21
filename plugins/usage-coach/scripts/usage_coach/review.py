@@ -16,9 +16,11 @@ from .redact import snippet
 from .store import CoachError
 
 # Raise this when the review guide changes, so old reviews are not mixed with new ones.
-REVIEW_VERSION = 3
+REVIEW_VERSION = 4
 # Not raised for the clearer definition of a correction (2026-12-18): the person chose to keep the saved reviews and
 # apply it from the next run, so one month may count draft edits that later months leave out.
+# Raised to 4 (2026-12-21): the goal is judged for every request that starts a new task, with `task N: yes|no` lines instead of
+# one `goal:` line for the first message. The person chose to review every chat again.
 RATINGS = {name.lower(): value for value, name in enumerate(LEVELS)}
 RATED = {"prompting": "prompt", "steering": "steering"}  # each rating, and the topic that belongs to it
 WORK = ("simple", "demanding")  # whether a smaller model could have done it just as well
@@ -26,8 +28,8 @@ REPEATS = ("rule", "routine", "mistake")
 YES_NO = ("yes", "no")
 YES_NO_NONE = ("yes", "no", "none")
 # Answers about the chat's first request. A later part of a long chat has no first request, so they are only asked in part 1.
-FIRST_ASKS = ("goal", "done")
-ASKS = {"goal": YES_NO, "done": YES_NO, "example": YES_NO_NONE, "restart": YES_NO_NONE}
+FIRST_ASKS = ("done",)
+ASKS = {"done": YES_NO, "example": YES_NO_NONE, "restart": YES_NO_NONE}
 CORRECTION = ("clear", "vague")
 # Claude Code cuts command output at 30,000 characters.
 PAGE_CHARACTERS = 18000
@@ -139,7 +141,7 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
         heading = re.fullmatch(r"#+\s*(?:chat\s*)?([0-9]{1,9})\b.*", line, re.IGNORECASE)
         if heading:
             number = int(heading[1])
-            chat, review = wanted.get(number), {"about": "", "notes": [], "corrections": [], "bundled": [], **{kind: [] for kind in REPEATS}}
+            chat, review = wanted.get(number), {"about": "", "notes": [], "corrections": [], "bundled": [], "tasks": [], **{kind: [] for kind in REPEATS}}
             if not chat:
                 errors.append(f"chat {number} is not on this page")
             elif number in result:
@@ -147,12 +149,15 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
             else:
                 result[number] = review
             continue
-        field = re.fullmatch(r"(about|prompting|steering|work|goal|done|example|restart)\s*:\s*(.+)", line, re.IGNORECASE)
-        moment = (re.fullmatch(r"(note|rule|routine|mistake|correction)\s+#?([0-9]{1,9})(?:\s+([a-z]+))?\s*:\s*(.+)", line, re.IGNORECASE)
+        field = re.fullmatch(r"(about|prompting|steering|work|done|example|restart)\s*:\s*(.+)", line, re.IGNORECASE)
+        moment = (re.fullmatch(r"(note|rule|routine|mistake|correction|task)\s+#?([0-9]{1,9})(?:\s+([a-z]+))?\s*:\s*(.+)", line, re.IGNORECASE)
                   or re.fullmatch(r"(bundled)\s+#?([0-9]{1,9})()()\s*", line, re.IGNORECASE))
-        unnumbered = re.match(r"(note|rule|routine|mistake|correction|bundled)\b", line, re.IGNORECASE)
+        unnumbered = re.match(r"(note|rule|routine|mistake|correction|bundled|task)\b", line, re.IGNORECASE)
+        if review is not None and re.match(r"goal\s*:", line, re.IGNORECASE):
+            errors.append('there is no goal line any more: write "task 12: yes" or "task 12: no" for each message that starts a new task')
+            continue
         if review is not None and unnumbered and not moment:
-            example = {"note": "note 12 prompt: ...", "correction": "correction 12: clear", "bundled": "bundled 12"}.get(
+            example = {"note": "note 12 prompt: ...", "correction": "correction 12: clear", "bundled": "bundled 12", "task": "task 12: yes"}.get(
                 unnumbered[1].lower(), f"{unnumbered[1].lower()} 12: ...")
             errors.append(f'"{snippet(line, 60)}" needs the number of its message, such as "{example}"')
             continue
@@ -185,6 +190,12 @@ def parse_reviews(text: str, page: list[Chat]) -> dict[str, Review]:
                 review[kind].append({"turn": turn, "label": snippet(moment[4], LABEL_LIMIT)})
             elif kind == "bundled":
                 review["bundled"].append(turn)
+            elif kind == "task":
+                answer = moment[4].strip().lower()
+                if answer in YES_NO:
+                    review["tasks"].append({"turn": turn, "goal": answer == "yes"})
+                else:
+                    errors.append(f"task {number} must be yes or no")
             elif kind == "correction":
                 quality = moment[4].strip().lower()
                 if quality in CORRECTION:
@@ -211,10 +222,10 @@ def _missing(number: int, review: Review | None, first_part: bool) -> list[str]:
             review.pop(ask, None)  # a later part has no first request: whatever was sent is ignored
         elif ask not in review:
             errors.append(f"chat {number} needs {'an' if ask[0] in 'aeiou' else 'a'} {ask} line")
-    for kind in ("corrections", "bundled"):
+    for kind in ("corrections", "bundled", "tasks"):
         turns = [entry["turn"] if isinstance(entry, dict) else entry for entry in review[kind]]
         if len(turns) != len(set(turns)):
-            errors.append(f"chat {number} marks the same message as {kind[:-1] if kind == 'corrections' else kind} twice")
+            errors.append(f"chat {number} marks the same message as {kind if kind == 'bundled' else kind[:-1]} twice")
     if "work" not in review:
         errors.append(f"chat {number} needs a work line")
     for rating, topic in RATED.items():

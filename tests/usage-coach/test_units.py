@@ -96,6 +96,24 @@ class Logs(SandboxCase):
         self.assertEqual([session.auto_compactions for session in sessions], [1, 0])
         self.assertEqual(coverage, Coverage(files=2, unreadable_lines=3, copied_turns=2))
 
+    def test_a_chat_that_goes_on_from_earlier_work_is_marked(self):
+        write_log(self.root, "fresh", [human(START, "Fix it"), compaction(START + MINUTE),
+                                       human(START + MINUTE, "This session is being continued from a previous conversation. Summary: ...", isCompactSummary=True),
+                                       human(START + 2 * MINUTE, "Next")])
+        write_log(self.root, "older", [human(START - 40 * DAY, "Old start"), human(START, "Go on")])
+        write_log(self.root, "summary", [untagged(START, "This session is being continued from a previous conversation. Summary: ..."), human(START + MINUTE, "Carry on")])
+        sessions, _ = self.read()
+        self.assertEqual({session.id: session.continued for session in sessions}, {"fresh": False, "older": True, "summary": True},
+                         "a summary after a compaction later in the chat is not a resume")
+
+    def test_a_resumed_chat_is_marked(self):
+        first = [human(START, "Fix it"), reply(START + MINUTE, "Done")]
+        write_log(self.root, "original", first)
+        time.sleep(0.02)
+        write_log(self.root, "resumed", [*first, human(START + 2 * MINUTE, "Now the tests")])
+        sessions, _ = self.read()
+        self.assertEqual([(session.id, session.continued) for session in sessions], [("original", False), ("resumed", True)])
+
     def test_a_message_with_a_unicode_line_separator_is_kept(self):
         write_log(self.root, "a", [human(START, "one two three\x85four"), human(START + MINUTE, "x" * 200000)])
         sessions, coverage = self.read()
@@ -501,13 +519,28 @@ def make_session(name, ids, minutes=2, compactions=0, project="/work/app", point
     return session
 
 
-def make_review(prompting=2, steering=2, about="Fix a bug", work="demanding", goal="yes", done="yes", example="none", restart="none", corrections=(), bundled=(), **found):
+FIRST = "<first message>"
+
+
+def reviews_for(chats, reviews):
+    """The reviews by chat, with each `FIRST` turn set to the chat's first message."""
+    def bind(chat, review):
+        tasks = [{**task, "turn": chat.items[0].turn.id if task["turn"] == FIRST else task["turn"]} for task in review.get("tasks", [])]
+        return {**review, "tasks": tasks}
+    return {chat.key: bind(chat, review) for chat, review in zip(chats, reviews)}
+
+
+def make_review(prompting=2, steering=2, about="Fix a bug", work="demanding", goal="yes", done="yes", example="none", restart="none", corrections=(), bundled=(),
+                tasks=(), **found):
     """A review with nothing to fix, unless told otherwise. `prompt=["t1"]` is a note about prompting on turn t1, `rule=[("t1", "Keep it short")]`
     a rule (or routine, or mistake), `corrections=[("t1", True)]` a clear correction on t1 and `bundled=["t1"]` a message with 3 or more asks.
-    `goal=None` or `done=None` leaves the line out, as for a later part of a long chat."""
+    `goal` is the answer for the chat's first message as a task (`None` or "none": it starts no task); `reviews_for` fills in its turn.
+    `tasks=[("t5", False)]` adds later tasks. `done=None` leaves the line out, as for a later part of a long chat."""
     notes = [{"turn": turn, "topic": topic, "happened": f"{topic} at {turn}"} for topic, turns in found.items() if topic not in REPEAT_KINDS for turn in turns]
-    asks = {name: value for name, value in (("goal", goal), ("done", done), ("example", example), ("restart", restart)) if value is not None}
+    asks = {name: value for name, value in (("done", done), ("example", example), ("restart", restart)) if value is not None}
+    starts = ([(FIRST, goal == "yes")] if goal in ("yes", "no") else []) + list(tasks)
     return {"about": about, "prompting": prompting, "steering": steering, "work": work, "notes": notes, **asks,
+            "tasks": [{"turn": turn, "goal": said} for turn, said in starts],
             "corrections": [{"turn": turn, "clear": clear} for turn, clear in corrections], "bundled": list(bundled),
             **{kind: [{"turn": turn, "label": label} for turn, label in found.get(kind, [])] for kind in REPEAT_KINDS}}
 
@@ -520,7 +553,7 @@ class Numbers(unittest.TestCase):
     def analyse(self, *reviews, projects=({"folder": "/work/app", "name": "app", "covered": True},), previous=None, **setup):
         setup = Setup(**{"features": list(FEATURES), "skills": [OWN_SKILL], **setup})
         reviews = [*reviews, *[make_review()] * (len(self.chats) - len(reviews))]
-        analysis = analyse(self.chats, {chat.key: review for chat, review in zip(self.chats, reviews)}, list(projects), previous, setup)
+        analysis = analyse(self.chats, reviews_for(self.chats, reviews), list(projects), previous, setup)
         return analysis, {result.metric.id: result for result in analysis.results}
 
     def test_a_good_month_has_only_counted_problems(self):
@@ -708,7 +741,7 @@ class PromptingCard(SandboxCase):
 
     def results(self, sessions):
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_context_given_counts_only_the_first_request_of_each_chat(self):
@@ -743,15 +776,65 @@ class PromptingJudged(unittest.TestCase):
     def results(self, reviews, sessions=None):
         sessions = sessions or [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(len(reviews))]
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_goal_stated_is_the_share_of_first_requests_with_a_goal(self):
         result = self.results([make_review(goal="no")] * 4 + [make_review()] * 6)["goalStated"]
         self.assertEqual((result.value, result.goal["now"], result.level["name"], result.goal["target"]), (60, "60%", "Practicing", "70% or more"))
         self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s0a", "s1a", "s2a", "s3a"], "the first message of each chat")
-        self.assertEqual(result.why, "In 4 of 10 chats, the first request said what to do but not what it was for.")
+        self.assertEqual(result.why, "4 of the 10 tasks you started didn't say the outcome they were for.")
         self.assertFalse(result.metric.exact)
+
+    def test_goal_stated_counts_only_chats_that_start_a_task(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(10)]
+        sessions[8].continued = sessions[9].continued = True  # begun before the period, or resumed: no first request here
+        reviews = [make_review(goal="no")] * 3 + [make_review(goal="none")] * 2 + [make_review()] * 3 + [make_review(goal="no")] * 2
+        result = self.results(reviews, sessions)["goalStated"]
+        self.assertEqual((result.value, result.goal["now"]), (50, "50%"), "3 of 6: a question, a continuation and a resumed chat are left out")
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s0a", "s1a", "s2a"])
+
+    def test_every_new_task_in_a_chat_counts_and_gets_its_own_corrections(self):
+        long = make_session("long", [f"l{i}" for i in range(8)])
+        resumed = make_session("resumed", ["r0", "r1", "r2"])
+        resumed.continued = True
+        others = [make_session(f"s{i}", [f"s{i}a"]) for i in range(3)]
+        reviews = [make_review(goal="yes", tasks=[("l3", False), ("l6", True)], corrections=[("l1", True), ("l4", True), ("l5", False), ("l7", True)]),
+                   make_review(goal="no", tasks=[("r2", False)], corrections=[("r1", True)]),
+                   *[make_review(goal="no")] * 3]
+        result = self.results(reviews, [long, resumed, *others])["goalStated"]
+        self.assertEqual((round(result.value, 1), result.goal["now"]), (28.6, "29%"), "2 of 7: three tasks in one chat, and the resumed chat's first message is left out")
+        found = {item.item.turn.id: item.happened for item in result.evidence}
+        self.assertEqual(set(found), {"l3", "r2", "s0a", "s1a", "s2a"})
+        self.assertTrue(found["l3"].endswith("You then corrected Claude 2 times on this task."), "l4 and l5 follow task l3; l7 belongs to task l6")
+        self.assertFalse(found["r2"].endswith("on this task."), "r1 came before task r2 started")
+
+    def test_too_few_chats_that_start_a_task_give_no_number(self):
+        result = self.results([make_review(goal="none")] * 8 + [make_review(goal="no")] * 4)["goalStated"]
+        self.assertEqual(result.goal["now"], "Not enough data yet")
+
+    def test_a_missing_goal_shows_what_it_cost_in_corrections(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b", f"s{i}c"]) for i in range(10)]
+        reviews = [make_review(goal="no", corrections=[(f"s{i}b", True), (f"s{i}c", False)]) for i in range(5)] + [make_review(corrections=[("s5b", True)])] + [make_review()] * 4
+        result = self.results(reviews, sessions)["goalStated"]
+        self.assertEqual(result.why, "5 of the 10 tasks you started didn't say the outcome they were for. "
+                                     "Those tasks needed 2.0 corrections each on average, against 0.2 when you said the goal.")
+        self.assertTrue(all(found.happened.endswith("You then corrected Claude 2 times on this task.") for found in result.evidence))
+
+    def test_the_cost_is_left_out_without_enough_chats_or_a_real_gap(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(10)]
+        cases = {
+            "fewer than 5 with a goal": [make_review(goal="no", corrections=[(f"s{i}b", True)]) for i in range(6)] + [make_review()] * 4,
+            "no more corrections without a goal": [make_review(goal="no")] * 5 + [make_review(corrections=[(f"s{i}b", True)]) for i in range(5, 10)],
+        }
+        for name, reviews in cases.items():
+            with self.subTest(name):
+                result = self.results(reviews, sessions)["goalStated"]
+                self.assertNotIn("corrections each", result.why)
+
+    def test_a_chat_without_corrections_gives_the_plain_example(self):
+        result = self.results([make_review(goal="no")] * 5 + [make_review()] * 5)["goalStated"]
+        self.assertEqual({found.happened for found in result.evidence}, {"This request started a task without saying the outcome it was for."})
 
     def test_definition_of_done_counts_only_chats_that_were_asked(self):
         reviews = [make_review(done="no")] * 4 + [make_review(done=None, goal=None)] * 2 + [make_review()] * 4
@@ -781,7 +864,7 @@ class PlanningCard(unittest.TestCase):
         for session in sessions:
             session.turns[1].at = START + 10 * MINUTE
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     @staticmethod
@@ -833,7 +916,7 @@ class SteeringCard(unittest.TestCase):
     def results(self, reviews):
         sessions = [make_session(f"s{i}", [f"s{i}{t}" for t in "abcd"]) for i in range(len(reviews))]
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_numbers_read_as_a_person_says_them(self):
@@ -887,7 +970,7 @@ class ContextCard(SandboxCase):
         for session in sessions:
             session.turns[1].at = START + MINUTE
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_side_work_looks_at_requests_that_needed_5_or_more_searches(self):
@@ -923,7 +1006,7 @@ class ProjectMemoryCard(SandboxCase):
         sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(count)]
         chats = chats_from(sessions)
         reviews = reviews or [make_review()] * count
-        analysis = analyse(chats, {chat.key: review for chat, review in zip(chats, reviews)}, list(projects), None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        analysis = analyse(chats, reviews_for(chats, reviews), list(projects), None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_kept_up_to_date_looks_only_at_projects_with_a_claude_md(self):
@@ -975,7 +1058,7 @@ class AutomationCard(SandboxCase):
         sessions = [make_session(f"s{i}", [f"s{i}a"], work=work_summary(skillsRun=len(used), skillsUsed=list(used))) for i in range(3)]
         chats = chats_from(sessions)
         features = [name for name in FEATURES if name != "hooks" or hooks]
-        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=features, skills=["transcribe"]))
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=features, skills=["transcribe"]))
         return next(result for result in analysis.results if result.metric.id == "skillsAndHooks")
 
     def test_built_in_skills_are_not_custom_skills(self):
@@ -986,7 +1069,7 @@ class AutomationCard(SandboxCase):
     def test_no_headless_run_reads_as_a_sentence(self):
         sessions = [make_session(f"s{i}", [f"s{i}a"], work=work_summary()) for i in range(3)]
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         result = next(result for result in analysis.results if result.metric.id == "headlessRuns")
         self.assertEqual((result.goal["now"], result.level["name"], result.why), ("0 runs", "Basic", "claude -p did not run in this period."))
 
@@ -1010,7 +1093,7 @@ class ResultsCard(SandboxCase):
         for session in sessions:
             session.turns[1].at = START + 30 * MINUTE
         chats = chats_from(sessions)
-        analysis = analyse(chats, {chat.key: make_review() for chat in chats}, [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
         return {result.metric.id: result for result in analysis.results}
 
     def test_work_committed_counts_only_changes_in_a_git_project(self):
@@ -1042,8 +1125,8 @@ class ResultsCard(SandboxCase):
 
 class Reviews(unittest.TestCase):
     GOOD = ["# 1", "about: Fix the total. password: hunter2", "prompting: Practicing", "steering: advanced", "work: Simple", "note 2 prompt: The page: not named", "rule #1: Keep it short",
-            "routine 2: Build and install", "goal: yes", "done: No", "example: none", "restart: none", "correction 2: Clear", "bundled #1", "mistake 2: Edited the wrong file",
-            "# Chat 2 · app", "about: Ask", "prompting: advanced", "steering: advanced", "work: demanding", "goal: no", "done: yes", "example: yes", "restart: no"]
+            "routine 2: Build and install", "task 1: Yes", "done: No", "example: none", "restart: none", "correction 2: Clear", "bundled #1", "mistake 2: Edited the wrong file",
+            "# Chat 2 · app", "about: Ask", "prompting: advanced", "steering: advanced", "work: demanding", "task 3: no", "done: yes", "example: yes", "restart: no"]
 
     def setUp(self):
         self.chats = chats_from([make_session("a", ["t1", "t2"]), make_session("b", ["t3"])])
@@ -1052,11 +1135,11 @@ class Reviews(unittest.TestCase):
         [page] = pages(self.chats, {})
         saved = parse_reviews("\r\n".join(self.GOOD), page)
         self.assertEqual(saved["t1:t2"], {"about": "Fix the total. password: [hidden]", "prompting": 1, "steering": 2, "work": "simple", "notes": [{"turn": "t2", "topic": "prompt", "happened": "The page: not named"}],
-                                          "goal": "yes", "done": "no", "example": "none", "restart": "none", "corrections": [{"turn": "t2", "clear": True}], "bundled": ["t1"],
+                                          "tasks": [{"turn": "t1", "goal": True}], "done": "no", "example": "none", "restart": "none", "corrections": [{"turn": "t2", "clear": True}], "bundled": ["t1"],
                                           "rule": [{"turn": "t1", "label": "Keep it short"}], "routine": [{"turn": "t2", "label": "Build and install"}],
                                           "mistake": [{"turn": "t2", "label": "Edited the wrong file"}]})
-        self.assertEqual({key: saved["t3:t3"][key] for key in ("goal", "done", "example", "restart", "corrections", "bundled")},
-                         {"goal": "no", "done": "yes", "example": "yes", "restart": "no", "corrections": [], "bundled": []})
+        self.assertEqual({key: saved["t3:t3"][key] for key in ("tasks", "done", "example", "restart", "corrections", "bundled")},
+                         {"tasks": [{"turn": "t3", "goal": False}], "done": "yes", "example": "yes", "restart": "no", "corrections": [], "bundled": []})
         self.assertEqual(pages(self.chats, saved), [])
         # Trouble along the way can have any cause, so any note explains a steering rating below advanced.
         self.assertEqual(parse_reviews("\n".join(["steering: basic" if line == "steering: advanced" else line for line in self.GOOD[:15]] + self.GOOD[15:]), page)["t1:t2"]["steering"], 0)
@@ -1078,8 +1161,9 @@ class Reviews(unittest.TestCase):
     def test_the_new_review_lines_are_checked(self):
         [page] = pages(self.chats, {})
         for index, line, expected in (
-            (8, "", "chat 1 needs a goal line"), (9, "", "chat 1 needs a done line"), (10, "", "chat 1 needs an example line"), (11, "", "chat 1 needs a restart line"),
-            (8, "goal: maybe", "goal must be yes, no"), (10, "example: lots", "example must be yes, no, none"), (12, "correction 2: wrong", "correction 2 must be clear or vague"),
+            (9, "", "chat 1 needs a done line"), (10, "", "chat 1 needs an example line"), (11, "", "chat 1 needs a restart line"),
+            (8, "goal: yes", "there is no goal line any more"), (8, "task 1: maybe", "task 1 must be yes or no"), (8, "task: yes", 'such as "task 12: yes"'),
+            (8, "task 5: yes", "message 5 is not in chat 1"), (8, "task 1: yes\ntask 1: no", "marks the same message as task twice"), (10, "example: lots", "example must be yes, no, none"), (12, "correction 2: wrong", "correction 2 must be clear or vague"),
             (12, "correction: clear", 'such as "correction 12: clear"'), (13, "bundled", 'such as "bundled 12"'), (13, "bundled 7", "message 7 is not in chat 1"),
             (13, "bundled 1\nbundled 1", "marks the same message as bundled twice"), (12, "correction 2: clear\ncorrection 2: vague", "marks the same message as correction twice"),
         ):
@@ -1094,10 +1178,12 @@ class Reviews(unittest.TestCase):
         first, second = chats_from([long])[:2]
         self.assertEqual((first.part, second.part), (1, 2))
         base = ["about: Long work", "prompting: advanced", "steering: advanced", "work: demanding", "example: none", "restart: none"]
-        with self.assertRaisesRegex(CoachError, "needs a goal line"):
+        with self.assertRaisesRegex(CoachError, "needs a done line"):
             parse_reviews("\n".join([f"# {first.number}", *base]), [first])
-        saved = parse_reviews("\n".join([f"# {second.number}", *base, "goal: no", "done: no"]), [second])
-        self.assertNotIn("goal", saved[second.key], "a later part has no first request, so its answer is dropped")
+        later = second.items[2]
+        saved = parse_reviews("\n".join([f"# {second.number}", *base, f"task {later.number}: no", "done: no"]), [second])
+        self.assertNotIn("done", saved[second.key], "a later part has no first request, so its answer is dropped")
+        self.assertEqual(saved[second.key]["tasks"], [{"turn": later.turn.id, "goal": False}], "a new task later in a long chat still counts")
 
     def test_every_chat_is_shown_in_full_with_what_is_known(self):
         self.chats[1].items[0].turn.before, self.chats[1].items[0].turn.interrupted = "Which one?", True
@@ -1118,9 +1204,9 @@ class Reviews(unittest.TestCase):
             self.assertLess(len(print_page(page, {}, {})), 30000, "Claude Code cuts longer output")
         # A later part has no first request, so it has no goal or done line.
         unclear = (parts[0].key, chats[len(parts)].key, chats[len(parts) + 1].key)
-        reviews = {chat.key: make_review(goal="no") if chat.key in unclear else make_review(goal=None, done=None) if chat.part > 1 else make_review() for chat in chats}
+        reviews = reviews_for(chats, [make_review(goal="no") if chat.key in unclear else make_review(goal=None, done=None) if chat.part > 1 else make_review() for chat in chats])
         result = next(x for x in analyse(chats, reviews, []).results if x.metric.id == "goalStated")
-        self.assertEqual((result.goal["now"], result.why), ("50%", "In 3 of 6 chats, the first request said what to do but not what it was for."), "each chat counts once")
+        self.assertEqual((result.goal["now"], result.why), ("50%", "3 of the 6 tasks you started didn't say the outcome they were for."), "each chat counts once")
         self.assertEqual({found.item.turn.id for found in result.evidence}, {"x0", "s0", "s1"}, "the first message of each chat")
         long.turns.append(Turn("new", START, "one more"))
         self.assertEqual([chat.part for page in pages(chats_from([long]), reviews) for chat in page], [len(parts)], "only the last part is read again")
@@ -1140,7 +1226,7 @@ class MadeUpPeople(unittest.TestCase):
                 self.assertGreaterEqual(len(sessions), 5)
                 self.assertTrue(expected and all(session.turns for session in sessions))
                 chats = chats_from(sessions)
-                analysis = analyse(chats, {chat.key: make_review() for chat in chats}, projects)
+                analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), projects)
                 for metric, wanted in expected.items():
                     self.assertEqual(as_expected(wanted, analysis, metric), wanted == "no" or "Advanced" in wanted)
 

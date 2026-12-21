@@ -27,6 +27,7 @@ WIDE_SEARCH = 5  # searches for one request of the person's: enough to hand to a
 MANY_ERRORS = 3  # failed tool calls in one session that are worth showing
 SLOW_RESULT_MINUTES = 45
 MAX_FILES_SHOWN = 3
+GOAL_COMPARE_MINIMUM = 5  # tasks needed on each side before corrections with and without a goal are compared
 
 Counted = "tuple[int, float | None, float, str, list[Evidence]]"  # instances, value, share of chats it touches, why, examples
 
@@ -299,7 +300,6 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     def first_items(found: list[Chat]) -> list[Item]:
         return [chat.items[0] for chat in found]
 
-    goal_yes, goal_no = answered("goal")
     done_yes, done_no = answered("done")
     example_yes, example_no = answered("example")
     restart_yes, restart_no = answered("restart")
@@ -310,15 +310,32 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     for item, _ in corrections:
         corrected[item.session] += 1
     often = [item for item, _ in corrections if corrected[item.session] >= 2]
-    asked = len(goal_yes) + len(goal_no)
+
+    # Every request that starts a new task, with whether it said the outcome it was for. The first message of a chat that goes on
+    # with earlier work (begun before the period, or resumed) only looks like a start, so it is left out.
+    tasks = sorted(((by_turn[entry["turn"]], entry["goal"]) for chat in chats for entry in reviews[chat.key].get("tasks", [])
+                    if not (chat.session.continued and by_turn[entry["turn"]].turn is chat.session.turns[0])), key=lambda task: task[0].number)
+    goal_yes = [item for item, goal in tasks if goal]
+    goal_no = [item for item, goal in tasks if not goal]
+    corrected_on = _corrections_per_task([item for item, _ in tasks], [item for item, _ in corrections])
+
+    def task_without_goal(item: Item) -> Evidence:
+        times = corrected_on[item]
+        after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
+        return Evidence(item, "This request started a task without saying the outcome it was for." + after)
+
+    asked = len(tasks)
+    goal_why = f"{len(goal_no)} of the {_plural(asked, 'task')} you started didn't say the outcome they were for."
+    if min(len(goal_yes), len(goal_no)) >= GOAL_COMPARE_MINIMUM:
+        without, with_goal = (sum(corrected_on[item] for item in found) / len(found) for found in (goal_no, goal_yes))
+        if without > with_goal:
+            goal_why += f" Those tasks needed {without:.1f} corrections each on average, against {with_goal:.1f} when you said the goal."
     checked = len(done_yes) + len(done_no)
     styled = len(example_yes) + len(example_no)
     stuck = len(restart_yes) + len(restart_no)
     messages = len(by_turn)
     return {
-        "goalStated": (asked, _percent(len(goal_yes), asked), share(first_items(goal_no)),
-                       f"In {len(goal_no)} of {asked} chats, the first request said what to do but not what it was for.",
-                       [Evidence(item, "The first request said what to do, but not the outcome it was for.") for item in first_items(goal_no)]),
+        "goalStated": (asked, _percent(len(goal_yes), asked), share(goal_no), goal_why, [task_without_goal(item) for item in goal_no]),
         "definitionOfDone": (checked, _percent(len(done_yes), checked), share(first_items(done_no)),
                              f"In {len(done_no)} of {checked} chats, the first request didn't say how to check the result.",
                              [Evidence(item, "The first request didn't say how to check the result.") for item in first_items(done_no)]),
@@ -338,6 +355,23 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
                          f"In {len(restart_no)} of {stuck} chats where 2 corrections still left a request wrong, a third correction was sent instead of a fresh start.",
                          [Evidence(item, "After 2 corrections that didn't work, a third was sent instead of a fresh start.") for item in first_items(restart_no)]),
     }
+
+
+def _corrections_per_task(starts: list[Item], corrections: list[Item]) -> dict[Item, int]:
+    """How many corrections each task got: a correction belongs to the latest task started before it in the same chat."""
+    counts: dict[Item, int] = {item: 0 for item in starts}
+    by_session: dict[Session, list[Item]] = defaultdict(list)
+    for item in sorted(starts, key=lambda x: x.number):
+        by_session[item.session].append(item)
+    for correction in corrections:
+        task = None
+        for start in by_session.get(correction.session, []):
+            if start.number >= correction.number:
+                break
+            task = start
+        if task is not None:
+            counts[task] += 1
+    return counts
 
 
 def _memory_fresh(projects: list[dict[str, Any]]) -> dict[str, Counted]:

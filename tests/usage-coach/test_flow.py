@@ -23,7 +23,7 @@ def review(text):
         first, *_, last = re.findall(r"^(\d+)(?: \([^)]*\))*:", messages, re.MULTILINE)
         later_part = re.match(r", part (\d+) of", messages) and not messages.startswith(", part 1 of")
         blocks += [f"# {number}", "about: Fix a bug", "prompting: basic", "steering: advanced", "work: demanding", f"note {first} prompt: The wrong bug was fixed",
-                   f"rule {last}: Keep it short", *([] if later_part else ["goal: no", "done: yes"]), "example: none", "restart: none", f"correction {last}: clear"]
+                   f"rule {last}: Keep it short", *([] if later_part else [f"task {first}: no", "done: yes"]), "example: none", "restart: none", f"correction {last}: clear"]
     return "\n".join(blocks)
 
 
@@ -102,7 +102,7 @@ class Flow(SandboxCase):
         repeated = next(m for m in shown["metrics"] if m["id"] == "repeatedInstructions")
         self.assertEqual((repeated["next"], repeated["nextShown"], repeated["target"]), ("1 chat or fewer", "Reach the target", "1 chat or fewer"))
         self.assertEqual(next(m["examples"][0]["happened"] for m in shown["metrics"] if m["id"] == "goalStated"),
-                         "The first request said what to do, but not the outcome it was for.")
+                         "This request started a task without saying the outcome it was for. You then corrected Claude 1 time on this task.")
         [draft] = next(m["drafts"] for m in shown["metrics"] if m["id"] == "repeatedInstructions")
         self.assertEqual(draft, {"label": "all your projects", "path": str(self.root / "claude" / "CLAUDE.md"), "exists": False, "inGit": False, "text": "# Rules\n- Keep it short"})
         self.assertFalse((self.root / "claude" / "CLAUDE.md").exists(), "a draft is only a suggestion")

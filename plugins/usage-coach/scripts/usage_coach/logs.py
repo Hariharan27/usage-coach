@@ -32,7 +32,8 @@ _POINTED = re.compile(
 # A very large paste: about two pages of text. Measured on the whole message, before it is shortened.
 PASTE_CHARACTERS = 4000
 PASTE_LINES = 60
-_NOT_TYPED = re.compile(r"\s*(?:<task-notification>|Caveat:|This session is being continued from a previous conversation)")
+_CONTINUED = "This session is being continued from a previous conversation"
+_NOT_TYPED = re.compile(rf"\s*(?:<task-notification>|Caveat:|{_CONTINUED})")
 
 
 @dataclass(eq=False)
@@ -68,6 +69,7 @@ class Session:
     models: list[str] = field(default_factory=list)  # that answered in the main chat
     files_changed: int = 0
     work: dict[str, Any] = field(default_factory=dict)  # what Claude did in the main chat: see WorkWatch.summary
+    continued: bool = False  # goes on with earlier work: typed messages before the period, or copied in by a resume. Its first message here is no first request
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -122,6 +124,14 @@ def classify(record: dict[str, Any]) -> tuple[str, str]:
     if not typed or not text:
         return other
     return ("command" if _COMMAND.match(text) else "turn"), text
+
+
+def is_continuation(record: dict[str, Any]) -> bool:
+    """The summary Claude Code writes when a chat is picked up from an earlier one that ran out of room."""
+    if record.get("type") != "user":
+        return False
+    text = _typed_text(_dict(record.get("message")).get("content"))
+    return bool(text) and text.lstrip().startswith(_CONTINUED)
 
 
 def points_to_source(text: str) -> bool:
@@ -259,10 +269,14 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
                 coverage.unreadable_lines += 1
                 continue
             kind, text = classify(record)
+            # Only at the start: a summary after a compaction later in the chat doesn't make its first request any less its own.
+            if kind == "other" and current is None and is_continuation(record):
+                session.continued = True
             uuid = record.get("uuid")
             if isinstance(uuid, str) and uuid:
                 if uuid in seen:
                     coverage.copied_turns += kind == "turn"
+                    session.continued = session.continued or kind == "turn"
                     continue
                 seen.add(uuid)
             at = _milliseconds(record.get("timestamp"))
@@ -293,6 +307,8 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
                     session.turns.append(current)
                     if isinstance(record.get("cwd"), str) and record["cwd"]:
                         folders.append(record["cwd"])
+                elif at < since:
+                    session.continued = True
                 continue
             if current:
                 current.active_ms += gap
