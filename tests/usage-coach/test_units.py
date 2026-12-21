@@ -362,15 +362,15 @@ class Goals(unittest.TestCase):
         self.assertEqual((goal_for(METRIC["longPastes"], 0.4, 1489)["now"], goal_for(METRIC["longPastes"], 0.4, 1489)["met"]), ("0.4%", True),
                          "never '1%' next to a target of 'Under 1%'")
 
-    def test_early_stops_show_chats_and_never_a_percentage(self):
-        for stopped, total, now, next_month in ((0, 5, "In 0 of 5 chats", "Half or more"), (2, 5, "In 2 of 5 chats", "Half or more"), (3, 6, "In 3 of 6 chats", "Keep it")):
-            with self.subTest(stopped=stopped, total=total):
-                goal = goal_for(METRIC["earlyStops"], stopped * 100 / total, total)
-                self.assertEqual((goal["now"], goal["next"], goal["target"]), (now, next_month, "Half or more"))
+    def test_early_stops_are_a_percentage_of_redirects(self):
+        for value, total, now, next_month in ((0, 5, "0%", "25% or more"), (20, 10, "20%", "35% or more"), (40, 5, "40%", "50% or more"), (50, 6, "50%", "Keep it")):
+            with self.subTest(value=value, total=total):
+                goal = goal_for(METRIC["earlyStops"], value, total)
+                self.assertEqual((goal["now"], goal["next"], goal["target"]), (now, next_month, "50% or more"))
         self.assertFalse(goal_for(METRIC["earlyStops"], 100, 4)["enough"])
         for value, expected in ((50, "Target met"), (45, "Improved"), (25, "No change yet"), (5, "Slipped")):
             self.assertEqual(progress_for(METRIC["earlyStops"], value, {"value": 20, "nextValue": 50})["status"], expected, value)
-        self.assertEqual(progress_for(METRIC["earlyStops"], 60, {"value": 0, "nextValue": 50})["change"], "None to Half or more")
+        self.assertEqual(progress_for(METRIC["earlyStops"], 60, {"value": 0, "nextValue": 50})["change"], "0% to 60%")
 
     def test_thin_evidence_gives_no_number_target_or_level(self):
         for metric in ("overlong", "rating", "longLoops", "goalStated", "timeToResult"):
@@ -574,9 +574,9 @@ class Numbers(unittest.TestCase):
         analysis, results = self.analyse(*[make_review(steering=0, corrections=[(f"s{s}t1", False), (f"s{s}t2", False)]) for s in range(6)])
         cards = {card["name"]: card for card in analysis.cards}
         self.assertEqual(list(cards), list(GROUPS))
-        # 2 corrections on every task (20 per 10 tasks) and their quality are Basic, long loops Advanced: (1 + 1 + 3) // 3 is Basic.
-        # Early stops and fresh restarts have nothing to count, so they are left out.
-        self.assertEqual((cards["Steering"]["level"], cards["Steering"]["counted"], cards["Steering"]["of"]), ("Basic", 3, 5))
+        # 2 corrections on every task (20 per 10 tasks), their quality and early stops (none, after 2-minute rounds) are Basic, long
+        # loops Advanced: (1 + 3 + 1 + 1) // 4 is Basic. Fresh restarts have nothing to count, so they are left out.
+        self.assertEqual((cards["Steering"]["level"], cards["Steering"]["counted"], cards["Steering"]["of"]), ("Basic", 4, 5))
         self.assertEqual((cards["Safety"]["level"], cards["Prompting"]["level"]), ("Advanced", "Advanced"))
         self.assertNotIn("notMeasured", [card["status"] for card in analysis.cards], "every card has metrics now")
         self.assertEqual({name: cards[name]["status"] for name in ("Results", "Delivery (DORA)")}, {"Results": "notEnough", "Delivery (DORA)": "notEnough"},
@@ -660,23 +660,6 @@ class Numbers(unittest.TestCase):
         self.assertEqual((results["correctionsPerSession"].goal["now"], results["correctionsPerSession"].evidence[0].happened),
                          ("17 per 10 tasks", 'You corrected Claude 2 times on this task: "text s0t1"; "text s0t2". About 4 minutes went on the rework.'))
         self.assertEqual((results["longLoops"].value, results["longLoops"].goal["now"]), (0, "0%"))
-
-    def test_early_stops_look_only_at_chats_with_a_wrong_turn(self):
-        self.sessions[0].turns[1].interrupted = self.sessions[5].turns[1].interrupted = True
-        wrong = [make_review(1, 1, prompt=["s0t0"], loop=["s0t1"]), make_review(plan=["s1t1"]), make_review(1, 1, prompt=["s2t0"], loop=["s2t1", "s2t2"]),
-                 make_review(loop=["s3t1"]), make_review(plan=["s4t1"]), make_review(check=["s5t1"], paste=["s5t0"])]
-        _, results = self.analyse(*wrong)
-        result = results["earlyStops"]
-        self.assertEqual((result.goal["now"], result.why), ("In 2 of 6 chats", "In 4 of the 6 chats with a wrong turn, you let Claude finish before you corrected it."))
-        self.assertEqual([found.item.turn.id for found in result.evidence], ["s1t1", "s2t1", "s3t1", "s4t1", "s2t2"])
-        self.sessions[5].turns[1].interrupted = False
-        self.assertFalse(self.analyse(*wrong[:4])[1]["earlyStops"].goal["enough"])
-        for session in self.sessions:
-            session.turns[1].interrupted = True
-        self.assertEqual(self.analyse()[1]["earlyStops"].goal["now"], "In 6 of 6 chats", "a stop that put it right at once leaves no note")
-        for session in self.sessions:
-            session.turns[1].interrupted = False
-        self.assertFalse(self.analyse()[1]["earlyStops"].goal["enough"], "nothing went wrong")
 
     def test_model_fit_needs_quick_and_simple_work_on_a_top_model_only(self):
         self.sessions = [make_session(f"s{s}", [f"s{s}t{t}" for t in range(3)]) for s in range(8)]
@@ -1034,15 +1017,19 @@ class PlanningCard(unittest.TestCase):
 class SteeringCard(unittest.TestCase):
     """S1, S4 and S5 come from the correction and restart lines of Claude's review; S2 and S3 have their own tests above."""
 
-    def analysis(self, reviews, continued=()):
+    def analysis(self, reviews, continued=(), stopped=(), short=()):
+        """`stopped` holds the messages sent right after a stop; `short` the messages whose round took 30 seconds, not 2 minutes."""
         sessions = [make_session(f"s{i}", [f"s{i}{t}" for t in "abcd"]) for i in range(len(reviews))]
         for session in sessions:
             session.continued = session.id in continued
+            for turn in session.turns:
+                turn.interrupted = turn.id in stopped
+                turn.active_ms = MINUTE // 2 if turn.id in short else turn.active_ms
         chats = chats_from(sessions)
         return analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
 
-    def results(self, reviews, continued=()):
-        return {result.metric.id: result for result in self.analysis(reviews, continued).results}
+    def results(self, reviews, continued=(), **changes):
+        return {result.metric.id: result for result in self.analysis(reviews, continued, **changes).results}
 
     def test_numbers_read_as_a_person_says_them(self):
         self.assertEqual([number_text(value, "per chat") for value in (0, 0.94, 1, 2.94, 2.96, 12.4)],
@@ -1132,6 +1119,39 @@ class SteeringCard(unittest.TestCase):
     def test_just_under_an_under_target_never_looks_like_it(self):
         self.assertEqual([goal_for(METRIC["longLoops"], value, 50)["now"] for value in (2.6, 2.4, 3, 3.4)], ["2%", "2%", "3%", "3%"])
         self.assertEqual(goal_for(METRIC["bundledAsks"], 4.6, 50)["now"], "4%")
+
+    def test_early_stops_are_redirects_made_right_after_a_stop(self):
+        reviews = [make_review(),  # s0b: stopped, with no correction line
+                   make_review(corrections=[("s1c", True)]),  # stopped and a correction: counted once
+                   make_review(),  # s2a: a stop before the chat's first message
+                   make_review(tasks=[("s3c", True)]),  # s3c: a stop before a new task
+                   make_review(corrections=[("s4b", True), ("s4c", False), ("s4d", True)]),  # let finish after 2-minute rounds
+                   make_review(corrections=[("s5a", True), ("s5d", True)])]  # s5a has no round before it; s5d follows a short one
+        result = self.results(reviews, stopped={"s0b", "s1c", "s2a", "s3c"}, short={"s5c"})["earlyStops"]
+        self.assertEqual((result.value, result.goal["now"], result.level["name"], result.goal["target"]), (40, "40%", "Practicing", "50% or more"))
+        self.assertEqual(result.why, "You stopped Claude before 2 of the 5 redirects. The other 3 times, you let a round of a minute or more finish "
+                                     "before you corrected it: 6 minutes in all.")
+        self.assertEqual(sorted(found.item.turn.id for found in result.evidence), ["s4b", "s4c", "s4d"])
+        self.assertEqual((result.evidence[0].happened, result.evidence[0].cost),
+                         ("You let Claude finish a round of 2 minutes before this correction. Pressing Esc as soon as it went the wrong way could have saved part of it.", 2))
+        self.assertFalse(result.metric.exact)
+        self.assertEqual(result.metric.source, "Claude's review of each chat, together with what your logs show")
+
+    def test_early_stops_compare_rounds_only_with_enough_on_each_side(self):
+        reviews = [make_review() for _ in range(5)] + [make_review(corrections=[(f"s{i}b", True)]) for i in range(5, 11)]
+        stops, short = {f"s{i}b" for i in range(5)}, {f"s{i}a" for i in range(5)}
+        result = self.results(reviews, stopped=stops, short=short)["earlyStops"]
+        self.assertEqual((result.value, result.level["name"]), (5 * 100 / 11, "Practicing"))
+        self.assertTrue(result.why.endswith(" Rounds you stopped took 0.5 minutes on average, against 2.0 when you let Claude finish."), result.why)
+        result = self.results(reviews, stopped=stops - {"s0b"}, short=short)["earlyStops"]
+        self.assertNotIn("on average", result.why, "4 stops are too few to compare")
+        result = self.results(reviews, stopped=stops)["earlyStops"]
+        self.assertNotIn("on average", result.why, "the stopped rounds were no shorter")
+
+    def test_too_few_redirects_show_no_number(self):
+        result = self.results([make_review(corrections=[("s0b", True), ("s0c", True)]), make_review()], stopped={"s1b", "s1c"})["earlyStops"]
+        self.assertEqual((result.value, result.goal["now"], result.level), (50, "Not enough data yet", None))
+        self.assertIsNone(self.results([make_review()] * 5)["earlyStops"].value, "nothing to redirect")
 
     def test_correction_quality_is_the_share_of_clear_corrections(self):
         reviews = [make_review(corrections=[("s0a", True), ("s0b", False)]), make_review(corrections=[("s1a", True), ("s1b", True), ("s1c", False)])] + [make_review()] * 3

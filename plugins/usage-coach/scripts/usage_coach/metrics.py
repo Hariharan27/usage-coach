@@ -9,7 +9,7 @@ from typing import Any
 
 from .activity import HEADLESS, is_top_model
 from .delivery import delivery_metrics
-from .goals import CARDS, CHATS, METRICS, SHARE, Metric, card_level, goal_for, level_for, progress_for, round_half_up
+from .goals import CARDS, CHATS, METRICS, Metric, card_level, goal_for, level_for, progress_for, round_half_up
 from .logs import Session, is_list
 from .redact import snippet
 from .review import REPEATS, Chat, Item
@@ -28,7 +28,6 @@ PASTE_NEXT = {"log": "Next time, point to the file with @ and ask for the part y
               "code": "Next time, point to the file with @ and ask for the part you need.",
               "document": "Next time, have a subagent read it and send back only the answer, or summarise it and go on in a fresh chat."}
 QUICK_FILES = 2
-WRONG_TURNS = ("steering", "loop", "plan")  # notes about work that went the wrong way while the person could still stop it
 BIG_CHANGE = 4  # files: a change this size deserves a plan first
 LARGE_CHANGE = 15  # files: a change this size is hard to review
 WIDE_SEARCH = 5  # searches for one request of the person's: enough to hand to a subagent
@@ -40,6 +39,7 @@ PER_TASKS = 10  # corrections are shown per 10 tasks, so one decimal is enough: 
 QUOTE_LIMIT = 60  # characters of a correction quoted in an example
 MAX_QUOTES = 3  # corrections quoted for one task
 LOOP_CORRECTIONS = 3  # corrections on one task that make a long loop: after 2 that don't work, a fresh start is better
+STOPPABLE_MS = MINUTE_MS  # a round of Claude's this long gave the person time to stop it before correcting it
 
 Counted = "tuple[int, float | None, float, str, list[Evidence]]"  # instances, value, share of chats it touches, why, examples
 
@@ -378,6 +378,36 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         minutes = minutes_of(fixes[LOOP_CORRECTIONS - 1:])
         return Evidence(task, f"{corrected_text(fixes)} {_minutes_text(minutes)} went on the corrections after the 2nd.", cost=minutes)
 
+    # Early stops: each redirect is a message sent right after a stop (stopped early), or a correction after a round Claude was let
+    # finish. A stop before the chat's first message, or one followed by a new task, is no redirect. A correction after a short round
+    # had nothing to stop, and one on a chat's first message has no round before it.
+    position = {turn.id: index for chat in chats for index, turn in enumerate(chat.session.turns)}
+    task_turns = {entry["turn"] for chat in chats for entry in reviews[chat.key].get("tasks", [])}
+
+    def round_before(item: Item) -> float:
+        """Minutes of the round before this message: the message before it, and Claude's work on it."""
+        return item.session.turns[position[item.turn.id] - 1].active_ms / MINUTE_MS
+
+    stopped = [item for chat in chats for item in chat.items
+               if item.turn.interrupted and position[item.turn.id] > 0 and item.turn.id not in task_turns]
+    let_finish = [item for item, _ in corrections
+                  if not item.turn.interrupted and position[item.turn.id] > 0 and round_before(item) * MINUTE_MS >= STOPPABLE_MS]
+    redirects = len(stopped) + len(let_finish)
+    stops_why = f"You stopped Claude before {len(stopped)} of the {_plural(redirects, 'redirect')}."
+    if let_finish:
+        let_minutes = sum(round_before(item) for item in let_finish)
+        stops_why += (f" The other {len(let_finish)} {'time' if len(let_finish) == 1 else 'times'}, you let a round of a minute or more finish before "
+                      f"you corrected it: {_plural(round_half_up(let_minutes), 'minute')} in all.")
+    if min(len(stopped), len(let_finish)) >= COMPARE_MINIMUM:
+        stopped_round, let_round = (sum(round_before(item) for item in found) / len(found) for found in (stopped, let_finish))
+        if let_round > stopped_round:
+            stops_why += f" Rounds you stopped took {stopped_round:.1f} minutes on average, against {let_round:.1f} when you let Claude finish."
+
+    def finished_round(item: Item) -> Evidence:
+        minutes = round_before(item)
+        return Evidence(item, f"You let Claude finish a round of {_plural(round_half_up(minutes), 'minute')} before this correction. "
+                              "Pressing Esc as soon as it went the wrong way could have saved part of it.", cost=minutes)
+
     loops_why = f"{len(loops)} of the {_plural(len(tasks), 'task')} you started needed {LOOP_CORRECTIONS} or more corrections."
     if loops:
         loops_why += f" {_minutes_text(after_second)} went on the corrections after the 2nd, which a fresh start could have saved."
@@ -467,6 +497,7 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
         "correctionsPerSession": (len(tasks), len(owned) * PER_TASKS / len(tasks) if tasks else None, share(corrected_tasks), corrections_why,
                                   [corrected_task(task) for task in corrected_tasks]),
         "longLoops": (len(tasks), _percent(len(loops), len(tasks)), share(loops), loops_why, [looping_task(task) for task in loops]),
+        "earlyStops": (redirects, _percent(len(stopped), redirects), share(let_finish), stops_why, [finished_round(item) for item in let_finish]),
         "correctionQuality": (len(corrections), _percent(len(corrections) - len(vague), len(corrections)), share(vague),
                               f"{len(vague)} of {_plural(len(corrections), 'correction')} said something was wrong, but not what was expected.",
                               [Evidence(item, "This correction said something was wrong, but not what was expected.") for item in vague]),
@@ -538,20 +569,10 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
              **_memory_fresh(projects), **_delivery(delivery)}
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
 
-    wrong: dict[Session, list[Evidence]] = defaultdict(list)
-    for chat in chats:
-        for note in reviews[chat.key]["notes"]:
-            if note["topic"] in WRONG_TURNS:
-                wrong[chat.session].append(Evidence(by_turn[note["turn"]], note["happened"]))
-    # Stopping Claude is a wrong turn too. Reviews often have no note about it, because the stop put it right at once.
-    stopped = {session for session in sessions if any(turn.interrupted for turn in session.turns)}
-    unstopped = [session for session in wrong if session not in stopped]
     def evidence_for(metric: Metric) -> list[Evidence]:
         if metric.topic in repeated:
             said = "Claude made this mistake in" if metric.topic == "mistake" else "You asked for this in"
             return [Evidence(item, f'{said} {len({x.session for x in items})} chats: "{label}".') for label, items in repeated[metric.topic].items() for item in items]
-        if metric.id == "earlyStops":
-            return [found for session in unstopped for found in wrong[session]]
         if metric.id == "overlong":
             return [Evidence(next(chat.items[0] for chat in chats if chat.session is session),
                              f"This chat grew to {len(session.turns)} messages, and Claude had to shorten it {session.auto_compactions} time{'' if session.auto_compactions == 1 else 's'}.") for session in sessions if session.auto_compactions]
@@ -575,10 +596,6 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         elif metric.kind == CHATS:
             value = touched
             why = "; ".join(f'"{label}" in {len({item.session for item in items})} chats' for label, items in repeated[metric.topic].items()) + "."
-        elif metric.kind == SHARE:
-            count = len(stopped) + len(unstopped)
-            value = len(stopped) * 100 / count if count else None
-            why = f"In {len(unstopped)} of the {count} chats with a wrong turn, you let Claude finish before you corrected it."
         else:
             count, value, share, why = counted[metric.id]
         goal = goal_for(metric, value, count, (previous.get(metric.id) or {}).get("nextValue"))

@@ -56,7 +56,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | P6 | Long pastes | E | Done (21 Dec) — Prompting card complete |
 | S1 | Corrections per task | J + E | Done (21 Dec) |
 | S2 | Long loops | J + E | Done (21 Dec) |
-| S3 | Early stops | E | Not started |
+| S3 | Early stops | J + E | Done (21 Dec) |
 | S4 | Correction quality | J | Not started |
 | S5 | Fresh restart | E | Not started (also: its examples quote the chat's first message, not the third correction; found in P4) |
 | C1 | Plan before big changes | E | Not started |
@@ -226,4 +226,22 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **0 of 33 tasks: 0%, Advanced** (was 0 of 9 chats). The old review also wrote no `loop` note. Most corrections on one task: 2 (the team email). With no loop in the sample, the example and cost text are checked by the unit tests only |
 | Demo persona | Its 3 looping tasks of 16 (19%) are Basic now, so the demo's planned Steering level moved from Practicing to Basic |
 | Tests | Loops counted from correction lines per task (2 is not a loop, 3 is); corrections tied to the right task; one loop alone meets the target; bands on both sides of each edge; minutes after the 2nd correction in the finding and each example; not enough tasks shows no number; the display fix |
+
+### S3 · Early stops (agreed 21 Dec 2026)
+
+| Field | Decision |
+|---|---|
+| Source | Logs: stops (Esc, or a refused tool, logged as "[Request interrupted…") and how long each round took (`Turn.active_ms`); the review's existing `correction` and `task` lines |
+| Method | J + E: code puts the stops and the correction lines together. No new review question, so the review version stays 4. Was: stops against the review's wrong-turn notes (`steering`, `loop`, `plan`), which the review may leave out |
+| Unit and denominator | One redirect: a message sent right after a stop, or a `correction` line. **Stopped early**: the message came right after a stop, whether or not the review called it a correction. **Let it finish**: a correction with no stop before it, counted only when Claude's round before it (the message before the correction, until the correction) took 1 minute or more, so there was time to stop it |
+| Left out | A stop before the chat's first message; a stop followed by a message that starts a new task (a `task` line), which is a change of plan, not a wrong turn |
+| Shown as | A percentage of redirects (was "Half or more" / "Under half" of chats) |
+| Bands | Basic under 25% · Practicing 25% to under 50% · Advanced 50% or more (*proposed*), unchanged numbers |
+| Minimum data | 5 redirects |
+| Impact link | Minutes of the rounds you let finish before correcting, in total and for each one. Rounds before a stop against rounds let finish, compared only with 5 or more on each side and when the unstopped rounds took longer |
+| Evidence | Each correction after a round let finish, the longest round first, with its minutes. The advice stays under S1 (S3 supports it) |
+| Wrong-turn notes | `steering`, `loop` and `plan` notes are still written and used elsewhere; S3 no longer reads them. The "share" kind of metric had no other user, so it is removed |
+| Versions | Metric version raised to 14; review version stays 4 |
+| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **2 of 6 redirects stopped early: 33%, Practicing** (was "Not enough data yet": 3 chats with a stop, and no wrong-turn notes, so the 7 corrections were not seen). Stopped: "i want to do only the ai side…" (Claude: "Config is in. Now the schemas and generator.") and "no i want the game instruction to be preserved…"; neither had a correction line. Left out: the stop before the QMS chat's first message, and 3 corrections after rounds under a minute. Rounds let finish: **27 minutes**; the longest 11 minutes, before "the expectation is collect the stage 1 fields…". Month: 14 stops in 11 of 87 chats |
+| Tests | Stopped redirects counted with or without a correction line; first-message stops and stops before a new task left out; corrections after short rounds left out; corrections on a chat's first message have no round; bands; cost line and comparison rules; examples longest first; not enough redirects shows no number |
 
