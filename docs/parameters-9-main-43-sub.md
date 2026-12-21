@@ -1,11 +1,11 @@
 # Claude Usage Coach: parameters (9 main, 43 sub)
 
-17 Dec 2026. Draft agreed in discussion; bars marked *proposed* are new and are checked in discovery.
+17 Dec 2026, updated 21 Dec as each metric is tightened (see [metric-tightening-plan.md](metric-tightening-plan.md)). Draft agreed in discussion; bars marked *proposed* are new and are checked in discovery.
 
 **Only what we are sure of.** Every Claude usage sub-parameter comes from the Claude Code logs, the `/insights` session data or the config files. Sub-parameters we couldn't confirm in the logs (refused actions, effort fit) and those needing the `/insights` outcome data (task success, friction, abandoned sessions, range of use) were removed. DORA comes from git, and from GitHub only if the team chooses it.
 
 **Source:** Logs = Claude Code session logs · Insights = `/insights` session data (`session-meta`) · Config = CLAUDE.md files and settings · Git = local git history · GitHub = `gh` command, read-only, optional.
-**How:** E = counted exactly · H = counted by code with a rule · J = Claude answers a yes/no question per chat; the answer is saved and reused.
+**How:** E = counted exactly · H = counted by code with a rule · J = Claude's review answers questions about each chat (for each new task, format request, bundled message and correction); the answers are saved and reused.
 
 **Main parameter level (proposed):** each sub-parameter scores Basic = 1, Practicing = 2, Advanced = 3. The main parameter's level is the average, rounded down. Sub-parameters without enough data (fewer than 5 instances) are left out. The card gives one combined piece of feedback and one next action across its sub-parameters.
 
@@ -28,12 +28,27 @@
 
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How to get better |
 |---|---|---|---|---|---|---|---|
-| P1 | Goal stated | First prompts that say what is wanted and why | Logs · J | Under 40% | 40% to under 70% | 70% or more *(proposed)* | Say the outcome, not only the action: "Add a cache **so the orders page loads under 1 s**" |
-| P2 | Context given | First prompts that point to the file or source with `@` or a path | Logs · E | Under 20% | 20% to under 50% | 50% or more *(proposed)* | Type `@` and pick the file instead of describing where it is |
-| P3 | Definition of done | First prompts that say how to check the result | Logs · E + J | Under 20% | 20% to under 50% | 50% or more *(proposed)* | End with "Done when `npm test -- auth` passes" or the result you expect |
-| P4 | Example shown | Format or style requests that point to an example to follow | Logs · J | Under 10% | 10% to under 30% | 30% or more *(proposed)* | "Format it like @docs/sample.md" |
-| P5 | Bundled asks | Messages with 3 or more unrelated requests | Logs · J | Over 15% | 5% to 15% | Under 5% *(proposed)* | One request per message, or a numbered list |
-| P6 | Long pastes | Messages with a very large paste instead of a file reference | Logs · E | Over 5% | 1% to 5% | Under 1% *(proposed)* | "Check @logs/app.log for the 500 errors after 10:00" instead of pasting the log |
+| P1 | Goal stated | Requests that start a new task, anywhere in a chat, that say what is wanted and why. Questions, follow-ups, corrections, small one-step actions and the first message of a chat that goes on from earlier work are left out | Logs · J | Under 40% | 40% to under 70% | 70% or more *(proposed)* | Say the outcome, not only the action: "Add a cache **so the orders page loads under 1 s**" |
+| P2 | Context given | New tasks in which Claude searched, read or changed files, that name the file with `@`, a path, a file name or a link | Logs · E + J | Under 20% | 20% to under 50% | 50% or more *(proposed)* | Type `@` and pick the file instead of describing where it is |
+| P3 | Definition of done | New tasks that say how to tell they are finished: a test or command to run, the output expected, or a clear finish line | Logs · J | Under 20% | 20% to under 50% | 50% or more *(proposed)* | End with "Done when `npm test -- auth` passes" or the result you expect |
+| P4 | Example shown | Every format or style request in a chat (a table, a layout, a tone, "make it short") that points to an example to follow | Logs · J | Under 10% | 10% to under 30% | 30% or more *(proposed)* | "Format it like @docs/sample.md" |
+| P5 | Bundled asks | Messages with 3 or more unrelated requests in running text, out of the messages that ask for work. A numbered or bulleted list is never a bundle | Logs · J + E | Over 15% | 5% to 15% | Under 5% *(proposed)* | One request per message, or a numbered list |
+| P6 | Long pastes | Messages of 4,000 characters or 60 lines or more, each tagged as a log, code or a document | Logs · E | Over 5% | 1% to 5% | Under 1% *(proposed)* | Log or code: "Check @logs/app.log for the 500 errors after 10:00". A document needed in full: have a subagent read it, or summarise it and go on in a fresh chat |
+
+**What each finding shows as its cost (when there is enough data, 5 or more on each side):**
+- **P1:** corrections per task, without a goal against with one.
+- **P2:** searches Claude ran before opening a file, without a file named against with one.
+- **P3:** corrections per task, without a finish line against with one.
+- **P4:** corrections after the request, without an example against with one.
+- **P5:** bundles where Claude skipped or half-did one of the asks.
+- **P6:** tokens re-read, the paste's size times the later messages in its chat. Most of it comes from the cache.
+
+**Changed since 17 Dec:**
+- **P1–P3:** "first prompts" became every request that starts a new task in a chat.
+- **P2:** only tasks where Claude worked on files are counted.
+- **P4:** judged for each format request, not once per chat.
+- **P5:** the divisor is the messages that ask for work, not all messages. Lists are never bundles.
+- **P6:** each paste's size and kind are kept, and the advice depends on the kind.
 
 ## 2. Steering: how you guide Claude
 
