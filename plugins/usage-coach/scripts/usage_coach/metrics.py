@@ -10,7 +10,7 @@ from typing import Any
 
 from .activity import COMPACT, HEADLESS, PLAN, SKILLS, SUBAGENTS, is_top_model, model_label
 from .delivery import delivery_metrics
-from .goals import CARDS, CHATS, METRICS, Metric, card_level, goal_for, level_for, progress_for, round_half_up
+from .goals import CARDS, METRICS, Metric, card_level, goal_for, level_for, progress_for, round_half_up
 from .logs import Session, is_inside, is_list
 from .redact import snippet
 from .review import REPEATS, Chat, Item
@@ -807,33 +807,46 @@ def _instruction_label(path: str, project: str) -> str:
     return "~" + path[len(home):] if is_inside(path, home) else path
 
 
+# How each kind of repeat in a review is told: what was repeated, the why's last words, and what to do with it.
+_TOLD = {
+    "rule": ("You typed {rules} again in later chats, {times} in all: {listed}. Save each once and you won't type it again.",
+             "asked for", "Add it"),
+    "mistake": ("Claude made {rules} again in later chats, and you corrected them {times} in all: {listed}. Fix each once and you won't correct it again.",
+                "corrected", 'Add a "don\'t" line'),
+    "routine": ("You asked for {rules} again in later chats, {times} in all: {listed}. Make each a skill and run it with one command.",
+                "asked for", "Make it a skill"),
+}
+_TOLD_NOUN = {"rule": "rule", "mistake": "mistake", "routine": "set of steps"}
+
+
 def _told_again(kind: str, found: dict[str, list[Item]], total: int, projects: list[dict[str, Any]]) -> Counted:
-    """Chats with a rule the person typed again (kind "rule"), or a mistake of Claude's they corrected again ("mistake"), in another chat,
-    out of all reviewed chats, with one example for each rule or mistake, on its shortest message."""
-    mistake = kind == "mistake"
+    """Chats with a rule the person typed again (kind "rule"), a mistake of Claude's they corrected again ("mistake"), or steps
+    they asked for again ("routine"), in another chat, out of all reviewed chats, with one example for each, on its shortest
+    message, saying where to put it once."""
+    why_text, verb, action = _TOLD[kind]
     folders = {project["folder"] for project in projects}
     hit = {item.session for items in found.values() for item in items}
     times = sum(map(len, found.values()))
     listed = ", ".join(f'"{label}" ({_plural(len({item.session for item in items}), "chat")})' for label, items in found.items())
-    if mistake:
-        why = (f"Claude made {_plural(len(found), 'mistake')} again in later chats, and you corrected them {_plural(times, 'time')} in all: {listed}. "
-               "Fix each once and you won't correct it again.")
-    else:
-        why = f"You typed {_plural(len(found), 'rule')} again in later chats, {_plural(times, 'time')} in all: {listed}. Save each once and you won't type it again."
+    noun = _TOLD_NOUN[kind]
+    why = why_text.format(rules=_plural(len(found), noun, "sets of steps" if kind == "routine" else None), times=_plural(times, "time"), listed=listed)
 
     def example(label: str, items: list[Item]) -> Evidence:
         chats = {item.session for item in items}
         names = list(dict.fromkeys(item.session.name for item in items))
         shortest = min(items, key=lambda item: len(item.turn.text.strip()))
         where = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
-        line = 'a "don\'t" line' if mistake else "it"
-        if len(names) == 1 and all(session.project in folders for session in chats):
-            tip = f"Add {line} to {names[0]}'s CLAUDE.md, or to your personal one if it fits every project."
+        one_project = len(names) == 1 and all(session.project in folders for session in chats)
+        if kind == "routine":
+            tip = (f"{action} in {names[0]}'s .claude/skills, or in ~/.claude/skills if it fits every project, and run it with /its-name." if one_project
+                   else f"{action} in ~/.claude/skills, since it fits every project, and run it with /its-name.")
+        elif one_project:
+            tip = f"{action} to {names[0]}'s CLAUDE.md, or to your personal one if it fits every project."
         else:
-            tip = f"Add {line} once to your personal ~/.claude/CLAUDE.md, since it fits every project."
-        if mistake:
+            tip = f"{action} once to your personal ~/.claude/CLAUDE.md, since it fits every project."
+        if kind == "mistake":
             tip += " If it must never happen, a PreToolUse hook can block it."
-        happened = (f'{label}: you {"corrected" if mistake else "asked for"} this in {_plural(len(chats), "chat")} in {where}, {_plural(len(items), "time")}, '
+        happened = (f'{label}: you {verb} this in {_plural(len(chats), "chat")} in {where}, {_plural(len(items), "time")}, '
                     f'such as "{snippet(shortest.turn.text.strip(), QUOTE_LIMIT)}". {tip}')
         return Evidence(shortest, happened, len(chats))
 
@@ -896,11 +909,10 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
     extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn),
              **_memory_coverage(sessions, projects, by_turn), "repeatedInstructions": _told_again("rule", repeated["rule"], total, projects),
              "repeatedMistakes": _told_again("mistake", repeated["mistake"], total, projects),
+             "pastedProcedures": _told_again("routine", repeated["routine"], total, projects),
              **_memory_health(sessions, setup, by_turn), **_delivery(delivery), "powerFeatures": _parallel_edits(sessions, by_turn)}
 
     def evidence_for(metric: Metric) -> list[Evidence]:
-        if metric.topic in repeated:
-            return [Evidence(item, f'You asked for this in {len({x.session for x in items})} chats: "{label}".') for label, items in repeated[metric.topic].items() for item in items]
         if metric.id == "secretFiles":
             return [Evidence(by_turn[found["turn"]], f'Claude {found["happened"]} {found["file"]}.') for session in sessions for found in session.secret_files]
         if metric.id == "skipPermissions":
@@ -919,9 +931,6 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
         share = touched / total if total else 0
         if metric.id in extra:
             count, value, share, why, evidence = extra[metric.id]
-        elif metric.kind == CHATS:
-            value = touched
-            why = "; ".join(f'"{label}" in {len({item.session for item in items})} chats' for label, items in repeated[metric.topic].items()) + "."
         else:
             count, value, share, why = counted[metric.id]
         goal = goal_for(metric, value, count, (previous.get(metric.id) or {}).get("nextValue"))

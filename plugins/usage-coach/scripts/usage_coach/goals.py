@@ -6,13 +6,12 @@ from dataclasses import dataclass
 from typing import Any
 
 # Raise this when a definition below changes, so months are only compared with the same definitions.
-METRIC_VERSION = 34  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21). 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22). 21: Ended green per task, failures read from the output (2026-12-22). 22: Tool errors retired (2026-12-22). 23: Overlong sessions with tasks carried and size (2026-12-22). 24: Cold restarts with the break and tokens read again (2026-12-22). 25: Cache breaks with the tokens read again, opusplan counted (2026-12-22). 26: Cache efficiency retired (2026-12-22). 27: Unused MCP servers retired (2026-12-22). 28: Side work delegated per request, by the tokens added (2026-12-22). 29: CLAUDE.md coverage per chat, files above the project and .claude/rules counted (2026-12-22). 30: CLAUDE.md health per chat, from the files each chat loaded (2026-12-22). 31: Kept up to date retired (2026-12-22). 32: Repeated instructions as a share of reviewed chats, one example per rule (2026-12-22). 33: Repeated mistakes the same way, with a hook tip (2026-12-22). 34: Power features used became Right feature for the job: parallel edits kept apart, with a feature map (2026-12-22)
+METRIC_VERSION = 35  # 6: Goal stated per new task. 7: Context given per new task on files. 8: Definition of done per new task. 9: Example shown per format ask. 10: Bundled asks out of work requests. 11: Long pastes with their cost. 12: Corrections per 10 tasks, with rework time. 13: Long loops per task, from the correction lines. 14: Early stops per redirect. 15: Correction quality with its follow-ups. 16: Fresh restart per stuck task. 17: Plan before big changes per task. 18: Explore before edit retired (2026-12-21). 19: Change size per task (2026-12-21). 20: Checked changes per task, code only (2026-12-22). 21: Ended green per task, failures read from the output (2026-12-22). 22: Tool errors retired (2026-12-22). 23: Overlong sessions with tasks carried and size (2026-12-22). 24: Cold restarts with the break and tokens read again (2026-12-22). 25: Cache breaks with the tokens read again, opusplan counted (2026-12-22). 26: Cache efficiency retired (2026-12-22). 27: Unused MCP servers retired (2026-12-22). 28: Side work delegated per request, by the tokens added (2026-12-22). 29: CLAUDE.md coverage per chat, files above the project and .claude/rules counted (2026-12-22). 30: CLAUDE.md health per chat, from the files each chat loaded (2026-12-22). 31: Kept up to date retired (2026-12-22). 32: Repeated instructions as a share of reviewed chats, one example per rule (2026-12-22). 33: Repeated mistakes the same way, with a hook tip (2026-12-22). 34: Power features used became Right feature for the job: parallel edits kept apart, with a feature map (2026-12-22). 35: Repeated steps as a share of reviewed chats, one example per routine (2026-12-22)
 LEVELS = ("Basic", "Practicing", "Advanced")
 CLOSE_POINTS = 5
 CLOSE_RATING = 0.2
 EPSILON = 1e-9
-PERCENT, LEVEL, CHATS, NUMBER = "percent", "level", "chats", "number"
-HABIT = 2  # for `chats`: once is an accident, twice is a habit, so 2 chats is Practicing and 3 or more is Basic
+PERCENT, LEVEL, NUMBER = "percent", "level", "number"
 
 
 @dataclass(frozen=True)
@@ -54,7 +53,7 @@ class Metric:
     counted: str
     kind: str
     saving: str
-    target: float = 1  # for `chats`: once is an accident, twice is a habit
+    target: float = 1  # the final target, in the metric's own unit
     topic: str | None = None  # the notes or repeats in a review that belong here
     ease: float = 1.0  # 1 when one fix lasts, less when a habit has to change
     higher: bool = False  # a higher number is better
@@ -96,10 +95,6 @@ def _judged(id: str, name: str, group: str, measure: str, counted: str, advanced
 def _number(id: str, name: str, group: str, measure: str, counted: str, saving: str, unit: str, advanced: float,
             practicing: float, **options: Any) -> Metric:
     return Metric(id, name, group, measure, counted, NUMBER, saving, target=advanced, practicing=practicing, unit=unit, **options)
-
-
-def _chats(id: str, name: str, group: str, measure: str, counted: str, saving: str, **options: Any) -> Metric:
-    return Metric(id, name, group, measure, counted, CHATS, saving, practicing=HABIT, **options)
 
 
 # The 38 sub-parameters of docs/parameters-9-main-43-sub.md, in its order (C2 Explore before edit was retired on 2026-12-21; C6 Tool errors, X4 Cache efficiency, X5 Unused MCP servers and M3 Kept up to date on 2026-12-22). Bands marked "proposed" there are used as written.
@@ -194,8 +189,9 @@ METRICS = (
              "Times two chats in one git repository were open at the same time and both changed files while both were open, and ran in "
              "separate copies (worktrees), out of all such times. The feature that fits each other kind of task, and the features you "
              "never chose, are shown with it but not counted here.", "Saves time", 80, 40, higher=True, minimum=2),
-    _chats("pastedProcedures", "Repeated steps", AUTOMATION, "Chats where you asked for the same steps as in another chat",
-           "Chats that contain a set of steps you asked for in 2 or more chats.", "Saves time", topic="routine"),
+    _percent("pastedProcedures", "Repeated steps", AUTOMATION, "Chats where you asked for the same steps as in another chat",
+             "Chats that contain a set of steps you asked for in 2 or more chats (in any words or language), out of all chats Claude "
+             "reviewed. Decided in Claude's review.", "Saves time", 10, 30, topic="routine", judged=True),
     _percent("skillsAndHooks", "Skills and hooks in use", AUTOMATION, "A custom skill run, and a hook set up",
              "Whether a custom skill ran in a chat this period, and whether a hook is set up in your own or a project's settings: neither, one or both.",
              "Setup", 100, 50, higher=True, whole=True, direct=True, minimum=1),
@@ -287,7 +283,7 @@ def _show(metric: Metric, value: float) -> str:
     if metric.kind == PERCENT and 0 < value < 1:
         # Under 1% keeps one decimal, so it never reads "1%" next to a target of "Under 1%".
         return f"{max(math.floor(value * 10 + 0.5) / 10, 0.1):g}%"
-    return f"{whole}%" if metric.kind == PERCENT else f"{whole} chat{'' if whole == 1 else 's'}"
+    return f"{whole}%"
 
 
 def _or_better(metric: Metric, value: float) -> str:
@@ -313,8 +309,6 @@ def _only_once(metric: Metric, value: float, total: int) -> bool:
 
 
 def final_label(metric: Metric) -> str:
-    if metric.kind == CHATS:
-        return "1 chat or fewer"  # once is an accident, twice is a habit
     if metric.strict:
         return f"{'Over' if metric.higher else 'Under'} {_show(metric, metric.target)}"
     if metric.target == (100 if metric.higher else 0):
@@ -334,12 +328,10 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
     target = final_label(metric)
     if value is None or total < metric.minimum:
         return {"enough": False, "now": "Not enough data yet", "next": None, "nextValue": None, "target": target, "met": False}
-    highest = {PERCENT: 100, LEVEL: 2, CHATS: total, NUMBER: math.inf}[metric.kind]
+    highest = {PERCENT: 100, LEVEL: 2, NUMBER: math.inf}[metric.kind]
     if not _is_number(value) or not 0 <= value <= highest:
         raise ValueError(f"Invalid value for {metric.id}")
     now = _show(metric, value)
-    if metric.kind == CHATS:
-        now = f"In {round_half_up(value)} of {total} chats" if value else "Not seen"
 
     def result(next_value: float, label: str | None = None, met: bool = False) -> dict[str, Any]:
         label = label or (target if next_value == metric.target else _or_better(metric, next_value))
@@ -349,8 +341,6 @@ def goal_for(metric: Metric, value: float | None, total: int, previous: Any = No
         return result(metric.target, "Keep it", True)
     if metric.kind == LEVEL:
         return result(_whole(metric, value) + 1)
-    if metric.kind == CHATS:
-        return result(metric.target)
     # A missed target stays the same for another month. It never gets easier.
     if _is_number(previous) and not reached(metric, value, previous):
         return result(previous)
@@ -382,9 +372,9 @@ def level_for(metric: Metric, value: float | None, total: int) -> dict[str, Any]
 
 def _close_to(metric: Metric, value: float, name: str) -> str | None:
     """The next level up or down, when the value sits near a band's edge. A rating changes level halfway between two
-    levels, and a percentage on its edge. Chat counts, safety findings and metrics with no middle band are never "close":
-    one more chat is a whole step, and the others are either there or not."""
-    if metric.urgent or metric.kind in (CHATS, NUMBER) or metric.practicing is None:
+    levels, and a percentage on its edge. Numbers, safety findings and metrics with no middle band are never "close": they
+    are either there or not."""
+    if metric.urgent or metric.kind == NUMBER or metric.practicing is None:
         return None
     best = 100 if metric.higher else 0
     if metric.kind != LEVEL and value == best:
