@@ -102,7 +102,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | F2 | Risky allow rules | E | Done (22 Dec) |
 | F3 | Secret files touched | E + H | Done (22 Dec) |
 | F4 | Destructive commands | E + H | Done (22 Dec) |
-| D1 | Deployment frequency | E + H | Built with tests (22 Dec); Ascend checked at Level 3 (30, not 92); Level 1 needs a Jenkins token to verify; not committed |
+| D1 | Deployment frequency | E + H | Built with tests (22 Dec); Ascend checked at Level 3 (30, not 92); Level 1 needs a Jenkins token to verify; committed 5a62d02 |
 | D2 | Lead time for changes | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |
 | D3 | Change failure rate | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |
 | D4 | Time to restore service | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |

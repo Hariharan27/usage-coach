@@ -1,6 +1,6 @@
 # DORA 1 of 4: Deployment frequency, v2 requirement
 
-22 Dec 2026. Status: **built 22 Dec 2026**, not committed. Tests: `tests/usage-coach/test_deploy_history.py`. Ascend checked at Level 3: 30 releases, 2.33 a week, instead of 92 (7.16).
+22 Dec 2026. Status: **built 22 Dec 2026**, committed in 5a62d02. Tests: `tests/usage-coach/test_deploy_history.py`. Ascend checked at Level 3: 30 releases, 2.33 a week, instead of 92 (7.16).
 
 ## Why it changes
 
