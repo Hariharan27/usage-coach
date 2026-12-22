@@ -49,7 +49,7 @@ On a yes, run `dora-accept`. On a no, stop.
 - Otherwise ask these questions, one at a time. Start each with the project's name. Use `suggested` for the suggested choice.
 
 1. **How does <name> reach its users?** Offer a deploy tool first when the project has one: its deploy history is the best evidence. Put first, as suggested, a Jenkins job when `pipelines` shows a Jenkinsfile, or a GitHub Actions workflow when it shows workflows; otherwise `suggested`.
-   1. A Jenkins job: `release: jenkins`, then ask for the Jenkins address (`jenkinsUrl: https://jenkins.example.com`) and the job name, written folder/job for a job in a folder (`jenkinsJob: ascend-deploy`). Then tell the person, once, to set JENKINS_USER and JENKINS_TOKEN (an API token from their Jenkins user page, not their password) in the terminal they start Claude Code from, and that the token is never saved. Never ask them to type the token here.
+   1. A Jenkins job: `release: jenkins`, then ask for the Jenkins address (`jenkinsUrl: https://jenkins.example.com`) and the job name, written folder/job for a job in a folder (`jenkinsJob: shop-deploy`). Then tell the person, once, to set JENKINS_USER and JENKINS_TOKEN (an API token from their Jenkins user page, not their password) in the terminal they start Claude Code from, and that the token is never saved. Never ask them to type the token here.
    2. A GitHub Actions workflow: `release: githubActions` (only when `github` is set), then ask which workflow deploys, offering the files in `pipelines`: `workflow: deploy.yml`
    3. A GitHub deployment, from another deploy tool: `release: githubDeployment` (only when `github` is set)
    4. Every merge or commit to the main branch: `release: merge`

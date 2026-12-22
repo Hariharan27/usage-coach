@@ -4,8 +4,6 @@ Written 21 Dec 2026 at the end of the session that finished the Prompting card (
 
 > Read @docs/handoff-steering-card.md and @docs/metric-tightening-plan.md, then start S1.
 
-**Earlier chat:** session `6125ae7b-819e-487c-b533-d3d2d79e6e99`. In the desktop app it is in the sidebar of this project. In a terminal, run `claude --resume 6125ae7b-819e-487c-b533-d3d2d79e6e99` from `/Users/ideas2it/Documents/Claude Usage Coach`.
-
 ## What we are doing
 
 Tightening each of the 43 sub-parameters in [parameters-9-main-43-sub.md](parameters-9-main-43-sub.md) so that every one is measurable, explainable, and backed by the person's own history. That means a number from a known source, a fixed rule, a level band, a cost ("what it cost you"), and a real example with a rewrite. The full plan, the spec of every finished metric, and the status table are in [metric-tightening-plan.md](metric-tightening-plan.md).
@@ -24,7 +22,7 @@ Tightening each of the 43 sub-parameters in [parameters-9-main-43-sub.md](parame
 - One review pass of a chat answers every judged (J) metric at once. Code-only (E) metrics cost no tokens.
 - The review version is **4**. Raise it only once, after all the judged metrics are tightened, because every raise makes the next run re-read every chat (~500k tokens for a month).
 - Check a metric on a **5-page sample**, not the whole month. Look at how long the chats are before you estimate the cost: one 3-chat re-review cost about 76k tokens, not the "few thousand" I had guessed.
-- Keep check data in `/Users/ideas2it/Documents/Claude Usage Coach/verify-data/`, which is outside git and lasts. Never use the session scratchpad: the P1 review answers (~250k tokens) were lost there once.
+- Keep check data in `<project folder>/verify-data/`, which is outside git and lasts. Never use the session scratchpad: the P1 review answers (~250k tokens) were lost there once.
 
 ## Where things stand
 
@@ -45,8 +43,8 @@ Tightening each of the 43 sub-parameters in [parameters-9-main-43-sub.md](parame
 - The metric version is **11**. Raise it for each metric whose definition changes.
 
 **Saved sample** in `verify-data/` (9 chats, 5 pages, already reviewed with the new task, style and bundled lines):
-- Work out the judged metrics on it with `python3 "../../../verify-data/scripts/judged_result.py" "$PWD" "/Users/ideas2it/Documents/Claude Usage Coach/verify-data"`, run from `usage-coach/plugins/usage-coach/scripts`. Edit the metric ids in the script for the Steering metrics.
-- The skill's own commands, with `--data "/Users/ideas2it/Documents/Claude Usage Coach/verify-data" --no-insights --no-open`, are `collect`, `guide`, `chats` and `review`. A re-collect keeps the saved reviews.
+- Work out the judged metrics on it with `python3 "../../../verify-data/scripts/judged_result.py" "$PWD" "<project folder>/verify-data"`, run from `usage-coach/plugins/usage-coach/scripts`. Edit the metric ids in the script for the Steering metrics.
+- The skill's own commands, with `--data "<project folder>/verify-data" --no-insights --no-open`, are `collect`, `guide`, `chats` and `review`. A re-collect keeps the saved reviews.
 
 ## Results so far (user's last 30 days)
 

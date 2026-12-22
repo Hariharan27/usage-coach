@@ -1,6 +1,6 @@
 # DORA 2 of 4: Lead time for changes, v2 requirement
 
-22 Dec 2026. Status: **built 22 Dec 2026**, committed in 7eed4e3. Tests: `LeadTime` and `SquashMerges` in `tests/usage-coach/test_deploy_history.py`. Ascend checked at Level 3: 93 commits in 30 releases, median 71 hours (middle half 24 to 275), with the manual-deploy note.
+22 Dec 2026. Status: **built 22 Dec 2026**, committed in 7eed4e3. Tests: `LeadTime` and `SquashMerges` in `tests/usage-coach/test_deploy_history.py`. Project A checked at Level 3: 93 commits in 30 releases, median 71 hours (middle half 24 to 275), with the manual-deploy note.
 
 **Depends on D1 v2** ([dora-deployment-frequency-v2.md](dora-deployment-frequency-v2.md)). D2 uses D1's releases,
 evidence levels, environment and new-code rule as they are. Build D2 only after D1 v2 is built, tested and committed.
@@ -11,7 +11,7 @@ v1 measures from when the oldest commit in a release was written to when that re
 over releases. That has four problems:
 
 1. **It stops at the production branch, not at the deploy.** Under v1 a release is usually a commit landing on main, so
-   the wait between "merged" and "deployed" is never measured. On Ascend, deploys to DEV are run by hand through
+   the wait between "merged" and "deployed" is never measured. On Project A, deploys to DEV are run by hand through
    Jenkins, so this wait is likely the largest part of the real lead time, and it is invisible.
 2. **One number per release, from its oldest commit.** A release that ships ten commits counts once, timed from the
    oldest of them, so the value leans toward the slowest work. DORA measures each change: the time from a commit to
@@ -21,7 +21,7 @@ over releases. That has four problems:
 4. **The with/without Claude split is per release.** A release with one Claude commit and nine others counts as wholly
    "with Claude".
 
-Quick check on Ascend (main, 90 days up to 26 Nov 2026, a scratch script, not the tool; its window found 125 releases
+Quick check on Project A (main, 90 days up to 26 Nov 2026, a scratch script, not the tool; its window found 125 releases
 where D1's review found 92, so treat these as rough):
 
 | Way of counting | Units | Median |
@@ -132,7 +132,7 @@ not shown.
   GitHub falls back to its own author time with the note; a very old commit is kept; the split appears only at Level 1; with/without Claude is per commit in a release
   mixing both; under 3 commits shows "Not enough data".
 - Regression: v1 lead time tests updated to the per-commit rule.
-- Real check: Ascend. Without a Jenkins token, expect Level 3 with merge events and the manual-deploy note, near the
+- Real check: Project A. Without a Jenkins token, expect Level 3 with merge events and the manual-deploy note, near the
   scratch check above. With a token, expect Level 1 with a merged-to-deployed part above zero. Check a few commits
   against the Jenkins UI by hand.
 

@@ -50,7 +50,7 @@
     <tr><td><b>Unit</b></td><td>One successful deploy of new code to the chosen environment</td></tr>
     <tr><td><b>Minimum data</b></td><td>1 release for now; under 5 keeps the "numbers can move a lot" note. 0 releases is a real answer: 0 a week, Basic</td></tr>
     <tr><td><b>Evidence shown</b></td><td>Level and source label, environment, releases counted, commits shipped. At Level 3 with a manual pipeline: "Deploys are started by hand, so real deploys are probably fewer than this."</td></tr>
-    <tr><td><b>Why it changed</b></td><td>v1 counted every commit on main as a release. Ascend (90 days): 92 releases, 7.16 a week, Advanced, against 30 merged PRs and manual Jenkins deploys to DEV. v2 at Level 3: 30 releases, 2.33 a week</td></tr>
+    <tr><td><b>Why it changed</b></td><td>v1 counted every commit on main as a release. Project A (90 days): 92 releases, 7.16 a week, Advanced, against 30 merged PRs and manual Jenkins deploys to DEV. v2 at Level 3: 30 releases, 2.33 a week</td></tr>
     <tr><td><b>Still open</b></td><td>Other Jenkins UNSTABLE builds (a deploy stage itself unstable). Level 1 not yet checked against a real Jenkins</td></tr>
   </tbody>
 </table>
@@ -65,7 +65,7 @@
     <tr><td><b>Left out</b></td><td>At Levels 2 and 3, commits written and committed straight on the branch within a minute; releases with no commit recorded; the first release ever. No cap on old commits</td></tr>
     <tr><td><b>Minimum data</b></td><td>3 commits; under 3, "Not enough data"</td></tr>
     <tr><td><b>With / without Claude</b></td><td>Per commit, not per release</td></tr>
-    <tr><td><b>Check</b></td><td>Ascend at Level 3: median 71 hours over 93 commits in 30 releases (middle half 24 to 275)</td></tr>
+    <tr><td><b>Check</b></td><td>Project A at Level 3: median 71 hours over 93 commits in 30 releases (middle half 24 to 275)</td></tr>
   </tbody>
 </table>
 
@@ -78,8 +78,8 @@
     <tr><td><b>Plain fix: commits</b></td><td>Never counted by default. When the rule finds nothing, the value is 0% with no band and the note "Your rule found no failures… it may not fit how this project marks fixes", plus a hint to add <code>keywords: fix:</code> when many commits start with fix:</td></tr>
     <tr><td><b>Minimum data</b></td><td>5 releases. Under 5: counts only, no percent and no band</td></tr>
     <tr><td><b>With / without Claude</b></td><td>A linked revert or rollback blames the broken commit's side. Otherwise only all-Claude or no-Claude releases; mixed releases are left out of the split, with a count. Each side needs 3 releases</td></tr>
-    <tr><td><b>Why it changed</b></td><td>v1 blamed the release just before the fix, not the one that shipped the broken change, and read 0% Elite when the rule matched nothing. Ascend: 0 revert or hotfix commits, so v1 read Elite, while 21 of 133 commits start with fix:</td></tr>
-    <tr><td><b>Check</b></td><td>Ascend at Level 3 (90 days to 22 Dec): the default rule found nothing, so "No failure found by your rule", no band, and the fix: hint (20 commits). With <code>keywords: fix:</code> set, 8 of 30 releases (27%)</td></tr>
+    <tr><td><b>Why it changed</b></td><td>v1 blamed the release just before the fix, not the one that shipped the broken change, and read 0% Elite when the rule matched nothing. Project A: 0 revert or hotfix commits, so v1 read Elite, while 21 of 133 commits start with fix:</td></tr>
+    <tr><td><b>Check</b></td><td>Project A at Level 3 (90 days to 22 Dec): the default rule found nothing, so "No failure found by your rule", no band, and the fix: hint (20 commits). With <code>keywords: fix:</code> set, 8 of 30 releases (27%)</td></tr>
     <tr><td><b>Still open</b></td><td>Rollbacks and deploy-then-broke not yet checked against a real Jenkins (needs a token)</td></tr>
   </tbody>
 </table>
@@ -96,7 +96,7 @@
     <tr><td><b>Minimum data</b></td><td>3 restores for a median and a band. Under 3, each time is listed: "Restored in 2 hours and 30 hours. Not enough failures yet for a typical time (needs 3)"</td></tr>
     <tr><td><b>With / without Claude</b></td><td>By who made the fix that brought service back, not who caused the failure. Restores with no fix commit (rollbacks, re-deploys, incidents) are in neither column, with a count. Each side needs 3 restores</td></tr>
     <tr><td><b>Why it changed</b></td><td>v1 started from D3 v1's guessed release, stopped the clock when the fix was committed (coding time, not restore time), dropped failures still broken so the median looked better, and gave a band from 1 failure</td></tr>
-    <tr><td><b>Check</b></td><td>Ascend at Level 3 (90 days to 22 Dec): nothing to restore by the default rule. With <code>keywords: fix:</code> set, median 24 hours over 8 restores (0.01 to 167 hours), none still open; two checked by hand against git (72.0 h and 167.1 h)</td></tr>
+    <tr><td><b>Check</b></td><td>Project A at Level 3 (90 days to 22 Dec): nothing to restore by the default rule. With <code>keywords: fix:</code> set, median 24 hours over 8 restores (0.01 to 167 hours), none still open; two checked by hand against git (72.0 h and 167.1 h)</td></tr>
     <tr><td><b>Still open</b></td><td>Rollback, deploy-then-broke and incident restores not yet checked on real data (needs a Jenkins token or a project with incident issues)</td></tr>
   </tbody>
 </table>

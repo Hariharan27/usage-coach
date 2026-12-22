@@ -43,7 +43,7 @@ class JenkinsAddress(unittest.TestCase):
     def test_addresses_are_normalised(self):
         self.assertEqual(jenkins.normal_address("https://CI.Example.com/"), "https://ci.example.com")
         self.assertEqual(jenkins.normal_address("https://ci.example.com:8443/jenkins/"), "https://ci.example.com:8443/jenkins")
-        self.assertEqual(jenkins.normal_address("http://192.168.10.55:8080"), "http://192.168.10.55:8080")
+        self.assertEqual(jenkins.normal_address("http://192.168.0.10:8080"), "http://192.168.0.10:8080")
 
     def test_secrets_and_odd_addresses_are_refused(self):
         for bad in ("", "ci.example.com", "ftp://ci.example.com", "https://user:pass@ci.example.com", "https://user@ci.example.com",
@@ -53,7 +53,7 @@ class JenkinsAddress(unittest.TestCase):
 
     def test_plain_http_only_inside_a_private_network(self):
         for fine in ("https://ci.example.com", "http://localhost:8080", "http://127.0.0.1", "http://10.1.2.3", "http://172.20.0.5",
-                     "http://192.168.10.55:8080", "http://[::1]:8080"):
+                     "http://192.168.0.10:8080", "http://[::1]:8080"):
             self.assertIsNone(jenkins.address_problem(fine), fine)
         for unsafe in ("http://ci.example.com", "http://8.8.8.8", "http://jenkins.internal", "http://0.0.0.0"):
             self.assertIn("uses http", jenkins.address_problem(unsafe), unsafe)
@@ -229,11 +229,11 @@ class Triggers(unittest.TestCase):
 
 class Answers(unittest.TestCase):
     def test_jenkins(self):
-        setup = validate({"release": "jenkins", "jenkinsUrl": "http://192.168.10.55:8080/", "jenkinsJob": "job/team/job/ascend-deploy",
+        setup = validate({"release": "jenkins", "jenkinsUrl": "http://192.168.0.10:8080/", "jenkinsJob": "job/team/job/shop-deploy",
                           "environment": "dev"}, "main")
-        self.assertEqual(setup, {"release": "jenkins", "branch": "main", "jenkinsUrl": "http://192.168.10.55:8080",
-                                 "jenkinsJob": "team/ascend-deploy", "environment": "dev", "failure": "revert"})
-        self.assertIn("successful builds of the Jenkins job team/ascend-deploy, deploying to dev", describe(setup))
+        self.assertEqual(setup, {"release": "jenkins", "branch": "main", "jenkinsUrl": "http://192.168.0.10:8080",
+                                 "jenkinsJob": "team/shop-deploy", "environment": "dev", "failure": "revert"})
+        self.assertIn("successful builds of the Jenkins job team/shop-deploy, deploying to dev", describe(setup))
         self.assertEqual(validate({"release": "jenkins", "jenkinsUrl": "https://ci.example.com", "jenkinsJob": "shop"}, "main")["environment"],
                          "production")
 

@@ -1,6 +1,6 @@
 # DORA 3 of 4: Change failure rate, v2 requirement
 
-22 Dec 2026. Status: **built 22 Dec 2026**, committed in 1b95e4c. Tests: `ChangeFailures` and `FailureSides` in `tests/usage-coach/test_delivery.py`, `ChangeFailure` in `tests/usage-coach/test_deploy_history.py`. Ascend checked at Level 3 (90 days up to 22 Dec): 30 releases, the default rule matched nothing, so "No failure found by your rule" with the fix: hint (20 commits); with `keywords: fix:`, 8 of 30 (27%).
+22 Dec 2026. Status: **built 22 Dec 2026**, committed in 1b95e4c. Tests: `ChangeFailures` and `FailureSides` in `tests/usage-coach/test_delivery.py`, `ChangeFailure` in `tests/usage-coach/test_deploy_history.py`. Project A checked at Level 3 (90 days up to 22 Dec): 30 releases, the default rule matched nothing, so "No failure found by your rule" with the fix: hint (20 commits); with `keywords: fix:`, 8 of 30 (27%).
 
 **Depends on D1 v2** ([dora-deployment-frequency-v2.md](dora-deployment-frequency-v2.md)). D3 uses D1's releases,
 evidence levels, environment and new-code rule as they are, and the commits each release carries (as D2 does,
@@ -23,7 +23,7 @@ v1 calls a release failed when a later release within 7 days ships a fix (by def
    went out (D1 decision on Jenkins UNSTABLE builds) and a rollback (a deploy of an older commit). v1 only adds the
    first, and only for Jenkins.
 
-Quick check on Ascend (main, 90 days up to 26 Nov 2026, shell commands, not the tool):
+Quick check on Project A (main, 90 days up to 26 Nov 2026, shell commands, not the tool):
 
 | What | Count |
 |---|---|
@@ -34,7 +34,7 @@ Quick check on Ascend (main, 90 days up to 26 Nov 2026, shell commands, not the 
 | Merged PRs with "fix" in the title | 15 of 48 |
 | Issues labelled `bug` opened in the window | 2 |
 
-So on Ascend v1 says nothing broke, while about a third of the PRs are fixes. Most of those look like fixes to work
+So on Project A v1 says nothing broke, while about a third of the PRs are fixes. Most of those look like fixes to work
 still being built for DEV, not to something broken in a release, so counting every "fix:" would overstate it too.
 The honest answer is "your rule found no failures", with a pointer to a rule that fits.
 
@@ -121,7 +121,7 @@ it, so it may not fit how this project marks fixes." When many commits start wit
   failed and aborted runs are not failures; signals older than 7 days are left out; a fix for a release before the window
   is left out; the "rule found nothing" note and missing band; under 5 releases shows counts with no rate or band; the fix: hint; incidents unchanged; a linked revert puts the failure on its commit's side; a mixed release with no link is left out of the split and counted in the note.
 - Regression: v1 failure tests updated to the new blame rule.
-- Real check: Ascend at Level 3 should read 0 failures with the "rule found nothing" note and the fix: hint (21).
+- Real check: Project A at Level 3 should read 0 failures with the "rule found nothing" note and the fix: hint (21).
   With `keywords: fix:` it should read a number that can be checked by hand against the PR list.
 
 ## Decisions (all agreed 22 Dec)

@@ -18,7 +18,7 @@ The user runs it on their own logs, and we tighten each metric so that its numbe
 
 ## Where the code is
 
-Run everything from `usage-coach/` (the git repo, inside `/Users/ideas2it/Documents/Claude Usage Coach/`).
+Run everything from `usage-coach/` (the git repo, inside `<project folder>/`).
 
 | Part | File |
 |---|---|
@@ -34,7 +34,7 @@ Run everything from `usage-coach/` (the git repo, inside `/Users/ideas2it/Docume
 
 **Changing a metric usually touches:** its entry in `goals.py`, its code in `metrics.py` (and `work.py`/`logs.py` when it needs new log fields, which means a re-collect), its tests, its row in the parameters doc, its spec in the plan, and `METRIC_VERSION`. **Retiring a metric** also touches `feature-guide.json`, the demo persona, the README card list, the counts in the parameters doc and `CLAUDE.md`, and the count tests in `test_units.py`.
 
-Instructions that apply: `usage-coach/CLAUDE.md` ("production grade with tests", follow the plan) and `/Users/ideas2it/Documents/Claude Usage Coach/CLAUDE.md`, which is outside the repo ("Always write production grade files. when you write something ask questions if you are not sure.").
+Instructions that apply: `usage-coach/CLAUDE.md` ("production grade with tests", follow the plan) and `<project folder>/CLAUDE.md`, which is outside the repo ("Always write production grade files. when you write something ask questions if you are not sure.").
 
 ## How we work (agreed with the user)
 
@@ -51,7 +51,7 @@ Instructions that apply: `usage-coach/CLAUDE.md` ("production grade with tests",
 - Code-only (E) metrics cost nothing to check. One review pass of a chat answers every judged (J) metric at once.
 - The review version stays **4**. Raise it only once, after all judged metrics are tightened (each raise re-reads every chat, about 500k tokens a month). Changes saved for that raise are in the plan under "Saved for the one-time review raise".
 - Say the token cost before any review run, and check on a small sample, not the whole month.
-- Keep check data in `/Users/ideas2it/Documents/Claude Usage Coach/verify-data/`, outside git. Never in the session scratchpad.
+- Keep check data in `<project folder>/verify-data/`, outside git. Never in the session scratchpad.
 
 ## Where things stand
 
@@ -86,9 +86,9 @@ All work is on branch `nine-parameter-cards`, pushed to the `work` remote (`gith
 9 reviewed chats (5 pages). Their reviews are saved, so code-only checks cost nothing.
 
 - **Re-collect** after a log-reader change (keeps the reviews; 0 tokens), from `usage-coach/plugins/usage-coach/scripts`:
-  `python3 cli.py collect --data "/Users/ideas2it/Documents/Claude Usage Coach/verify-data" --no-insights --no-open`
+  `python3 cli.py collect --data "<project folder>/verify-data" --no-insights --no-open`
   Back up `verify-data/work/run.json` first (as `run.before-<metric>.json`).
-- **Check a metric:** `verify-data/scripts/<metric>_after.py` (for example `x1_after.py`), run as `python3 "<script>" "$PWD" "/Users/ideas2it/Documents/Claude Usage Coach/verify-data"` from the same folder. Copy one and change the metric id for a new metric. Probes that read the raw logs in `~/.claude/projects/` are there too (`c4_probe.py`, `c5_probe.py`, `c6_probe.py`).
+- **Check a metric:** `verify-data/scripts/<metric>_after.py` (for example `x1_after.py`), run as `python3 "<script>" "$PWD" "<project folder>/verify-data"` from the same folder. Copy one and change the metric id for a new metric. Probes that read the raw logs in `~/.claude/projects/` are there too (`c4_probe.py`, `c5_probe.py`, `c6_probe.py`).
 - After each change, run all the `*_after.py` scripts to confirm the finished metrics give the same results.
 
 **On another computer:** `verify-data/` and the logs are not in git. Copy the whole `verify-data/` folder across, or build a new sample there: `collect` is free, but reviewing chats costs tokens (say how many before running it).

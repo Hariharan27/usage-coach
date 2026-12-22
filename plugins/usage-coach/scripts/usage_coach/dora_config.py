@@ -114,7 +114,7 @@ def _jenkins_url(value: str) -> str:
 
 
 def _jenkins_job(value: str) -> str:
-    """The job's path in Jenkins, such as "ascend-deploy" or "team/ascend-deploy"."""
+    """The job's path in Jenkins, such as "shop-deploy" or "team/shop-deploy"."""
     value = value.strip("/")
     if value.startswith("job/"):  # pasted from the job's address
         value = "/".join(part for index, part in enumerate(value.split("/")) if index % 2 == 1)

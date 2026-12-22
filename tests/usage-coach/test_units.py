@@ -2030,7 +2030,7 @@ class PowerFeatures(SandboxCase):
         self.assertEqual(self.features_of(*tool(START, "Task", subagent_type="Explore", prompt="x")), [])
         self.assertEqual(self.features_of(human(START, "Use a subagent to find the login code"), *tool(START, "Agent", prompt="x")), ["subagents"])
         self.assertEqual(self.features_of(human(START, "spawn 3 agents in parallel"), *tool(START, "Agent", prompt="x")), ["subagents"])
-        self.assertEqual(self.features_of(human(START, "Fix the agent's prompt in csa-agent"), *tool(START, "Agent", prompt="x")), [],
+        self.assertEqual(self.features_of(human(START, "Fix the agent's prompt in sales-agent"), *tool(START, "Agent", prompt="x")), [],
                          "a person building an agent of their own didn't ask for a subagent")
         self.assertEqual(self.features_of(*tool(START, "Agent", subagent_type="code-reviewer", prompt="x")), ["subagents"], "one the person wrote")
         self.assertEqual(self.features_of(human(START, "Use a subagent"), human(START + 1, "Now fix it"), *tool(START + 2, "Agent", prompt="x")), [],

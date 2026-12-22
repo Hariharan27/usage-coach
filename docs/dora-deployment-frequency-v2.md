@@ -1,11 +1,11 @@
 # DORA 1 of 4: Deployment frequency, v2 requirement
 
-22 Dec 2026. Status: **built 22 Dec 2026**, committed in 5a62d02. Tests: `tests/usage-coach/test_deploy_history.py`. Ascend checked at Level 3: 30 releases, 2.33 a week, instead of 92 (7.16).
+22 Dec 2026. Status: **built 22 Dec 2026**, committed in 5a62d02. Tests: `tests/usage-coach/test_deploy_history.py`. Project A checked at Level 3: 30 releases, 2.33 a week, instead of 92 (7.16).
 
 ## Why it changes
 
 v1 counts every commit on the production branch as a release when the person answers "every merge" or when GitHub
-can't be read. On the Ascend repo (Ideas2IT/Ascend, 90 days up to 26 Nov 2026) that gave **92 releases, 7.16 a week,
+can't be read. On one private repo (Project A, 90 days up to 26 Nov 2026) that gave **92 releases, 7.16 a week,
 Advanced**, while GitHub shows **30 merged PRs**, and real deploys are run by hand through Jenkins to DEV, so they are
 fewer still. v1 also counts a re-tag or redeploy of the same commit as a new release.
 
@@ -54,7 +54,7 @@ Rules that hold at every level:
   `{jenkinsUrl}/job/{job}/api/json?tree=allBuilds[number,timestamp,duration,result,actions[lastBuiltRevision[SHA1,branch[name]],parameters[name,value]]]{0,500}`.
   It never starts, stops or changes a build.
 - Per build: the commit comes from `lastBuiltRevision.SHA1`. Release time is `timestamp + duration`. A `SUCCESS`
-  build is a release. An `UNSTABLE` build where **only steps after the deploy failed** (Ascend's case: web and backend
+  build is a release. An `UNSTABLE` build where **only steps after the deploy failed** (Project A's case: web and backend
   deployed, then the Android APK step failed) counts as a release, because the code reached the server, and as a failed
   deployment for change failure rate (D3). Stage results come from the job's `wfapi/describe`. This applies to any
   Jenkins job with this pattern. Other UNSTABLE builds, such as one where a deploy stage itself is unstable, are not decided yet.
@@ -72,7 +72,7 @@ Used when the run history can't be read but the pipeline config is in the repo. 
 | `workflow_dispatch` only, or Jenkins parameters with no trigger | Deploys are started by hand | Nothing can be inferred, so go to Level 3 |
 
 A **merge or push event** in git is either a merge commit, or a group of first-parent commits sharing one committer time.
-When GitHub merges a PR by rebase or squash, every commit from that PR gets the same committer time. On Ascend this
+When GitHub merges a PR by rebase or squash, every commit from that PR gets the same committer time. On Project A this
 gave 30 events, exactly matching the 30 PRs merged in the same window.
 
 ### Level 3: local git plus the person's answers
@@ -116,7 +116,7 @@ gave 30 events, exactly matching the 30 PRs merged in the same window.
   with a note; the token never appears in output; trigger parsing for push, PR-merge, dispatch-only and Jenkins
   parameters-only; merge events for rebase, squash, merge commit and direct commits.
 - Regression: v1 tag and deployment tests updated for the new-code rule.
-- Real check: Ascend. With no Jenkins token, expect Level 3 with the manual-pipeline note and 30 events rather than 92.
+- Real check: Project A. With no Jenkins token, expect Level 3 with the manual-pipeline note and 30 events rather than 92.
   With a token, expect Level 1 with the Jenkins build count, then compare against the Jenkins UI by hand.
 
 ## Decided on 22 Dec

@@ -3,9 +3,9 @@
 22 Dec 2026. Status: **built 22 Dec 2026**, committed in 7423b81. Tests: `TimeToRestore`, `RestoreSides` and the restore cases in
 `ChangeFailures` and `Failures` in `tests/usage-coach/test_delivery.py`; `TimeToRestore` in
 `tests/usage-coach/test_deploy_history.py`; the split and the dropped answer in `tests/usage-coach/test_dora.py`.
-Ascend checked at Level 3 (90 days up to 22 Dec): the default rule found nothing, so "no restore time to show"; with
+Project A checked at Level 3 (90 days up to 22 Dec): the default rule found nothing, so "no restore time to show"; with
 `keywords: fix:`, 8 restores, middle 24 hours (0.01 to 167 hours), none still open, two checked by hand against
-`git log` (2 Nov 11:12 → 5 Nov 11:13 = 72.0 h; 19 Nov 12:16 → 26 Nov 11:24 = 167.1 h). Rollbacks, deploy-then-broke and
+`git log`. Rollbacks, deploy-then-broke and
 incidents need a Jenkins token or GitHub incidents to verify on real data.
 
 **Depends on D1, D2 and D3 v2.** D4 finds no releases or failures of its own. It uses:
@@ -38,8 +38,8 @@ committed (`restore: fix`) or when the next release shipped (`restore: nextRelea
 5. **The Claude split asks the wrong question.** v1 puts a restore on the side of the release that failed. For restore
    time the useful question is whether fixes made with Claude brought service back faster.
 
-Quick check on Ascend: D3 v2 finds 0 failures there (no reverts, no rule matches), so D4 reads "nothing to restore".
-That is right, but Ascend can't check D4's numbers; the real check needs a project with reverts or a readable Jenkins
+Quick check on Project A: D3 v2 finds 0 failures there (no reverts, no rule matches), so D4 reads "nothing to restore".
+That is right, but Project A can't check D4's numbers; the real check needs a project with reverts or a readable Jenkins
 history.
 
 ## The rule in one line
@@ -128,7 +128,7 @@ median, it adds: "That is longer than your typical restore, so the middle time l
   "rule found nothing" cases; an old `restore` answer is ignored with the note; split by the fix's side; rollbacks and
   incidents left out of the split with a count; each side needs 3.
 - Regression: v1 restore tests updated to end at the shipping release.
-- Real check: Ascend reads "nothing to restore" (0 failures from D3). A project with linked reverts, checked by hand
+- Real check: Project A reads "nothing to restore" (0 failures from D3). A project with linked reverts, checked by hand
   against `git log` and the release list. Level 1 needs a Jenkins token to verify.
 
 ## Decisions (all agreed 22 Dec)

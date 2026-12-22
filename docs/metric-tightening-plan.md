@@ -102,10 +102,10 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | F2 | Risky allow rules | E | Done (22 Dec) |
 | F3 | Secret files touched | E + H | Done (22 Dec) |
 | F4 | Destructive commands | E + H | Done (22 Dec) |
-| D1 | Deployment frequency | E + H | Built with tests (22 Dec); Ascend checked at Level 3 (30, not 92); Level 1 needs a Jenkins token to verify; committed 5a62d02 |
-| D2 | Lead time for changes | E + H | Built with tests (22 Dec); Ascend at Level 3: 71 hours over 93 commits; split needs a Jenkins token to verify; committed 7eed4e3 |
-| D3 | Change failure rate | E + H | Built with tests (22 Dec) to [dora-change-failure-rate-v2.md](dora-change-failure-rate-v2.md); Ascend at Level 3: no failure found by the default rule (fix: hint, 20 commits), 8 of 30 with `keywords: fix:`; rollbacks need a Jenkins token to verify; committed 1b95e4c |
-| D4 | Time to restore service | E + H | Built with tests (22 Dec) to [dora-time-to-restore-v2.md](dora-time-to-restore-v2.md); Ascend at Level 3: nothing to restore by the default rule; with `keywords: fix:` 24 hours over 8 restores, two checked by hand; rollbacks and incidents need a Jenkins token or GitHub to verify; committed 7423b81 |
+| D1 | Deployment frequency | E + H | Built with tests (22 Dec); Project A checked at Level 3 (30, not 92); Level 1 needs a Jenkins token to verify; committed 5a62d02 |
+| D2 | Lead time for changes | E + H | Built with tests (22 Dec); Project A at Level 3: 71 hours over 93 commits; split needs a Jenkins token to verify; committed 7eed4e3 |
+| D3 | Change failure rate | E + H | Built with tests (22 Dec) to [dora-change-failure-rate-v2.md](dora-change-failure-rate-v2.md); Project A at Level 3: no failure found by the default rule (fix: hint, 20 commits), 8 of 30 with `keywords: fix:`; rollbacks need a Jenkins token to verify; committed 1b95e4c |
+| D4 | Time to restore service | E + H | Built with tests (22 Dec) to [dora-time-to-restore-v2.md](dora-time-to-restore-v2.md); Project A at Level 3: nothing to restore by the default rule; with `keywords: fix:` 24 hours over 8 restores, two checked by hand; rollbacks and incidents need a Jenkins token or GitHub to verify; committed 7423b81 |
 
 ## Agreed specs
 
@@ -113,7 +113,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 
 ### D1 · Deployment frequency: evidence levels (agreed 22 Dec 2026)
 
-Full requirement: [dora-deployment-frequency-v2.md](dora-deployment-frequency-v2.md). Why: on Ascend, v1 counted 92 commits on main as releases (7.16 a week, Advanced), against 30 merged PRs and manual Jenkins deploys to DEV.
+Full requirement: [dora-deployment-frequency-v2.md](dora-deployment-frequency-v2.md). Why: on Project A, v1 counted 92 commits on main as releases (7.16 a week, Advanced), against 30 merged PRs and manual Jenkins deploys to DEV.
 
 | Field | Decision |
 |---|---|
@@ -125,8 +125,8 @@ Full requirement: [dora-deployment-frequency-v2.md](dora-deployment-frequency-v2
 | Minimum data | 1 release for now (unchanged), note under 5; revisit later. 0 releases = 0 a week, Basic |
 | Access | Jenkins: URL and job saved in setup; `JENKINS_USER` and `JENKINS_TOKEN` read from the environment, never saved; read-only build-list call. GitHub: the person's own `gh` sign-in |
 | Evidence | The report shows the level and source label, the environment, releases and commits shipped |
-| Tests | See the full requirement; real check on Ascend (expect 30 events at Level 3, not 92) |
-| Decided | Jenkins UNSTABLE with only post-deploy steps failed (Ascend's APK case) = a release for D1 and a failure for D3, for any Jenkins job with this pattern; other UNSTABLE builds still open. http Jenkins only on private and localhost addresses, otherwise https |
+| Tests | See the full requirement; real check on Project A (expect 30 events at Level 3, not 92) |
+| Decided | Jenkins UNSTABLE with only post-deploy steps failed (Project A's APK case) = a release for D1 and a failure for D3, for any Jenkins job with this pattern; other UNSTABLE builds still open. http Jenkins only on private and localhost addresses, otherwise https |
 
 ### D2 · Lead time for changes: per commit, to the deploy (agreed 22 Dec 2026)
 
@@ -178,7 +178,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Too little data | A "you" column with fewer than 3 releases shows "Not enough data yet" |
 | Collect | `dora-projects` keeps, for each repository, the times Claude committed and the files it changed with their times, from the chats of the last 90 days, in the private working folder. Removed with the report |
 | Version | DORA version stays 1: the team numbers, levels and targets are unchanged, so earlier months still compare. The split adds columns only and is not saved month to month |
-| Real-log check (22 Dec) | Projects from the last 90 days of chats; Claude's commits found: Ascend 70, usage-coach 66, csa-agent 8, voicebase 2, mvp 2. voicebase: 0.9 releases a week with Claude, 0.4 without. csa-agent: all 4 releases with Claude, none without, so no comparison. Ascend: 21 of 46 releases are yours, 1 with Claude: Claude's 70 commits are on feature branches not on `origin/main` (one marked "before squash"), so they haven't shipped, or shipped squashed into new commits. usage-coach: Claude's work is on the unmerged `nine-parameter-cards` branch. **Known gap:** a squash made by hand more than a day after Claude's last change to its files, with no co-author line, counts as without Claude |
+| Real-log check (22 Dec) | Projects from the last 90 days of chats; Claude's commits found: Project A 70, usage-coach 66, Project B 8, Project D 2, Project E 2. Project D: 0.9 releases a week with Claude, 0.4 without. Project B: all 4 releases with Claude, none without, so no comparison. Project A: 21 of 46 releases are yours, 1 with Claude: Claude's 70 commits are on feature branches not on `origin/main` (one marked "before squash"), so they haven't shipped, or shipped squashed into new commits. usage-coach: Claude's work is on the unmerged `nine-parameter-cards` branch. **Known gap:** a squash made by hand more than a day after Claude's last change to its files, with no co-author line, counts as without Claude |
 | Privacy | Only dates, counts and the yes/no for each commit leave git. Commit messages, emails and file names are never saved or shown |
 
 ### P1 · Goal stated (agreed 21 Dec 2026)
@@ -289,7 +289,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Evidence | One example for each task that needed a correction, the costliest in rework first: the request that started the task, with its corrections quoted and their rework minutes. The report adds a rewrite of that request with the missing detail (`better` lines). Was: every correction in chats with 2 or more, all with "One of several corrections in this chat." |
 | Name | "Corrections per session" becomes "Corrections per task". The metric id stays `correctionsPerSession`, so saved results and the guide still match |
 | Versions | Metric version raised to 12; review version stays 4 |
-| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **7 corrections over 33 tasks: 2.1 per 10 tasks, Advanced** (was 0.78 per chat over 9 chats, also Advanced). About **22 minutes** of rework in all. Costliest example: "share that as an insight and then email the team…", corrected twice ("its hariharan", "but it is not showing that now"), about 5 minutes. The examples follow the usual order: one from every chat first, the costliest first |
+| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **7 corrections over 33 tasks: 2.1 per 10 tasks, Advanced** (was 0.78 per chat over 9 chats, also Advanced). About **22 minutes** of rework in all. Costliest example: "share that as an insight and then email the team…", corrected twice ("its [name]", "but it is not showing that now"), about 5 minutes. The examples follow the usual order: one from every chat first, the costliest first |
 | Tests | Per-task rate and its bands on both sides of each edge; corrections tied to the right task; corrections before any counted task left out; continued chats' first message not a task; too few tasks shows not enough data; rework minutes in the finding and each example; examples costliest first; one example per corrected task |
 
 ### S2 · Long loops (agreed 21 Dec 2026)
@@ -449,7 +449,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Source | Logs (E); the task count comes from Claude's review (J) |
 | Version | Metric version 23; review version stays 4 |
 | Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5 and C1 to C5 give the same results). **2 of 9 reviewed chats shortened, 4 times in all: 22%, Practicing**; 1 carried 6 or more tasks. The QA chat ("can we create a branch and the use actual QA API…") held 12 tasks and was shortened 2 times at about 386k tokens, dropping about 362k each time, the first during task 2 ("can we do that with sample one for now"). The QMS chat held 5 tasks and was shortened 2 times at about 370k tokens |
-| Today (22 Dec, code only) | Month: 16 of 89 chats, 18%, Practicing. Each shortening came at about 370k tokens (one at 967k). The QA chat ("can we create a branch and the use actual QA API…") held 13 tasks and was shortened 3 times; the csa-agent chat was shortened 5 times in 62 messages |
+| Today (22 Dec, code only) | Month: 16 of 89 chats, 18%, Practicing. Each shortening came at about 370k tokens (one at 967k). The QA chat ("can we create a branch and the use actual QA API…") held 13 tasks and was shortened 3 times; the Project B chat was shortened 5 times in 62 messages |
 
 ### X2 · Cold restarts (agreed 22 Dec 2026)
 
@@ -462,7 +462,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Size floor | None. Ignoring restarts under 100k tokens only moved the month from 35% to 29%, still Basic, since nearly all restarts were on big chats |
 | Logs | Each cold restart keeps its message (`turn`), the break (`gap`, ms) and the tokens written to the cache again (`tokens`), in `Session.cold_details`. Needs a new collect (no tokens) |
 | Version | Metric version 24; review version stays 4 |
-| Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5 and X1 give the same results). **31 of 89 chats, 35%, Basic; 68 restarts, about 12.2M tokens read again.** Costliest: "the rebased branch is pushed right" (back after 10 hours, 708k), "can you create a new branch from the project IQ stage 1…" (16 hours, 666k), "can you up the porject IQ locally" (18 hours, 657k) |
+| Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5 and X1 give the same results). **31 of 89 chats, 35%, Basic; 68 restarts, about 12.2M tokens read again.** Costliest: "the rebased branch is pushed right" (back after 10 hours, 708k), "can you create a new branch from the Project C stage 1…" (16 hours, 666k), "can you up the Project C locally" (18 hours, 657k) |
 | Today (22 Dec, code only) | Month: 31 of 89 chats, 35%, Basic; 68 restarts. Raw logs: about 169k tokens read again per restart, 14.9M in all; most breaks overnight (13 to 20 hours). Costliest: "the rebased branch is pushed right" after 9.7 hours, 708k tokens |
 
 ### X3 · Cache breaks (agreed 22 Dec 2026)
@@ -479,7 +479,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Why kept | A single switch re-reads the whole chat (often 100k to 700k tokens), like a cold restart. It also keeps A5 (Model fit) honest: pick the model at the start, don't switch partway |
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
-| Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+| Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (Project D, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
 
 ### F4 · Destructive commands (agreed 22 Dec 2026)
 
@@ -534,7 +534,7 @@ Judged by kind of user and kept. A share of all rules made one `Bash(*)` among 5
 | Advice | Narrow rules from the commands Claude ran there most: "Replace it with Bash(npm test *), Bash(pytest *), Bash(git commit *)." Never suggested: read-only commands (no rule needed), runners, commands that delete, overwrite, reach the network or another machine (`rm`, `curl`, `git push`, `docker compose`, `claude`…), and a bare program with subcommands (`Bash(git *)` would allow `git push`). With nothing to suggest: remove it and allow commands as Claude asks. Then: auto mode drops rules like these while it is on and brings them back when you leave it (docs, permission modes); a team can use `allowManagedPermissionRulesOnly` in managed settings (docs, settings; checked 22 Dec) |
 | Collect | Each chat keeps the names of the commands Claude ran (`commandNames`): the program, and the subcommand for programs like git and npm. No arguments, paths or values. Heredoc text and shell words are not commands (a heredoc-free copy of the line is named; the other metrics still read the line as before) |
 | Version | Metric version 44; review version stays 4 |
-| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/f2_v44_after.py`). No allow rules anywhere: **0 rules, Advanced** (was 0%). 33,446 commands named in the month (85,450 before heredoc text and shell words were dropped). With a made-up `Bash(*)` per project, the suggestions read: Ascend `gh pr`, `seq`, `git fetch`; usage-coach `git add`, `git commit`, `cp`; Project IQ `mkdir`, `cp`, `gh auth`. Every other metric gives the same result |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/f2_v44_after.py`). No allow rules anywhere: **0 rules, Advanced** (was 0%). 33,446 commands named in the month (85,450 before heredoc text and shell words were dropped). With a made-up `Bash(*)` per project, the suggestions read: Project A `gh pr`, `seq`, `git fetch`; usage-coach `git add`, `git commit`, `cp`; Project C `mkdir`, `cp`, `gh auth`. Every other metric gives the same result |
 
 ### F1 · Skip-permissions mode (agreed 22 Dec 2026)
 
@@ -588,7 +588,7 @@ Judged by kind of user and kept: committing in small steps protects everyone's w
 | Advice | Ask Claude to commit when the check passes, or add a Stop hook that reminds you of uncommitted changes (feature guide updated) |
 | Collect | Each changed file's last change is kept (`editedAt`, replacing `editedInGit`); collect asks git and keeps `Session.git_work` (files, last change, who committed). Needs a new collect, 0 tokens |
 | Version | Metric version 41; review version stays 4 |
-| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/r1_v41_after.py`). Month, 91 chats: 25 changed tracked files (was 28 "in git"): 17 committed by Claude, 3 by you within a day, 5 not committed: **80%, Advanced** (was 43%, Practicing). Not committed: Project IQ "i have got the access to the auditor side…" (39 files), usage-coach "the ask after a meeting with mam…" (4), Ascend "hi" (2; committed later, but after more than a day), Ascend "can you check the ballpark…" (1), usage-coach "the ask after last meeting with mam…" (1). Reviewed chats: **86%, Advanced** (was 29%, Basic). Every other metric gives the same result as before |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/r1_v41_after.py`). Month, 91 chats: 25 changed tracked files (was 28 "in git"): 17 committed by Claude, 3 by you within a day, 5 not committed: **80%, Advanced** (was 43%, Practicing). Not committed: Project C "i have got the access to the auditor side…" (39 files), usage-coach "the ask after a meeting with mam…" (4), Project A "hi" (2; committed later, but after more than a day), Project A "can you check the ballpark…" (1), usage-coach "the ask after last meeting with mam…" (1). Reviewed chats: **86%, Advanced** (was 29%, Basic). Every other metric gives the same result as before |
 
 ### A5 · Model fit (agreed 22 Dec 2026)
 
@@ -649,13 +649,13 @@ Judged for all users: a raw count of chats grows with how much someone uses Clau
 | Bands | Advanced 10% or less, Practicing over 10% to 30%, Basic over 30% (was 1 chat or fewer / 2 / 3 or more), as M4 and M5 |
 | Minimum data | 5 reviewed chats (was none) |
 | Cost | Times the person typed each routine, in how many chats: "You asked for 1 set of steps again in later chats, 4 times in all: "Commit, push and open or update the PR" (2 chats). Make each a skill and run it with one command." |
-| Evidence | One per routine (was one per message), most chats first (cost = chats), on its shortest message: "Commit, push and open or update the PR: you asked for this in 2 chats in Ascend and mvp, 4 times, such as "Commit and push". Make it a skill in ~/.claude/skills, since it fits every project, and run it with /its-name." |
+| Evidence | One per routine (was one per message), most chats first (cost = chats), on its shortest message: "Commit, push and open or update the PR: you asked for this in 2 chats in Project A and Project E, 4 times, such as "Commit and push". Make it a skill in ~/.claude/skills, since it fits every project, and run it with /its-name." |
 | Advice | Where to save the skill: one project → `<project>/.claude/skills`, or `~/.claude/skills` if it fits every project; several projects, or chats outside one → `~/.claude/skills` |
 | Code | Shares M4 and M5's counting function (`_told_again`). A2 was the last metric counted as a number of chats, so that kind (`chats`) was removed from the goals code. A1's skills line picks up the new example |
 | Left out | Matching a routine to a skill the person already has (a skill's name is no reliable match); headless runs (code can't tell a routine needs no decisions). A yes to Claude's offer counted as a routine waits for the review raise (see "Saved for the one-time review raise") |
 | Version | Metric version 37; review version stays 4. No new collect or review |
 | Real-log check (22 Dec) | Saved reviews, 0 tokens (`verify-data/scripts/a2_v37_after.py`). **2 of 9 chats, 22%, Practicing** (was "In 2 of 9 chats", Practicing), next month 16% or less. 1 example instead of 4, the one above. Every other metric gives the same result as before the change (compared against the A1 commit's code) |
-| Today (22 Dec, code only) | 10 reviewed chats in 9 sessions; 4 routine notes, all "Commit, push and open or update the PR" (Ascend 3, mvp 1); one of them is "Yes, push and update", a yes to Claude's offer |
+| Today (22 Dec, code only) | 10 reviewed chats in 9 sessions; 4 routine notes, all "Commit, push and open or update the PR" (Project A 3, Project E 1); one of them is "Yes, push and update", a yes to Claude's offer |
 
 ### A1 · Power features used (agreed 22 Dec 2026)
 
@@ -673,7 +673,7 @@ Kept as the parameters PDF defines it: 10 features, bands by count. An earlier r
 | Advice (new) | `why` names the feature that would have helped most: "You chose 4 of the 10 features: … Not used yet: … The one that would have helped most: plan mode, then skills, /compact." The skill's instructions explain that one |
 | Collect | Each chat records its checkout (the folder holding .git) and repository (shared by all its worktrees); a worktree Claude Code made is known by its path even after removal. Needs a new collect, 0 tokens |
 | Version | Metric version 36 (34 and 35 were used by the reverted work, and saved reports may carry them); review version stays 4 |
-| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/a1_v36_after.py`). **Month, 90 chats: 4 of 10, 40%, Practicing** (was 6 of 10): CLAUDE.md, skills (your own /transcribe-meetings and /vibe-wrapped, typed in 4 chats), MCP servers, /compact. Out: plan mode (the one plan-mode chat started with Claude's `EnterPlanMode` at 12:36, plan mode on at 12:42) and subagents (all 108 calls built-in, none asked for; a first rule read a compaction summary as a request, fixed). Worktrees: 2 times two chats changed one copy at once (Ascend 27 Nov, 1 and 10 files; usage-coach 21 Dec, 1 and 2). **Reviewed chats (10): 10%, Basic**, costliest first: plan mode (C1, 40 files changed at once), skills (A2, "Commit, push and open or update the PR" in 2 chats), /compact (X1, 36 messages shortened twice). No subagent cost there: X6 found nothing to delegate in the reviewed chats. Every other metric gives the same results before and after the collect |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/a1_v36_after.py`). **Month, 90 chats: 4 of 10, 40%, Practicing** (was 6 of 10): CLAUDE.md, skills (your own /transcribe-meetings and /vibe-wrapped, typed in 4 chats), MCP servers, /compact. Out: plan mode (the one plan-mode chat started with Claude's `EnterPlanMode` at 12:36, plan mode on at 12:42) and subagents (all 108 calls built-in, none asked for; a first rule read a compaction summary as a request, fixed). Worktrees: 2 times two chats changed one copy at once (Project A 27 Nov, 1 and 10 files; usage-coach 21 Dec, 1 and 2). **Reviewed chats (10): 10%, Basic**, costliest first: plan mode (C1, 40 files changed at once), skills (A2, "Commit, push and open or update the PR" in 2 chats), /compact (X1, 36 messages shortened twice). No subagent cost there: X6 found nothing to delegate in the reviewed chats. Every other metric gives the same results before and after the collect |
 
 ### M5 · Repeated mistakes (agreed 22 Dec 2026)
 
@@ -697,10 +697,10 @@ Kept as the parameters PDF defines it: 10 features, bands by count. An earlier r
 | Value | A share (was a raw count of chats): reviewed chats with a repeated rule ÷ all reviewed chats |
 | Bands, minimum | Advanced 10% or less, Practicing over 10% to 30%, Basic over 30% (was 1 chat or fewer / 2 / 3 or more, whatever the sample); 5 reviewed chats |
 | Why | "You typed 3 rules again in later chats, 12 times in all: "Keep it short" (4 chats), "Don't add a co-author tag" (3 chats), "Explain in simple words for the end user" (2 chats). Save each once and you won't type it again." |
-| Evidence | One per rule (was one per message), most chats first (cost = chats), on its shortest message: "Keep it short: you asked for this in 4 chats in Ascend and mvp, 6 times, such as "make it short". Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project." For a rule seen in one project only: "… Add it to Ascend's CLAUDE.md, or to your personal one if it fits every project." (The CLAUDE.md draft still collects every repeated rule for the personal file) |
+| Evidence | One per rule (was one per message), most chats first (cost = chats), on its shortest message: "Keep it short: you asked for this in 4 chats in Project A and Project E, 6 times, such as "make it short". Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project." For a rule seen in one project only: "… Add it to Project A's CLAUDE.md, or to your personal one if it fits every project." (The CLAUDE.md draft still collects every repeated rule for the personal file) |
 | Version | Metric version 32; review version stays 4. No new collect: the reviews are reused |
-| Real-log check (22 Dec) | Saved reviews, no tokens (S1 to S5, C1 to C5, X1, X2, X6, M1 and M2 give the same results). The 10 reviewed chats come from 9 sessions, and the report counts sessions as chats: **4 of 9, 44%, Basic**. Why: "You typed 3 rules again in later chats, 12 times in all: …". Examples: "Keep it short: you asked for this in 4 chats in Ascend and mvp, 6 times, such as "make it short". Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project."; "Don't add a co-author tag: … in 3 chats in Ascend, 4 times, such as "remove co author line". Add it to Ascend's CLAUDE.md, or to your personal one if it fits every project." |
-| Today (22 Dec, code only) | 10 reviewed chats, 13 rule notes. Repeated: "Keep it short" 4 chats, 6 times (Ascend, mvp); "Don't add a co-author tag" 3 chats, 4 times (Ascend); "Explain in simple words for the end user" 2 chats (Ascend, mvp; one in Tamil). None was in a CLAUDE.md the chat loaded. 4 of 10 chats: "In 4 of 10 chats", Basic |
+| Real-log check (22 Dec) | Saved reviews, no tokens (S1 to S5, C1 to C5, X1, X2, X6, M1 and M2 give the same results). The 10 reviewed chats come from 9 sessions, and the report counts sessions as chats: **4 of 9, 44%, Basic**. Why: "You typed 3 rules again in later chats, 12 times in all: …". Examples: "Keep it short: you asked for this in 4 chats in Project A and Project E, 6 times, such as "make it short". Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project."; "Don't add a co-author tag: … in 3 chats in Project A, 4 times, such as "remove co author line". Add it to Project A's CLAUDE.md, or to your personal one if it fits every project." |
+| Today (22 Dec, code only) | 10 reviewed chats, 13 rule notes. Repeated: "Keep it short" 4 chats, 6 times (Project A, Project E); "Don't add a co-author tag" 3 chats, 4 times (Project A); "Explain in simple words for the end user" 2 chats (Project A, Project E; one in Tamil). None was in a CLAUDE.md the chat loaded. 4 of 10 chats: "In 4 of 10 chats", Basic |
 
 ### M3 · Kept up to date (retired 22 Dec 2026)
 
@@ -720,10 +720,10 @@ Kept as the parameters PDF defines it: 10 features, bands by count. An earlier r
 | A problem | Unchanged: over 200 lines (`MAX_LINES`), or the same rule twice (headings, tables, code and lines under 15 characters may repeat) |
 | Bands, minimum | Unchanged: Advanced 0%, Practicing over 0% to 50%, Basic over 50%; minimum 5 chats (was 1 file) |
 | Why | "3 of your 40 chats loaded a CLAUDE.md that is too long or repeats a rule: about 210k tokens of instructions in all." (tokens = the problem files' characters ÷ 4, once for each chat that loaded them) |
-| Evidence | One per file, costliest first (cost = tokens × chats), on the first message of the latest chat that loaded it: "CLAUDE.md in Ascend has 412 lines (about 6k tokens) and was loaded in 34 chats. Keep it under 200 lines; move steps into skills, or into .claude/rules with paths." For a repeat: "… repeats "Always run the tests" … Keep each rule once." |
+| Evidence | One per file, costliest first (cost = tokens × chats), on the first message of the latest chat that loaded it: "CLAUDE.md in Project A has 412 lines (about 6k tokens) and was loaded in 34 chats. Keep it under 200 lines; move steps into skills, or into .claude/rules with paths." For a repeat: "… repeats "Always run the tests" … Keep each rule once." |
 | Version | Metric version 30; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1, X2, X6 and M1 give the same results). 79 of 89 chats have a record of what was loaded, 10 use the disk. **19 chats loaded a CLAUDE.md; none too long or repeating: 0%, Advanced**, no examples. Largest file loaded: usage-coach/CLAUDE.md, 8 lines, about 128 tokens. When nothing is found the why reads "None of your 19 chats that loaded a CLAUDE.md loaded one that is too long or repeats a rule." |
-| Today (22 Dec, code only) | Month: 2 files on disk, neither too long nor repeating: 0%, Advanced. Logs: instruction files in 17 chats, all small (Claude Usage Coach/CLAUDE.md 24 tokens in 17 chats, usage-coach/CLAUDE.md 124 tokens in 9, Ascend frontend/mobile CLAUDE.md importing AGENTS.md, 31 tokens in 1); auto memory up to 830 tokens. Median chat about 120 tokens of instructions (`verify-data/scripts/m2_probe.py`) |
+| Today (22 Dec, code only) | Month: 2 files on disk, neither too long nor repeating: 0%, Advanced. Logs: instruction files in 17 chats, all small (Claude Usage Coach/CLAUDE.md 24 tokens in 17 chats, usage-coach/CLAUDE.md 124 tokens in 9, Project A frontend/mobile CLAUDE.md importing AGENTS.md, 31 tokens in 1); auto memory up to 830 tokens. Median chat about 120 tokens of instructions (`verify-data/scripts/m2_probe.py`) |
 
 ### M1 · CLAUDE.md coverage (agreed 22 Dec 2026)
 
@@ -734,12 +734,12 @@ Kept as the parameters PDF defines it: 10 features, bands by count. An earlier r
 | Bands, minimum | Unchanged: Advanced 100%, Practicing 50% to under 100%, Basic under 50%; minimum 5 chats (was 1 project) |
 | Weight | Unchanged: chats in projects without one ÷ all chats, halved (a missing file is a chance, not a problem seen) |
 | Why | "69 of your 87 project chats ran in 9 projects with no CLAUDE.md. Each chat there starts without the project's folders, commands and rules." |
-| Evidence | One per project without one, most chats first (cost = chats), on the first message of its latest chat: "Ascend: 34 chats and 484 messages in this period, with no CLAUDE.md. Run /init there, then trim it to what Claude gets wrong." |
+| Evidence | One per project without one, most chats first (cost = chats), on the first message of its latest chat: "Project A: 34 chats and 484 messages in this period, with no CLAUDE.md. Run /init there, then trim it to what Claude gets wrong." |
 | Not counted as a cost | Chats with and without a CLAUDE.md barely differed in how they started (13% against 0% began with 3 or more searches before opening a file), so M1 stays a setup check |
 | Also follows | The CLAUDE.md drafts are offered only for projects with no CLAUDE.md here or above. M2 (health) and M3 (kept up to date) still read the project's own files |
 | Version | Metric version 29; review version stays 4 |
-| Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1, X2 and X6 give the same results). **18 of 87 project chats, 21%, Basic.** Why: "69 of your 87 project chats ran in 9 projects with no CLAUDE.md. …" First example: "Ascend: 34 chats and 484 messages in this period, with no CLAUDE.md. Run /init there, then trim it to what Claude gets wrong." Then Project IQ (12), CSA (11), Interior Design (4) |
-| Today (22 Dec, code only) | Month: 2 of 11 projects, 18%, Basic. By chats: 18 of 87, 21%. Ascend 34 chats, Project IQ 12, CSA 11 (none has one); Claude Usage Coach (2 lines) and usage-coach (8 lines) have one. No personal ~/.claude/CLAUDE.md, no parent files beyond Claude Usage Coach, no `.claude/rules/` |
+| Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1, X2 and X6 give the same results). **18 of 87 project chats, 21%, Basic.** Why: "69 of your 87 project chats ran in 9 projects with no CLAUDE.md. …" First example: "Project A: 34 chats and 484 messages in this period, with no CLAUDE.md. Run /init there, then trim it to what Claude gets wrong." Then Project C (12), Project B (11), Project F (4) |
+| Today (22 Dec, code only) | Month: 2 of 11 projects, 18%, Basic. By chats: 18 of 87, 21%. Project A 34 chats, Project C 12, Project B 11 (none has one); Claude Usage Coach (2 lines) and usage-coach (8 lines) have one. No personal ~/.claude/CLAUDE.md, no parent files beyond Claude Usage Coach, no `.claude/rules/` |
 
 ### X6 · Side work delegated (agreed 22 Dec 2026)
 
