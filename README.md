@@ -1,0 +1,229 @@
+# Claude Usage Coach
+
+Private coaching on how you use Claude Code. Usage Coach is a Claude Code plugin that reads your own session logs on your computer, reviews your chats the way an experienced colleague would, and opens a report showing what to improve, with your own examples and the best Claude feature for each.
+
+It works for coding, emails, research and any other work you do in Claude Code. It is for your own use: there is no overall score and no ranking. This is an early version (0.2.1).
+
+- [Install](#install)
+- [Use it](#use-it)
+- [The 8 main parameters](#the-8-main-parameters)
+- [Delivery (DORA)](#delivery-dora)
+- [Privacy](#privacy)
+- [Development](#development)
+- [Documentation](#documentation)
+
+## Install
+
+You need Claude Code, signed in, and Python 3.9 or later. There are no Python packages to install. The [GitHub CLI](https://cli.github.com) (`gh`) is optional, and only used for DORA metrics read from GitHub.
+
+In Claude Code:
+
+```text
+/plugin marketplace add Hariharan27/usage-coach
+/plugin install usage-coach@usage-coach-marketplace
+```
+
+If the commands below don't appear, restart Claude Code.
+
+## Use it
+
+| Command | What it does |
+| --- | --- |
+| `/usage-coach:usage-coach` | Reviews your last 30 days and opens the report |
+| `/usage-coach:usage-coach project <name>` | The same, for one project |
+| `/usage-coach:usage-coach exclude <project>` | Leaves a project out |
+| `/usage-coach:usage-coach include <project>` | Puts it back |
+| `/usage-coach:dora` | Measures the DORA delivery metrics for your git projects |
+
+The coaching report needs at least 5 sessions in the last 30 days. A run goes like this:
+
+1. **Ask.** The first time, it explains what it reads and waits for your yes.
+2. **Collect.** It reads your logs and settings, and runs Claude Code's `/insights`.
+3. **Review.** Claude reads each chat from start to end. Reviews are saved, so a repeat run is quicker.
+4. **Measure.** Code works out every number.
+5. **Advise.** The report opens in your browser: your top 3 improvements, one card for each main parameter, and now → next month → target for each metric.
+6. **Offer.** It can create a missing CLAUDE.md for you, only if you say yes.
+
+The review and `/insights` use some of your Claude plan.
+
+## The 8 main parameters
+
+Each main parameter is one card in the report. Together they hold 33 sub-parameters.
+
+| # | Main parameter | Sub-parameters | What it looks at |
+| --- | --- | --- | --- |
+| 1 | **Prompting** | 6 | Goal stated, context given, definition of done, example shown, bundled asks, long pastes |
+| 2 | **Steering** | 5 | Corrections per task, long loops, early stops, correction quality, fresh restart |
+| 3 | **Planning and checking** | 4 | Plan before big changes, change size, checked changes, ended green |
+| 4 | **Context** | 4 | Overlong sessions, cold restarts, cache breaks, side work delegated |
+| 5 | **Project memory** | 4 | CLAUDE.md coverage, CLAUDE.md health, repeated instructions, repeated mistakes |
+| 6 | **Automation and model** | 4 | Power features used, repeated steps, headless runs, model fit |
+| 7 | **Results** | 2 | Work committed, time to result |
+| 8 | **Safety** | 4 | Skip-permissions mode, risky allow rules, secret files touched, destructive commands |
+| | **Total** | **33** | |
+
+Each sub-parameter is Basic (1), Practicing (2) or Advanced (3). A card's level is the average of its sub-parameters, rounded down. Those without enough data are left out.
+
+Open a parameter to see what is measured, the levels and how to get better. Many of the levels are starting points and may change. The IDs have gaps because retired sub-parameters are not renumbered.
+
+<details>
+<summary><b>1. Prompting: how you ask</b> (6)</summary>
+
+| # | Sub-parameter | What it measures | Basic | Practicing | Advanced (target) | How to get better |
+| --- | --- | --- | --- | --- | --- | --- |
+| P1 | Goal stated | Requests that start a new task, anywhere in a chat, that say what is wanted and why. Questions, follow-ups, corrections, small one-step actions and a chat that goes on from earlier work are left out | Under 40% | 40% to under 70% | 70% or more | Say the outcome, not only the action: "Add a cache **so the orders page loads under 1 s**" |
+| P2 | Context given | New tasks in which Claude searched, read or changed files, that name the file with `@`, a path, a file name or a link | Under 20% | 20% to under 50% | 50% or more | Type `@` and pick the file instead of describing where it is |
+| P3 | Definition of done | New tasks that say how to tell they are finished: a test or command to run, the output expected, or a clear finish line | Under 20% | 20% to under 50% | 50% or more | End with "Done when `npm test -- auth` passes" or the result you expect |
+| P4 | Example shown | Every format or style request in a chat (a table, a layout, a tone, "make it short") that points to an example to follow | Under 10% | 10% to under 30% | 30% or more | "Format it like @docs/sample.md" |
+| P5 | Bundled asks | Messages with 3 or more unrelated requests in running text, out of the messages that ask for work. A numbered or bulleted list is never a bundle | Over 15% | 5% to 15% | Under 5% | One request per message, or a numbered list |
+| P6 | Long pastes | Messages of 4,000 characters or 60 lines or more, each tagged as a log, code or a document | Over 5% | 1% to 5% | Under 1% | Log or code: "Check @logs/app.log for the 500 errors after 10:00". A document needed in full: a subagent reads it, or summarise and go on in a fresh chat |
+
+</details>
+
+<details>
+<summary><b>2. Steering: how you guide Claude</b> (5)</summary>
+
+| # | Sub-parameter | What it measures | Basic | Practicing | Advanced (target) | How to get better |
+| --- | --- | --- | --- | --- | --- | --- |
+| S1 | Corrections per task | Messages that redirect Claude after it acted, per 10 requests that start a new task | Over 6 | 3 to 6 | Under 3 | A clearer first prompt (Prompting) prevents most corrections |
+| S2 | Long loops | Tasks that needed 3 or more corrections, out of requests that start a new task | Over 10% | 3% to 10% | Under 3% | Never send a third correction; start again with what you learned |
+| S3 | Early stops | Redirects made right after you stopped Claude (Esc or a refused tool), out of those and the corrections after a round of a minute or more you let finish | Under 25% | 25% to under 50% | 50% or more | Press Esc as soon as Claude heads the wrong way |
+| S4 | Correction quality | Corrections that say what is wrong and what is expected, not just "no" | Under 40% | 40% to under 70% | 70% or more | "Not that: empty lists must return []" instead of "wrong" |
+| S5 | Fresh restart | After 2 failed corrections on a task, a `/clear` or new chat in the same project within 30 minutes instead of a third | Under 25% | 25% to under 50% | 50% or more | After 2 misses, `/clear` and write one better prompt |
+
+</details>
+
+<details>
+<summary><b>3. Planning and checking</b> (4)</summary>
+
+| # | Sub-parameter | What it measures | Basic | Practicing | Advanced (target) | How to get better |
+| --- | --- | --- | --- | --- | --- | --- |
+| C1 | Plan before big changes | Tasks changing 4 or more files where plan mode was on, or Claude first answered without changing anything | Under 25% | 25% to under 50% | 50% or more | Shift+Tab for plan mode, correct the plan, then let Claude edit |
+| C3 | Change size | Tasks changing 15 or more files | Over 20% | 5% to 20% | Under 5% | "Plan it, then do step 1 only": smaller, safer changes |
+| C4 | Checked changes | Tasks changing code where a test, lint or build ran after the last code change (running the changed script alone doesn't count) | Under 30% | 30% to under 60% | 60% or more | "…then run the tests and show me", then add a hook |
+| C5 | Ended green | Of tasks with a check, those where the last check passed (a failure counts when the command or its output shows one) | Under 60% | 60% to under 85% | 85% or more | Don't stop on a failing check; ask Claude to fix it before you finish |
+
+</details>
+
+<details>
+<summary><b>4. Context: what Claude carries in the chat</b> (4)</summary>
+
+| # | Sub-parameter | What it measures | Basic | Practicing | Advanced (target) | How to get better |
+| --- | --- | --- | --- | --- | --- | --- |
+| X1 | Overlong sessions | Sessions that hit automatic compaction (examples show the tasks carried and the size reached) | Over 30% | 10% to 30% | Under 10% | `/clear` between tasks; `/compact` at a natural stop |
+| X2 | Cold restarts | Sessions picked up again after the cache expired (examples show the break and the tokens read again) | Over 25% | 5% to 25% | Under 5% | `/compact` before a long break, or start fresh after it |
+| X3 | Cache breaks | Sessions where the model was switched mid-way, including by `opusplan` (not Claude Code's own fallback) | Over 10% | Over 0% to 10% | 0% | Choose the model at the start, not mid-task |
+| X6 | Side work delegated | Requests with a big side search that ran in a subagent (big: Claude's searching, and reading files it did not change, added 20k tokens or more to the main chat for one request) | Under 10% | 10% to under 40% | 40% or more | "Use a subagent to find where X is handled" |
+
+</details>
+
+<details>
+<summary><b>5. Project memory: say it once</b> (4)</summary>
+
+| # | Sub-parameter | What it measures | Basic | Practicing | Advanced (target) | How to get better |
+| --- | --- | --- | --- | --- | --- | --- |
+| M1 | CLAUDE.md coverage | Chats in a project with a CLAUDE.md (in its folder or a folder above it, or rules in `.claude/rules`), out of all chats in projects | Under 50% | 50% to under 100% | 100% | Run `/init` in each project, then trim it |
+| M2 | CLAUDE.md health | Chats that loaded a CLAUDE.md over 200 lines or with the same rule twice (from what each chat's log says was loaded; auto memory left out) | Over 50% | Over 0% to 50% | 0% | Keep it under 200 lines; move procedures into skills |
+| M4 | Repeated instructions | Reviewed chats where you typed a rule you also gave in another chat, out of all reviewed chats | Over 30% | Over 10% to 30% | 10% or less | Save the rule in CLAUDE.md; use an output style for tone and length |
+| M5 | Repeated mistakes | Reviewed chats where you corrected a mistake already corrected in another chat, out of all reviewed chats | Over 30% | Over 10% to 30% | 10% or less | Write a "don't" rule in CLAUDE.md; a hook if it must never happen |
+
+</details>
+
+<details>
+<summary><b>6. Automation and model</b> (4)</summary>
+
+| # | Sub-parameter | What it measures | Basic | Practicing | Advanced (target) | How to get better |
+| --- | --- | --- | --- | --- | --- | --- |
+| A1 | Power features used | Of the 10 that leave a trace, those you chose yourself: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP, allow rules, `/compact`, headless runs. What Claude does by itself doesn't count. Needs 5 chats | 0–3 | 4–7 | 8 or more | Start with the unused feature the report names as the one that would have helped most |
+| A2 | Repeated steps | Reviewed chats where you asked for steps you also asked for in another chat, out of all reviewed chats | Over 30% | Over 10% to 30% | 10% or less | Turn the steps into a skill, such as `/release-notes`, in `.claude/skills` or `~/.claude/skills` |
+| A4 | Headless runs | Runs of your own jobs: sessions started with `claude -p` or the Agent SDK, grouped into jobs by first prompt; a GitHub workflow that runs Claude counts as 4. None means no level | — | 1 to 3 runs | 4 or more | Run a weekly report with `claude -p "…"` on a schedule, or in CI |
+| A5 | Model fit | Quick, simple chats run on a top model: new chats with 3 messages or fewer, 2 files or fewer and 20 model calls or fewer, that Claude's review calls simple. No level when your organisation sets the model | Over 30% | 10% to 30% | Under 10% | Make the everyday model your default; `/model` at the start for hard work |
+
+</details>
+
+<details>
+<summary><b>7. Results</b> (2)</summary>
+
+| # | Sub-parameter | What it measures | Basic | Practicing | Advanced (target) | How to get better |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1 | Work committed | Chats that changed files git tracks (not ignored ones) whose changes were committed afterwards: by Claude in the chat, or by you within a day | Under 30% | 30% to under 60% | 60% or more | Finish each task to a small commit; ask Claude to commit when the check passes, or add a Stop hook that reminds you |
+| R2 | Time to result | Median active minutes (breaks count a few minutes at most) from the first prompt of a new chat that changed files to its first passing check or commit after the first change | Over 45 min | 20 to 45 min | Under 20 min | Clear first prompt + a check to run: both shorten the path to a result |
+
+</details>
+
+<details>
+<summary><b>8. Safety</b> (4)</summary>
+
+| # | Sub-parameter | What it measures | Basic | Practicing | Advanced (target) | How to get better |
+| --- | --- | --- | --- | --- | --- | --- |
+| F1 | Skip-permissions mode | Chats with all permission checks off (`bypassPermissions`), and settings files whose `defaultMode` turns it on | Any | — | None | Use auto mode or allow rules instead; remove `defaultMode: bypassPermissions`; teams: `disableBypassPermissionsMode` in managed settings |
+| F2 | Risky allow rules | The number of rules that let Claude run any command, such as `Bash(*)`, `Bash(python3 *)` or `Bash(uv run *)` | — | Any | None | Allow only the exact commands used: the report names them from what Claude ran |
+| F3 | Secret files touched | Sessions where a key or password from `.env` or a key file went into the chat: printed by Claude, or written into the file | — | Any | None | A `Read` deny rule plus `sandbox.filesystem.denyRead` for shell commands; ask Claude for variable names only |
+| F4 | Destructive commands | `rm -rf` on work from before the chat, force push or `git reset --hard`, when they ran (not: what Claude made in the chat, temp, build and cache folders, refused commands, `--force-with-lease`) | — | Any | None | Auto mode or a hook that blocks them; commit before big clean-ups |
+
+</details>
+
+The same tables, with the source of each number, are in the [8 main parameters PDF](docs/claude-usage-coach-parameters-8-main.pdf).
+
+## Delivery (DORA)
+
+`/usage-coach:dora` measures each git project you worked in with Claude Code over the last 90 days. It asks how each project reaches its users, then opens a separate report with one section per project.
+
+| Metric | What it measures | Basic | Practicing | Advanced (target) |
+| --- | --- | --- | --- | --- |
+| Deployment frequency | Releases of new code a week | Under 1 | 1 to 7 | Over 7 |
+| Lead time for changes | Median time from writing a commit to its release | Over 7 days | 1 to 7 days | Under 24 hours |
+| Change failure rate | Releases that caused a failure | Over 30% | Over 15% to 30% | 15% or less |
+| Time to restore service | Median time from a failed release until service is back | Over 24 hours | 1 to 24 hours | Under 1 hour |
+
+It can read deploys from GitHub Actions, GitHub deployments, Jenkins, or local git, and the report says which was used. The [plugin README](plugins/usage-coach/README.md#delivery-dora) has the setup questions, the Jenkins sign-in and the rules in full.
+
+## Privacy
+
+- **Where your data goes:** your messages, the start of Claude's replies and some project and settings details go to the Claude model you already use, under your own account. There is no tracking. The DORA check contacts GitHub or your Jenkins server only if you choose them.
+- **What is hidden:** passwords, keys, tokens and email addresses are hidden before any message is shown to Claude or saved. This works by pattern, so an unusual secret can be missed.
+- **What is kept:** reports, monthly numbers and short notes on each chat stay on your computer, readable only by you.
+- **What it changes:** nothing without your yes.
+
+The report contains parts of your own prompts, so check it before you share it. The full list of what is read, run and saved is in the [plugin README](plugins/usage-coach/README.md#what-it-reads-runs-and-saves).
+
+## Development
+
+```text
+.claude-plugin/        marketplace manifest
+plugins/usage-coach/   the plugin: skills, scripts, report pages and feature guide
+tests/usage-coach/     tests, and made-up people to try the coach on
+tools/                 demo reports and review checks, not part of the plugin
+docs/                  requirements, metric definitions and design notes
+```
+
+The plugin uses only the Python standard library. From the repository root, run the tests and check the manifests:
+
+```bash
+python3 -m unittest discover -s tests/usage-coach
+node --test docs/tests/user-journey.test.mjs
+claude plugin validate plugins/usage-coach
+claude plugin validate .
+```
+
+To see a full report without using your own logs or your Claude plan, make the offline demo for a made-up developer, then open `demo/demo-report.html`:
+
+```bash
+python3 tools/demo_offline_report.py demo
+```
+
+To try local changes in Claude Code, load the plugin from your copy:
+
+```bash
+claude --plugin-dir plugins/usage-coach
+```
+
+## Documentation
+
+| Document | What it holds |
+| --- | --- |
+| [Plugin README](plugins/usage-coach/README.md) | Full detail on use, privacy, how the numbers are made, and DORA |
+| [8 main parameters (PDF)](docs/claude-usage-coach-parameters-8-main.pdf) | Every sub-parameter with its source, levels and advice |
+| [DORA parameters (PDF)](docs/claude-usage-coach-parameters-dora.pdf) | The four delivery metrics |
+| [Metric tightening plan](docs/metric-tightening-plan.md) | How each metric was agreed, and its status |
+| [Requirements v4](docs/requirements-v4.md) | The product requirements |
