@@ -427,8 +427,8 @@ def _read_file(path: Path, since: int, until: int, seen: set[str], coverage: Cov
             if in_period and record.get("subtype") == "compact_boundary" and _dict(record.get("compactMetadata")).get("trigger") == "auto":
                 session.auto_compactions += 1
                 found = _dict(record.get("compactMetadata"))
-                before, after = _count(found.get("preTokens")), _count(found.get("postTokens"))
-                session.compactions.append({"at": at, "before": before, "dropped": max(before - after, 0)})
+                held, left = _count(found.get("preTokens")), _count(found.get("postTokens"))
+                session.compactions.append({"at": at, "before": held, "dropped": max(held - left, 0)})
     return session, folders, watches
 
 

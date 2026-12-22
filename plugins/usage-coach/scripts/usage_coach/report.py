@@ -12,7 +12,7 @@ from typing import Any
 
 from .goals import DORA_METRICS, GROUPS, METRICS
 from .metrics import Analysis, Evidence
-from .review import Item, lines_in
+from .review import lines_in
 from .redact import redact, snippet
 from .store import CoachError
 
@@ -24,6 +24,7 @@ LIMITS = {"tip": 300, "detail": 1000, "step": 300, "better": 700}
 DRAFT_LIMIT = 4000
 NOTHING = "nothing to add"
 SNIPPET = 260
+CONTEXT_LIMIT = 1000  # characters of what Claude said before an example, so a rewrite uses its facts (the logs keep as many)
 MARKER = "__REPORT_DATA__"
 HEADING = re.compile(r"#+\s*(\w+)")
 HELPER = "usage-coach-guide.html"
@@ -37,13 +38,17 @@ REWRITE = frozenset({"goalStated", "contextGiven", "definitionOfDone", "exampleS
 
 def findings_for(analysis: Analysis, guide: dict[str, Any], targets: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     """What Claude needs to write the advice: each finding with its strongest examples, and the files it should draft."""
-    def candidate(found: Evidence) -> dict[str, Any]:
-        return {"n": found.item.number, "project": found.item.session.name, "said": snippet(found.item.turn.text, 400), "happened": found.happened}
+    def candidate(found: Evidence, rewrite: bool) -> dict[str, Any]:
+        turn = found.item.turn
+        shown = {"n": found.item.number, "project": found.item.session.name, "said": snippet(turn.text, 400), "happened": found.happened}
+        if rewrite and turn.before:  # a short message often leans on it, and without it Claude has to guess the details
+            shown["before"] = snippet(turn.before, CONTEXT_LIMIT)
+        return shown
 
     return [{
         "id": result.metric.id, "name": result.metric.name, "now": result.goal["now"], "next": result.goal["next"], "why": result.why,
         "feature": guide["entries"][result.metric.id]["feature"], "howToUseIt": guide["entries"][result.metric.id]["how"],
-        "candidates": [candidate(found) for found in result.evidence[:CANDIDATES]],
+        "candidates": [candidate(found, result.metric.id in REWRITE) for found in result.evidence[:CANDIDATES]],
         "rewritePrompts": result.metric.id in REWRITE,
         "drafts": targets.get(result.metric.id, []),
     } for result in analysis.ranked]
@@ -165,24 +170,38 @@ def next_shown(goal: dict[str, Any]) -> str | None:
     return goal["next"]
 
 
-def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: dict[str, Any], items: list[Item],
+def cards_shown(analysis: Analysis) -> list[dict[str, Any]]:
+    """The 8 cards as the page shows them. `score` is the average (1 to 3) that the card's level is rounded down from,
+    cut to one decimal so it never looks like the next level. `focus` is the metric to work on first: the card's highest
+    ranked finding, or one that only follows from another card's finding when that is all there is."""
+    shown = []
+    for card in analysis.cards:
+        own = [result for result in analysis.results if result.metric.group == card["name"]]
+        scores = [result.level["score"] for result in own if result.level]
+        focus = next((result for result in (*analysis.ranked, *own) if result.metric.group == card["name"] and result.needs_work), None)
+        shown.append({**card, "score": sum(scores) * 10 // len(scores) / 10 if scores else None, "focus": focus.metric.id if focus else None})
+    return shown
+
+
+def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: dict[str, Any],
                 run: dict[str, Any], created: int) -> dict[str, Any]:
     """Everything the page shows. Prompts are redacted and shortened here."""
-    by_number = {item.number: item for item in items}
-
-    def quote(item: Item) -> dict[str, str]:
-        return {"when": _day(item.turn.at), "where": item.session.name, "said": snippet(item.turn.text, SNIPPET)}
+    def example(found: Evidence, better: str | None) -> dict[str, str | None]:
+        item = found.item
+        return {"when": _day(item.turn.at), "where": item.session.name, "said": snippet(item.turn.text, SNIPPET), "happened": redact(found.happened), "better": better}
 
     metrics = []
     for result in analysis.results:
         metric, tips = result.metric, advice.get(result.metric.id, {})
+        better = {entry["n"]: entry["text"] for entry in tips.get("better", [])}
+        # Claude may rewrite any of the candidates, so the rewritten ones come first: each better way to ask is shown.
+        evidence = sorted(result.evidence[:CANDIDATES], key=lambda found: found.item.number not in better)[:MAX_EXAMPLES]
         metrics.append({
             "id": metric.id, "name": metric.name, "group": metric.group, "measure": metric.measure, "counted": metric.counted, "source": metric.source,
             **{key: result.goal[key] for key in ("enough", "now", "next", "target", "met")}, "nextShown": next_shown(result.goal),
             "level": result.level, "progress": result.progress, "saving": metric.saving, "why": result.why, "exact": metric.exact, "supports": metric.supports,
             "guide": guide["entries"][metric.id], "tip": tips.get("tip"), "detail": tips.get("detail"), "steps": tips.get("steps", []), "drafts": tips.get("drafts", []),
-            "examples": [{**quote(found.item), "happened": redact(found.happened)} for found in result.evidence[:MAX_EXAMPLES]],
-            "better": [{"asked": quote(by_number[better["n"]])["said"], "text": better["text"]} for better in tips.get("better", [])],
+            "examples": [example(found, better.get(found.item.number)) for found in evidence],
         })
 
     coverage = run["coverage"]
@@ -191,7 +210,7 @@ def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: di
         "totals": analysis.totals, "insights": run["insights"], "guideChecked": guide["checked"],
         "coverage": {"files": coverage["files"], "unreadableFiles": coverage["unreadable_files"],
                      "unreadableLines": coverage["unreadable_lines"], "copiedTurns": coverage["copied_turns"]},
-        "top": [result.metric.id for result in analysis.ranked[:3]], "metrics": metrics, "cards": analysis.cards, "groups": list(GROUPS), "helper": HELPER,
+        "top": [result.metric.id for result in analysis.ranked[:3]], "metrics": metrics, "cards": cards_shown(analysis), "groups": list(GROUPS), "helper": HELPER,
     }
 
 

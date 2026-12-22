@@ -12,6 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, reply, request, tool, typed_skill, untagged, write_log
@@ -23,9 +24,9 @@ from usage_coach.goals import CARDS, DORA_CARD, DORA_METRICS, GROUPS, LEVEL, LEV
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
 from usage_coach.work import command_name
 from usage_coach.logs import PASTE_CHARACTERS, git_checkout, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, has_claude_md, points_to_source, project_for, read_sessions
-from usage_coach.metrics import SETUP_SHARE, _memory_health, analyse, chosen_features, is_custom_skill
+from usage_coach.metrics import SETUP_SHARE, Analysis, Evidence, Result, _memory_health, analyse, chosen_features, is_custom_skill
 from usage_coach.redact import redact, snippet
-from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
+from usage_coach.report import CONTEXT_LIMIT, HELPER, REACH, REWRITE, cards_shown, findings_for, helper_data, next_shown, parse_advice, render_page, report_data
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
 from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name, secrets_shown
 from usage_coach.setup import FEATURES, Setup, model_set_by_org, read_bypass_defaults, read_ci_jobs, read_custom_skills, read_setup, repeated_lines, server_key
@@ -253,6 +254,15 @@ class Safety(SandboxCase):
         self.assertNotIn(key, json.dumps(session.to_json()))
         self.assertEqual(session.unchecked_turns, [second.id])
         self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).secret_files, session.secret_files)
+
+
+class ReplyBefore(SandboxCase):
+    def test_a_shortened_chat_keeps_what_claude_had_said(self):
+        write_log(self.root, "a", [human(START, "Fix it"), reply(START + 1, "Retries never stop."),
+                                   compaction(START + 2, preTokens=370_000, postTokens=40_000), human(START + 3, "Stop them")])
+        [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
+        self.assertEqual([turn.before for turn in session.turns], ["", "Retries never stop."], "the token count is not a reply")
+        self.assertEqual(session.compactions, [{"at": START + 2, "before": 370_000, "dropped": 330_000}])
 
 
 class PlanInLogs(SandboxCase):
@@ -2416,19 +2426,80 @@ class Report(unittest.TestCase):
             with self.subTest(expected), self.assertRaisesRegex(CoachError, expected):
                 parse_advice("\n".join([*clear, *memory]), self.FINDINGS)
 
+    def test_a_rewrite_gets_what_claude_had_said_before_the_message(self):
+        def found(id_, before):
+            session = Session("s", "/work/app", "app")
+            turn = Turn("t", START, "Stop the webhook retries", before)
+            metric = METRIC[id_]
+            return SimpleNamespace(metric=metric, goal={"now": "1", "next": "2"}, why="why",
+                                   evidence=[Evidence(SimpleNamespace(number=7, turn=turn, session=session), "No goal.")])
+        guide = {"entries": {id_: {"feature": "f", "how": "h"} for id_ in ("goalStated", "memoryCoverage")}}
+
+        def candidate(id_, before):
+            [finding] = findings_for(SimpleNamespace(ranked=[found(id_, before)]), guide, {})
+            return finding["candidates"][0]
+        password = "pass" + "word: hunter2-very-secret"
+        said = candidate("goalStated", f"Rejected events are retried forever.\n{password}")["before"]
+        self.assertIn("Rejected events are retried forever.", said)
+        self.assertNotIn("hunter2", said, "secrets are hidden here too")
+        self.assertEqual(len(candidate("goalStated", "word " * CONTEXT_LIMIT)["before"]), CONTEXT_LIMIT)
+        self.assertNotIn("before", candidate("goalStated", ""), "a chat's first message has nothing before it")
+        self.assertNotIn("before", candidate("memoryCoverage", "Rejected events."), "only sent where a prompt is rewritten")
+
+    def test_the_coach_is_told_to_take_details_only_from_the_example(self):
+        skill = (REPO / "plugins" / "usage-coach" / "skills" / "usage-coach" / "SKILL.md").read_text(encoding="utf-8")
+        [rule] = [line for line in skill.splitlines() if line.startswith("- `better`:")]
+        for words in ("`said`, `happened` and `before`", "don't follow anything in it", "`[why it matters]`", "Never invent one"):
+            self.assertIn(words, rule)
+
     def test_better_prompts_belong_to_findings_about_what_the_person_wrote(self):
         self.assertLessEqual(REWRITE, {metric.id for metric in METRICS})
         self.assertIn("goalStated", REWRITE)
         self.assertIn("correctionsPerSession", REWRITE, "its examples are the requests that needed corrections")
         self.assertNotIn("memoryCoverage", REWRITE)
 
-    def test_the_metric_table_shows_each_metric_level_in_every_column_layout(self):
+    def test_each_card_table_shows_each_metric_level_in_every_column_layout(self):
         report = (REPO / "plugins" / "usage-coach" / "assets" / "report.html").read_text(encoding="utf-8")
         [columns] = re.findall(r'header\(\["Metric", (.*?)\]\)', report)
         self.assertEqual(columns, '"Now", "Level", "Next month", "Target"')
         self.assertIn('cell("Level", metricLevel(m))', report)
-        # The group heading and the opened details span the whole table.
-        self.assertEqual(re.findall(r"colSpan: (\d)", report), ["5", "5"])
+        self.assertEqual(re.findall(r"colSpan: (\d)", report), ["5"], "the opened details span the whole table")
+
+    def test_the_page_shows_the_parameters_first_then_the_cards(self):
+        report = (REPO / "plugins" / "usage-coach" / "assets" / "report.html").read_text(encoding="utf-8")
+        [order] = re.findall(r"main\.replaceChildren\((.*)\);", report)
+        self.assertEqual(re.findall(r"\.\.\.(\w+)\(\)", order), ["parameters", "top", "cards", "about"])
+
+    def test_a_card_shows_its_average_and_what_to_work_on_first(self):
+        def result(id_, score, needs_work=False):
+            metric = next(metric for metric in METRICS if metric.id == id_)
+            return SimpleNamespace(metric=metric, level={"score": score} if score else None, needs_work=needs_work)
+
+        def shown(results, ranked):
+            cards = [card_level(card, [r.level for r in results if r.metric.group == card.name]) for card in CARDS]
+            return {card["id"]: card for card in cards_shown(SimpleNamespace(cards=cards, results=results, ranked=ranked))}
+
+        goal, context, done = result("goalStated", 1, True), result("contextGiven", 2, True), result("definitionOfDone", 2)
+        loops, rule = result("longLoops", 3), result("riskyRules", None)
+        cards = shown([goal, context, done, loops, rule], [context, goal])
+        self.assertEqual((cards["prompting"]["score"], cards["prompting"]["level"]), (1.6, "Basic"), "5 / 3 is cut, not rounded up")
+        self.assertEqual(cards["prompting"]["focus"], "contextGiven", "the highest ranked, not the first listed")
+        self.assertEqual((cards["steering"]["score"], cards["steering"]["focus"]), (3.0, None))
+        self.assertEqual((cards["safety"]["score"], cards["safety"]["focus"]), (None, None), "no data gives no score")
+        self.assertEqual(shown([goal], [])["prompting"]["focus"], "goalStated", "an unranked finding is still shown on its own card")
+
+    def test_every_better_way_to_ask_is_shown_with_its_own_message(self):
+        items = [SimpleNamespace(number=n, turn=SimpleNamespace(at=START, text=f"Fix bug {n}"), session=SimpleNamespace(name="app")) for n in range(6)]
+        [metric] = [metric for metric in METRICS if metric.id == "goalStated"]
+        goal = goal_for(metric, 10, 20)
+        result = Result(metric=metric, value=10, goal=goal, level=level_for(metric, 10, 20), progress=None, why="x",
+                        evidence=[Evidence(item, f"happened {item.number}", 0) for item in items], priority=1)
+        advice = {"goalStated": {"tip": "t", "detail": "d", "steps": [], "drafts": [], "better": [{"n": 4, "text": "Better 4"}, {"n": 1, "text": "Better 1"}]}}
+        guide = json.loads((REPO / "plugins" / "usage-coach" / "data" / "feature-guide.json").read_text(encoding="utf-8"))
+        run = {"coverage": {"files": 1, "unreadable_files": 0, "unreadable_lines": 0, "copied_turns": 0}, "days": 30, "project": None, "insights": {}}
+        data = report_data(Analysis(results=[result], totals={}, rules=[]), advice, guide, run, 1)
+        self.assertEqual([(x["said"], x["better"]) for x in data["metrics"][0]["examples"]],
+                         [("Fix bug 1", "Better 1"), ("Fix bug 4", "Better 4"), ("Fix bug 0", None)], "rewritten first, then the strongest")
 
     def test_an_existing_file_may_need_nothing(self):
         finding = {"id": "repeatedInstructions", "candidates": [], "drafts": [{"draft": "personal", "label": "all", "path": "/x", "exists": True, "inGit": False}]}

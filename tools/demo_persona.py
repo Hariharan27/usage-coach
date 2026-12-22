@@ -320,7 +320,8 @@ def build_chats(now: int, folders: dict[str, Path]) -> list[ChatLog]:
      .edit("src/search/query.js").bash("pnpm test", failed=True).reply("The query uses the index now; one test fails.")
      .say("still slow", correction="vague")
      .edit("src/search/query.js").reply("I tuned the ranking.")
-     .say("nope", correction="vague", notes=[("loop", "Search speed needed three corrections, two of which didn't say what was expected.")])
+     .say("nope", correction="vague", notes=[("loop", "Search speed needed three corrections, two of which didn't say what was expected.")],
+          better={"correctionQuality": "Still slow: 'red shoe' takes 2 s on the seed data and it should be under 200 ms. Measure it before you change more."})
      .compact()
      .edit("src/search/query.js").bash("pnpm test", failed=True).reply("Still one failing test.")
      .say("Search for 'red shoe' must return in under 200 ms on the seed data. Measure it.", correction="clear")
@@ -349,7 +350,8 @@ def build_chats(now: int, folders: dict[str, Path]) -> list[ChatLog]:
                                   "the mock in @docs/mock-dashboard.png, using the colours in @src/styles/theme.ts. Done when pnpm build passes."})
      .edit("src/pages/Dashboard.tsx", "src/styles/dashboard.css").write("src/components/StatCard.tsx").read("src/pages/Layout.tsx")
      .edit("src/pages/Layout.tsx").reply("I gave the dashboard a new layout with cards.")
-     .say("I don't like it", correction="vague")
+     .say("I don't like it", correction="vague",
+          better={"correctionQuality": "The new cards take too much room. Keep the old layout, and only use the brand colours from @src/styles/theme.ts."})
      .edit("src/pages/Dashboard.tsx", "src/styles/dashboard.css").reply("I made the cards smaller and changed the colours.")
      .say("Keep the current layout; only use the brand colours from @src/styles/theme.ts and make the numbers bigger.", correction="clear",
           notes=[("steering", "The first correction only said no, so a second round was needed to say what was wanted.")])
@@ -357,13 +359,17 @@ def build_chats(now: int, folders: dict[str, Path]) -> list[ChatLog]:
      .reviewed("Restyle the admin dashboard", "basic", "practicing", "demanding", "no", "no", example="no", restart="yes"))
     (fresh(dashboard, "s15-dashboard-restart")
      .say("Managers should see today's revenue at a glance: change only StatCard in @src/components/StatCard.tsx to show revenue big, "
-          "like the mock in @docs/mock-dashboard.png.")
+          "like the mock in @docs/mock-dashboard.png.",
+          better={"definitionOfDone": "Show today's revenue big in @src/components/StatCard.tsx, like the mock in @docs/mock-dashboard.png. Done when "
+                                      "`pnpm build` passes and a screenshot matches the mock."})
      .edit("src/components/StatCard.tsx").reply("StatCard shows today's revenue in large type.")
      .reviewed("Show today's revenue on the dashboard", "advanced", "advanced", "demanding", "yes", "no"))
 
     # 16. A headless run that summarises the error log.
     (chat("s16-standup-summary", shop, 2, 8, entrypoint="sdk-cli")
-     .say("Summarise yesterday's errors in @logs/errors.log as 5 bullet points for the stand-up.")
+     .say("Summarise yesterday's errors in @logs/errors.log as 5 bullet points for the stand-up.",
+          better={"definitionOfDone": "Summarise yesterday's errors in @logs/errors.log as 5 bullet points for the stand-up. Done when the counts in "
+                                      "the bullets add up to the number of ERROR lines in the file."})
      .read("logs/errors.log").reply("- 12 timeouts from the payments provider\n- ...")
      .reviewed("Summarise the error log for the stand-up", "advanced", "advanced", "simple", "yes", "no", example="no"))
 

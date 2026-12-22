@@ -18,27 +18,41 @@ h1{font-size:26px;line-height:1.25;margin:0 0 8px}h2{font-size:19px;margin:32px 
 p{margin:0 0 8px}.soft{color:var(--soft)}.small{font-size:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px}
 .row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:baseline}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.stats .card{margin:0}.stats strong{display:block;font-size:22px}
+thead th{white-space:nowrap}#today{scroll-margin-top:12px}
+.levels{padding:0;overflow:hidden}
+.item,.names{display:grid;grid-template-columns:minmax(0,1fr) 150px 100px 16px;gap:4px 16px;align-items:center;padding:11px 16px}
+.names{font-size:14px;font-weight:600;color:var(--soft)}.item{border-top:1px solid var(--line);color:inherit;text-decoration:none}
+.item:hover{background:var(--page)}.item:hover strong:first-child{color:var(--accent)}.item:focus-visible{outline-offset:-3px}.item>.go{color:var(--soft);font-size:20px;line-height:1}
+.score strong{font-size:26px;line-height:1.1}
+.param{padding:18px 20px;margin-bottom:18px;scroll-margin-top:12px}.param>.row{align-items:flex-start;margin-bottom:14px}.param h2{margin:0}.param table{margin-top:4px}
+.focus{margin-bottom:18px;scroll-margin-top:12px}.focus h3{font-size:17px}.focus h4{font-size:14px;margin:16px 0 6px;color:var(--soft)}
+.goal{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 10px;padding:0;list-style:none}.goal li{display:grid;grid-template-columns:auto auto;column-gap:14px;margin:0}
+.goal span,.goal strong{grid-column:2}.goal span{font-size:13px;color:var(--soft)}.goal li+li::before{content:"→";grid-column:1;grid-row:1/3;align-self:center;color:var(--soft)}
+.example{border:1px solid var(--line);border-radius:8px;margin-bottom:8px;overflow:hidden}.example>*{padding:9px 14px}.example p{margin:0}.example .label{font-size:13px;font-weight:600;margin-bottom:2px}
+.example .better{background:var(--advanced-bg);color:var(--advanced)}
+.do{border-left:4px solid var(--accent);background:var(--page);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0}.do p{margin:0}
+details{margin:10px 0 0}summary{cursor:pointer;color:var(--accent);font-weight:600}details>div{padding:14px 0 0}
 table{width:100%;border-collapse:collapse;background:var(--card);font-size:15px}caption{text-align:left;color:var(--soft);font-size:14px;padding-bottom:8px}
 th,td{text-align:left;padding:9px 10px;border:1px solid var(--line);vertical-align:top}
-.badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;background:var(--plain);color:var(--ink)}
+.badge{display:inline-block;white-space:nowrap;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;background:var(--plain);color:var(--ink)}
 .basic{background:var(--basic-bg);color:var(--basic)}.practicing{background:var(--practicing-bg);color:var(--practicing)}.advanced{background:var(--advanced-bg);color:var(--advanced)}
+table.fixed{table-layout:fixed}.fixed th:first-child{width:36%}
 dl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 12px;margin:0 0 8px}dt{color:var(--soft)}dd{margin:0}a{color:var(--accent)}q{font-style:italic}
 button{font:inherit;color:var(--accent);background:none;border:0;padding:4px 0;cursor:pointer;text-align:left}.link{text-decoration:underline}
 .open{font-weight:600}.open::before{content:"▸";display:inline-block;width:1.1em}.open[aria-expanded=true]::before{content:"▾"}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .detail>td{background:var(--page);padding:14px 16px}.part{margin-bottom:14px}.part:last-child{margin-bottom:0}
-.logs{margin:0;padding:0;list-style:none}.logs li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:6px}
 ol{margin:0;padding-left:22px}ol li{margin-bottom:4px}
 pre{margin:6px 0 8px;padding:12px;background:var(--plain);border-radius:8px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;max-height:420px;overflow:auto}
 .copy{border:1px solid var(--line);border-radius:8px;padding:4px 12px;background:var(--card)}
+@media (max-width:640px){.names{display:none}.item{grid-template-columns:minmax(0,1fr) auto}.item:first-of-type{border-top:0}.item>.met{grid-area:2/1}.item>.level{grid-area:1/2/3/2;text-align:right}.item>.go{display:none}}
 @media (max-width:640px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:6px}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bottom:8px}tbody th,tbody td{display:block;border:0;padding:2px 0}td[data-label]::before{content:attr(data-label) ": ";color:var(--soft)}.detail>td{padding:4px}}
-@media print{body{background:#fff}.card{break-inside:avoid}}
+@media print{body{background:#fff}.card{break-inside:avoid}.param{break-inside:auto}.example,tr{break-inside:avoid}}
 </style>
 </head>
 <body>
-<header><h1>Claude Usage Coach</h1><p class="soft" id="period"></p>
+<header><h1>Claude Usage Coach</h1><p class="soft" id="period"></p><p class="soft small" id="totals"></p>
 <p class="small">This page is private. It contains parts of your own prompts, and it stays on this computer unless you share it.</p></header>
 <main id="main"><noscript><p class="card">This report needs JavaScript. It loads nothing from the internet.</p></noscript></main>
 <script type="application/json" id="data">__REPORT_DATA__</script>
@@ -71,36 +85,47 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
     return m.next === m.target ? `Now ${lower(m.now)} → target for next month ${target}` : `Now ${lower(m.now)} → next month ${lower(m.next)} → target ${target}`;
   };
 
+  // Opens a metric's details: in its card when it is the one to work on first, or else in the card's table.
   function openMetric(id) {
+    const steps = document.getElementById(`steps-${id}`);
+    if (steps) {
+      steps.open = true;
+      steps.querySelector("summary").focus({preventScroll: true});
+      document.getElementById(`focus-${id}`).scrollIntoView({block: "start"});
+      return;
+    }
     const button = document.querySelector(`[aria-controls="detail-${id}"]`);
     if (button.getAttribute("aria-expanded") === "false") button.click();
     button.focus({preventScroll: true});
     button.scrollIntoView({block: "start"});
   }
 
-  function overview() {
-    const stat = (value, label) => el("div", {className: "card"}, el("strong", {}, value.toLocaleString()), label);
-    const {sessions, projects, messages, activeMinutes} = data.totals;
-    return [el("h2", {}, "Your month in numbers"), el("div", {className: "stats"},
-      stat(sessions, "sessions"), stat(messages, "messages"), stat(projects, "projects"), stat(Math.round(activeMinutes / 6) / 10, "active hours"))];
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const cardId = c => `card-${c.id}`;
+  const inCard = c => data.metrics.filter(m => m.group === c.name);
+
+  function score(c) {
+    if (c.score === null) return el("div", {className: "soft"}, "Not enough data yet");
+    return el("div", {className: "score"}, el("strong", {}, c.score.toFixed(1)), el("span", {className: "soft"}, " / 3 "), badge(c.level, c.level.toLowerCase()));
+  }
+  function targets(c) {
+    const own = inCard(c);
+    return `${own.filter(m => m.met).length} of ${plural(own.length, "target")} met`;
   }
 
-  function levels() {
-    const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-    const level = c => c.status === "level" ? badge(c.level, c.level.toLowerCase())
-      : el("span", {className: "soft"}, c.status === "notEnough" ? "Not enough data yet" : "Not measured yet");
-    const basis = c => c.status === "notMeasured" ? "Coming in a later update" : `${c.counted} of ${plural(c.of, "metric")}`;
-    const rows = data.cards.map(c => el("tr", {}, el("th", {scope: "row"}, c.name, el("div", {className: "soft small", style: "font-weight:400"}, c.question)),
-      cell("Based on", basis(c)), cell("Level", level(c))));
-    return [el("h2", {}, "Where you are today"), el("table", {},
-      el("caption", {}, "One level for each card: the average of its metrics, rounded down. Metrics without enough data are left out. There is no overall level."),
-      header(["Card", "Based on", "Level"]), el("tbody", {}, ...rows))];
-  }
-
-  function progress() {
-    const rows = data.metrics.filter(m => m.progress).map(({progress: x}) => el("div", {className: "card row"}, el("strong", {}, x.name), el("span", {}, x.change),
-      x.target ? el("span", {className: "soft"}, `Target: ${lower(x.target)}`) : null, badge(x.status, ["Target met", "Improved"].includes(x.status) ? "advanced" : "")));
-    return rows.length ? [el("h2", {}, "Progress since last month"), ...rows] : [];
+  // Every parameter in one card, as a list of links: the whole row opens that parameter's own card below.
+  function parameters() {
+    const names = el("div", {className: "names"}, ...["Parameter", "Targets", "Level", ""].map(name => el("span", {}, name)));
+    names.setAttribute("aria-hidden", "true");
+    const rows = data.cards.map(c => {
+      const go = el("span", {className: "go"}, "›");
+      go.setAttribute("aria-hidden", "true");
+      return el("a", {className: "item", href: `#${cardId(c)}`}, el("span", {}, el("strong", {}, c.name), el("div", {className: "soft small"}, c.question)),
+        el("span", {className: "met"}, targets(c)),
+        el("span", {className: "level"}, c.level ? badge(c.level, c.level.toLowerCase()) : el("span", {className: "soft small"}, "Not enough data")), go);
+    });
+    return [el("h2", {id: "today"}, "Where you are today"), el("nav", {className: "card levels", ariaLabel: "Your parameters"}, names, ...rows),
+      p("Levels go from Basic to Practicing to Advanced. Click a parameter to see what is behind its level, with your own examples.", "soft small")];
   }
 
   const feature = m => [part(m.met ? "Feature coach: what keeps it there" : "Feature coach: the best Claude feature for this",
@@ -123,27 +148,31 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
   const coaching = m => [m.detail ? part("Why this matters for you", p(m.detail)) : null, m.steps.length ? part("What to do, step by step", el("ol", {}, ...m.steps.map(step => el("li", {}, step)))) : null, ...m.drafts.map(draft)].filter(Boolean);
 
   function top() {
-    const cards = data.top.map((id, index) => {
+    if (!data.top.length) return [el("h2", {}, "Nothing to fix this month"), p("Every metric with enough data has met its target.", "card")];
+    const rows = data.top.map(id => {
       const m = metric(id);
-      const more = el("button", {type: "button", className: "link"}, "See your own examples");
-      more.addEventListener("click", () => openMetric(id));
-      return el("div", {className: "card"}, el("p", {className: "row"}, el("strong", {}, `${index + 1}. ${m.name}`), badge(m.saving)),
-        facts([["What happened", m.why], ["Your goal", goal(m)], ["In short", m.tip]]), ...coaching(m), ...feature(m), m.examples.length ? more : null);
+      const open = el("button", {type: "button", className: "link"}, m.name);
+      open.addEventListener("click", () => openMetric(id));
+      return el("li", {}, el("strong", {}, open), " ", badge(m.group), " ", m.saving === m.group ? null : badge(m.saving), el("div", {}, m.tip));
     });
-    return [el("h2", {}, data.top.length ? `Start here: your top ${data.top.length}` : "Nothing to fix this month"), ...(cards.length ? cards : [p("Every metric with enough data has met its target.", "card")]),
+    return [el("h2", {}, `Start here: your top ${data.top.length}`), el("div", {className: "card"}, el("ol", {}, ...rows)),
       p("Safety comes first. The rest is ordered by how many of your chats each one touched, and how easy it is to fix.", "soft small")];
   }
 
+  // One of the person's own messages: what they said, what it led to, and a better way to ask where Claude wrote one.
+  const example = x => el("div", {className: "example"},
+    el("div", {}, el("p", {className: "label soft"}, `You said · ${x.when} · ${x.where}`), el("q", {}, x.said), el("p", {className: "soft small"}, x.happened)),
+    x.better ? el("div", {className: "better"}, el("p", {className: "label"}, "Better way to ask"), el("q", {}, x.better)) : null);
+  const counted = m => part("How this is counted", p(`${m.counted} Source: ${m.source.startsWith("Claude") ? m.source : m.source[0].toLowerCase() + m.source.slice(1)}.${m.exact ? "" : " This is a view on your chats, not an exact score, so check it against your own examples."}`, "small soft"));
+  const follows = m => m.supports && data.metrics.some(x => x.tip && m.supports.includes(x.name)) ? p(`This number follows from ${m.supports}. See the advice there.`, "soft") : null;
+
   function drillDown(m) {
-    const parts = [];
-    if (m.why) parts.push(part("What happened", p(m.why), ...(m.supports && data.metrics.some(x => x.tip && m.supports.includes(x.name)) ? [p(`This number follows from ${m.supports}. See the advice there.`, "soft")] : [])));
-    if (m.examples.length) parts.push(part("Examples from your logs", el("ul", {className: "logs"}, ...m.examples.map(x => el("li", {}, el("div", {className: "soft small"}, `${x.when} · ${x.where}`), el("q", {}, x.said), el("div", {}, x.happened))))));
+    const parts = [p(m.measure, "soft")];
+    if (m.why) parts.push(part("What happened", p(m.why), follows(m)));
+    if (m.examples.length) parts.push(part("Examples from your chats", ...m.examples.map(example)));
     if (!m.enough) parts.push(p("There is too little evidence in this period to give a number or a monthly target."));
     else if (m.met) parts.push(p("Target met, so there is nothing to fix here."));
-    parts.push(...coaching(m));
-    for (const x of m.better) parts.push(part("Prompt and loop coach: ask it this way", facts([["You asked", el("q", {}, x.asked)], ["Better", el("q", {}, x.text)]])));
-    if (m.guide) parts.push(...feature(m));
-    parts.push(part("How this is counted", p(`${m.counted} Source: ${m.source.startsWith("Claude") ? m.source : m.source[0].toLowerCase() + m.source.slice(1)}.${m.exact ? "" : " This is a view on your chats, not an exact score, so check it against your own examples."}`, "small soft")));
+    parts.push(...coaching(m), ...feature(m), counted(m));
     return parts;
   }
 
@@ -152,19 +181,57 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
     ? el("span", {}, badge(m.level.name, m.level.name.toLowerCase()), m.level.closeTo ? el("div", {className: "soft small"}, `Close to ${m.level.closeTo}`) : null)
     : el("span", {className: "soft", title: "Not enough data yet, so this metric is left out of its card's level"}, "Left out");
 
-  function metrics() {
-    const bodies = data.groups.filter(group => data.metrics.some(m => m.group === group)).map(group => el("tbody", {}, el("tr", {}, el("th", {scope: "rowgroup", colSpan: 5, className: "soft"}, group)),
-      ...data.metrics.filter(m => m.group === group).flatMap(m => {
-        const id = `detail-${m.id}`;
-        const button = el("button", {type: "button", className: "open"}, m.name);
-        button.setAttribute("aria-expanded", "false");
-        button.setAttribute("aria-controls", id);
-        const detail = el("tr", {id, className: "detail", hidden: true}, el("td", {colSpan: 5}, ...drillDown(m)));
-        button.addEventListener("click", () => { detail.hidden = !detail.hidden; button.setAttribute("aria-expanded", String(!detail.hidden)); });
-        return [el("tr", {}, el("th", {scope: "row"}, button, " ", guideLink(m, "ⓘ"), el("div", {className: "soft small", style: "font-weight:400"}, m.measure)),
-          cell("Now", m.now), cell("Level", metricLevel(m)), cell("Next month", m.met ? badge("Keep it", "advanced") : m.nextShown ?? "Set when there is enough data"), cell("Target", m.target)), detail];
-      })));
-    return [el("h2", {}, "Your metrics: now, next month and target"), el("table", {}, el("caption", {}, "Click a metric to see your own examples and what to do. Click ⓘ for what it measures and the feature that helps. Each card's level is the average of the levels here."), header(["Metric", "Now", "Level", "Next month", "Target"]), ...bodies)];
+  function change(m) {
+    if (!m.progress) return null;
+    const {change: moved, status} = m.progress;
+    return el("div", {className: "soft small"}, `${moved} since last month `, badge(status, ["Target met", "Improved"].includes(status) ? "advanced" : ""));
+  }
+
+  // The one to work on first, then what else needs work, then what lacks data, then what has met its target.
+  const order = (m, c) => m.id === c.focus ? 0 : m.met ? 3 : m.enough ? 1 : 2;
+
+  function table(c) {
+    const rows = inCard(c).sort((a, b) => order(a, c) - order(b, c)).flatMap(m => {
+      const cells = name => el("tr", {}, el("th", {scope: "row"}, name, " ", guideLink(m, "ⓘ")),
+        cell("Now", m.now, change(m)), cell("Level", metricLevel(m)), cell("Next month", m.met ? badge("Keep it", "advanced") : m.nextShown ?? "Set when there is enough data"), cell("Target", m.target));
+      // The card already shows this one in full, so its row only points there.
+      if (m.id === c.focus) return [cells(el("span", {}, m.name, el("span", {className: "soft small", style: "font-weight:400"}, " (above)")))];
+      const id = `detail-${m.id}`;
+      const button = el("button", {type: "button", className: "open", title: m.measure}, m.name);
+      button.setAttribute("aria-expanded", "false");
+      button.setAttribute("aria-controls", id);
+      const detail = el("tr", {id, className: "detail", hidden: true}, el("td", {colSpan: 5}, ...drillDown(m)));
+      button.addEventListener("click", () => { detail.hidden = !detail.hidden; button.setAttribute("aria-expanded", String(!detail.hidden)); });
+      return [cells(button), detail];
+    });
+    return el("table", {className: "fixed"}, el("caption", {}, `The score is the average of these ${plural(c.of, "metric")} (Basic 1, Practicing 2, Advanced 3), and the level is that score rounded down. Metrics without enough data are left out. Click a metric for its examples and steps, or ⓘ for what it measures.`),
+      header(["Metric", "Now", "Level", "Next month", "Target"]), el("tbody", {}, ...rows));
+  }
+
+  function goalSteps(m) {
+    const steps = [["Now", m.now], ...(m.next === m.target ? [] : [["Next month", m.next]]), [m.next === m.target ? "Target for next month" : "Target", m.target]];
+    return el("ol", {className: "goal"}, ...steps.map(([name, value]) => el("li", {}, el("span", {}, name), el("strong", {}, value))));
+  }
+
+  // The metric to work on first, in reading order: the number, what happened, their own examples, the fix, then the steps.
+  function focus(c) {
+    if (!c.focus) return p(c.score === null ? "There is too little evidence in this period to coach this one." : "✓ Every metric with enough data has met its target. Keep it up.");
+    const m = metric(c.focus);
+    const shown = m.examples.slice(0, 2), rest = m.examples.slice(2);
+    return el("section", {id: `focus-${m.id}`, className: "focus"}, el("h3", {}, `Work on this first: ${m.name}`), goalSteps(m), p(m.why), follows(m),
+      ...(shown.length ? [el("h4", {}, shown.length === 1 ? "Example from your chats" : "Examples from your chats"), ...shown.map(example)] : []),
+      m.tip ? el("div", {className: "do"}, p("What to do", "soft small"), el("p", {}, el("strong", {}, m.tip)), p(`Claude feature that helps: ${m.guide.feature}`, "small")) : null,
+      el("details", {id: `steps-${m.id}`}, el("summary", {}, m.steps.length ? "Show me how, step by step" : "More about this metric"),
+        el("div", {}, ...coaching(m), rest.length ? part("One more example", ...rest.map(example)) : null, ...feature(m), counted(m))));
+  }
+
+  function cards() {
+    return data.cards.map((c, index) => {
+      return el("section", {id: cardId(c), className: "card param"},
+        el("div", {className: "row"}, el("div", {}, el("h2", {}, `${index + 1}. ${c.name}`), el("div", {className: "soft"}, c.question)),
+          el("div", {}, score(c), el("div", {className: "soft small"}, `${targets(c)}${c.counted < c.of ? ` · ${c.of - c.counted} without enough data` : ""}`))),
+        focus(c), table(c), el("p", {className: "small", style: "margin:12px 0 0"}, el("a", {href: "#today"}, "↑ Back to all parameters")));
+    });
   }
 
   function about() {
@@ -175,7 +242,9 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
   }
 
   document.getElementById("period").textContent = `The ${data.days} days up to ${new Date(data.created).toLocaleDateString(undefined, {dateStyle: "long"})}${data.project ? ` · ${data.project} only` : ""}`;
-  main.replaceChildren(...overview(), ...levels(), ...progress(), ...top(), ...metrics(), ...about());
+  const {sessions, projects, messages, activeMinutes} = data.totals;
+  document.getElementById("totals").textContent = `${plural(sessions, "session")} · ${messages.toLocaleString()} messages · ${plural(projects, "project")} · ${Math.round(activeMinutes / 6) / 10} active hours`;
+  main.replaceChildren(...parameters(), ...top(), el("h2", {}, "Each parameter, with your own examples"), ...cards(), ...about());
 })();
 </script>
 </body>

@@ -34,7 +34,7 @@ from usage_coach.setup import Setup, read_setup
 from usage_coach.store import CoachError, Store, claude_dir
 
 # Raise this when the first-run notice covers more, so people are asked again.
-NOTICE_VERSION = 7  # 7: also reads the names of the skills and plugins the person added
+NOTICE_VERSION = 8  # 8: says that the start of Claude's replies is read too
 # /usage-coach:dora has a notice of its own; raise this when it covers more.
 DORA_NOTICE_VERSION = 2  # 2: Jenkins and GitHub Actions
 DORA_WORK = "dora-work"
@@ -213,7 +213,7 @@ class Coach:
         advice = parse_advice(read_input(), findings) if findings else {}
         created = int(time.time() * 1000)
         guide = self._guide()
-        data = report_data(analysis, advice, guide, [item for chat in context.chats for item in chat.items], run, created)
+        data = report_data(analysis, advice, guide, run, created)
         page = render_page((ROOT / "assets" / "report.html").read_text(encoding="utf-8"), data)
         # The guide page sits next to the report, so the report's links to it work from disk.
         helper = render_page((ROOT / "assets" / "helper.html").read_text(encoding="utf-8"), helper_data(guide))

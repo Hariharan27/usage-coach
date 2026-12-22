@@ -2,7 +2,9 @@
 
 Private coaching on how you use Claude Code. Usage Coach reads your own Claude Code logs on your computer, reviews your chats the way an experienced colleague would, and opens a report that shows:
 
-- your **top improvements**, with your own examples and a better way to ask
+- your **8 parameters** at the top, each with its level and how many of its targets are met
+- **one card for each parameter**: its score, what to work on first with your own examples and a better way to ask, and all its metrics
+- your **top 3 improvements**, linked to their cards
 - **where you are now → next month's target → the final target** for each metric
 - **detailed coaching**: why it matters for you, what to do step by step, and a ready CLAUDE.md to copy for projects that don't have one
 - the **best Claude feature** for each one, how to use it, and a link to the Claude docs
@@ -61,7 +63,7 @@ The rest needs understanding. Claude reads each chat from start to end and notes
 
 Two of these also use the logs: early stops counts when you stopped Claude, and model fit looks at which model answered, and how many messages and changed files a chat had.
 
-The report groups everything into 8 cards: Prompting, Steering, Planning and checking, Context, Project memory, Automation and model, Results and Safety. Each metric is Basic, Practicing or Advanced, and each card's level is the average of its metrics, rounded down. Metrics without enough data (usually fewer than 5 instances) are left out, and there is no overall level. The report shows the level of every metric next to its number, so you can see what puts a card where it is.
+The report groups everything into 8 cards: Prompting, Steering, Planning and checking, Context, Project memory, Automation and model, Results and Safety. Each metric is Basic, Practicing or Advanced, and each card's level is the average of its metrics, rounded down. The score on each card is that average, with Basic as 1, Practicing as 2 and Advanced as 3. Metrics without enough data (usually fewer than 5 instances) are left out, and there is no overall level. The report shows the level of every metric next to its number, so you can see what puts a card where it is.
 
 The notes are saved, so running again on the same chats gives the same result.
 
