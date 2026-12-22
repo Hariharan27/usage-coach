@@ -1,0 +1,445 @@
+"""Deployment frequency v2: releases from a deploy tool's history (Jenkins, GitHub Actions), from the pipeline's trigger,
+or from git, with the evidence level shown. All servers, repositories, jobs and tokens here are made up."""
+from __future__ import annotations
+
+import base64
+import http.server
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import unittest
+
+from helpers import PLUGIN
+
+from usage_coach import dora, jenkins, pipeline
+from usage_coach.delivery import DAY_SECONDS, measure_project
+from usage_coach.dora_config import describe, validate
+from usage_coach.insights import run
+from usage_coach.store import CoachError
+
+UNTIL = 1796115600000  # 1 December 2026, 09:00 UTC, in milliseconds
+NOW = UNTIL // 1000
+HOUR = 60 * 60
+DAY = DAY_SECONDS
+TOKEN = "tok-0123456789-secret"
+ENV = {jenkins.ENV_USER: "ci-reader", jenkins.ENV_TOKEN: TOKEN}
+GUIDE = json.loads((PLUGIN / "data" / "feature-guide.json").read_text(encoding="utf-8"))
+JENKINS = {"release": "jenkins", "jenkinsUrl": "https://ci.example.com", "jenkinsJob": "shop-deploy", "branch": "main",
+           "environment": "production", "failure": "revert", "restore": "fix"}
+
+
+def iso(at):
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ---------- The Jenkins address and the token ----------
+
+class JenkinsAddress(unittest.TestCase):
+    def test_addresses_are_normalised(self):
+        self.assertEqual(jenkins.normal_address("https://CI.Example.com/"), "https://ci.example.com")
+        self.assertEqual(jenkins.normal_address("https://ci.example.com:8443/jenkins/"), "https://ci.example.com:8443/jenkins")
+        self.assertEqual(jenkins.normal_address("http://192.168.10.55:8080"), "http://192.168.10.55:8080")
+
+    def test_secrets_and_odd_addresses_are_refused(self):
+        for bad in ("", "ci.example.com", "ftp://ci.example.com", "https://user:pass@ci.example.com", "https://user@ci.example.com",
+                    "https://ci.example.com/?token=1", "https://ci.example.com/#x", "https://ci.example.com/a/../b",
+                    "https://ci.example.com/a b", "https://ci.example.com:99999", "https://" + "a" * 400):
+            self.assertIsNone(jenkins.normal_address(bad), bad)
+
+    def test_plain_http_only_inside_a_private_network(self):
+        for fine in ("https://ci.example.com", "http://localhost:8080", "http://127.0.0.1", "http://10.1.2.3", "http://172.20.0.5",
+                     "http://192.168.10.55:8080", "http://[::1]:8080"):
+            self.assertIsNone(jenkins.address_problem(fine), fine)
+        for unsafe in ("http://ci.example.com", "http://8.8.8.8", "http://jenkins.internal", "http://0.0.0.0"):
+            self.assertIn("uses http", jenkins.address_problem(unsafe), unsafe)
+
+    def test_jobs_in_folders(self):
+        self.assertEqual(jenkins.job_address("https://ci.example.com", "team/shop deploy"),
+                         "https://ci.example.com/job/team/job/shop%20deploy")
+
+
+class JenkinsReading(unittest.TestCase):
+    def test_builds_from_the_json_api(self):
+        body = json.dumps({"allBuilds": [
+            {"number": 3, "timestamp": 3_000_000, "duration": 60_000, "result": "SUCCESS",
+             "actions": [{}, {"lastBuiltRevision": {"SHA1": "a" * 40}}, {"lastBuiltRevision": {"SHA1": "b" * 40}}, {"lastBuiltRevision": {"SHA1": "a" * 40}}]},
+            {"number": 2, "timestamp": 2_000_000, "duration": 0, "result": "failure", "actions": []},
+            {"number": 4, "timestamp": 4_000_000, "duration": 1, "result": None, "building": True},
+            {"number": "x", "timestamp": 1, "duration": 1, "result": "SUCCESS"},
+            {"number": 5, "timestamp": 5_000_000, "duration": 1, "result": "SUCCESS", "actions": [{"lastBuiltRevision": {"SHA1": "not-a-sha"}}]},
+        ]}).encode()
+        builds = jenkins.read_builds(body)
+        self.assertEqual([(build.number, build.finished, build.result) for build in builds], [(2, 2000, "FAILURE"), (3, 3060, "SUCCESS"), (5, 5000, "SUCCESS")])
+        self.assertEqual(builds[1].shas, ("a" * 40, "b" * 40), "each commit once, in the order Jenkins recorded them")
+        self.assertEqual(builds[2].shas, ())
+        for junk in (b"not json", b"[]", b'{"allBuilds": 3}', b"\xff"):
+            self.assertIsNone(jenkins.read_builds(junk))
+
+    def test_an_unstable_build_deployed_only_when_a_later_step_failed(self):
+        def stages(*pairs):
+            return json.dumps({"stages": [{"name": name, "status": status} for name, status in pairs]}).encode()
+
+        self.assertEqual(jenkins.unstable_reading(stages(("Checkout", "SUCCESS"), ("Sync & Deploy", "SUCCESS"), ("Health Check", "SUCCESS"),
+                                                         ("Build Android APK", "UNSTABLE"))), jenkins.DEPLOYED_THEN_BROKE)
+        self.assertEqual(jenkins.unstable_reading(stages(("Build", "SUCCESS"), ("Deploy", "UNSTABLE"), ("Smoke", "SUCCESS"))), jenkins.UNCLEAR,
+                         "the deploy itself was unstable: not decided, so left out")
+        self.assertEqual(jenkins.unstable_reading(stages(("Build", "SUCCESS"), ("Test", "UNSTABLE"), ("Deploy", "SUCCESS"))), jenkins.UNCLEAR,
+                         "a step before the deploy failed")
+        self.assertEqual(jenkins.unstable_reading(stages(("Build", "SUCCESS"), ("Test", "UNSTABLE"))), jenkins.UNCLEAR, "no deploy stage")
+        self.assertEqual(jenkins.unstable_reading(stages(("Deploy", "SUCCESS"))), jenkins.UNCLEAR, "nothing failed")
+        self.assertEqual(jenkins.unstable_reading(b"<html>"), jenkins.UNCLEAR)
+
+
+class FakeJenkins:
+    """A fetch for jenkins.Jenkins: answers by the end of the address, and records every call."""
+
+    def __init__(self, answers):
+        self.answers, self.calls = answers, []
+
+    def __call__(self, address, headers):
+        self.calls.append((address, dict(headers)))
+        for ending, answer in self.answers.items():
+            if address.split("?")[0].endswith(ending):
+                return answer
+        return 404, b""
+
+
+class JenkinsClient(unittest.TestCase):
+    def test_the_token_is_sent_as_basic_auth_and_never_shown(self):
+        fetch = FakeJenkins({"/job/shop-deploy/api/json": (200, b'{"allBuilds": []}')})
+        reader = jenkins.Jenkins(fetch, ENV)
+        self.assertEqual(reader.builds("https://ci.example.com", "shop-deploy"), [])
+        address, headers = fetch.calls[0]
+        self.assertTrue(address.startswith("https://ci.example.com/job/shop-deploy/api/json?tree=allBuilds["))
+        self.assertEqual(base64.b64decode(headers["Authorization"].split()[1]).decode(), f"ci-reader:{TOKEN}")
+
+    def test_each_failure_says_what_went_wrong_without_the_token(self):
+        cases = {0: "could not be reached", 401: "refused the sign-in", 403: "refused the sign-in", 404: "has no job shop-deploy",
+                 302: "redirect", 500: "error 500"}
+        for status, words in cases.items():
+            reader = jenkins.Jenkins(FakeJenkins({"/api/json": (status, b"")}), ENV)
+            self.assertIsNone(reader.builds("https://ci.example.com", "shop-deploy"))
+            self.assertIn(words, reader.last_problem)
+            self.assertNotIn(TOKEN, reader.last_problem)
+        reader = jenkins.Jenkins(FakeJenkins({"/api/json": (200, b"<html>login</html>")}), ENV)
+        self.assertIsNone(reader.builds("https://ci.example.com", "shop-deploy"))
+        self.assertIn("isn't a build list", reader.last_problem)
+
+    def test_nothing_is_sent_without_a_token_or_over_public_http(self):
+        fetch = FakeJenkins({})
+        reader = jenkins.Jenkins(fetch, {jenkins.ENV_USER: "ci-reader"})
+        self.assertIsNone(reader.builds("https://ci.example.com", "shop-deploy"))
+        self.assertEqual(reader.last_problem, jenkins.NOT_SET)
+        reader = jenkins.Jenkins(fetch, ENV)
+        self.assertIsNone(reader.builds("http://ci.example.com", "shop-deploy"))
+        self.assertIn("uses http", reader.last_problem)
+        self.assertEqual(fetch.calls, [])
+
+
+class _Server(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802 (the standard library's name)
+        self.server.seen.append(dict(self.headers))
+        if self.server.redirect:
+            self.send_response(302)
+            self.send_header("Location", self.server.redirect)
+            self.end_headers()
+            return
+        body = b'{"allBuilds": []}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+class RealHttp(unittest.TestCase):
+    """The real fetch against servers on this computer: the sign-in never follows a redirect."""
+
+    def serve(self, redirect=None):
+        server = http.server.HTTPServer(("127.0.0.1", 0), _Server)
+        server.seen, server.redirect = [], redirect
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+    def test_a_build_list_is_read(self):
+        server, address = self.serve()
+        self.assertEqual(jenkins.Jenkins(environ=ENV).builds(address, "shop-deploy"), [])
+        self.assertTrue(server.seen[0]["Authorization"].startswith("Basic "))
+
+    def test_a_redirect_is_not_followed(self):
+        elsewhere, other = self.serve()
+        _, address = self.serve(redirect=f"{other}/steal")
+        reader = jenkins.Jenkins(environ=ENV)
+        self.assertIsNone(reader.builds(address, "shop-deploy"))
+        self.assertIn("redirect", reader.last_problem)
+        self.assertEqual(elsewhere.seen, [], "the token never reached the other server")
+
+
+# ---------- The pipeline's trigger ----------
+
+class Triggers(unittest.TestCase):
+    def test_github_workflows(self):
+        cases = {
+            "on: push\n": pipeline.PUSH,
+            "on: [push, workflow_dispatch]  # both\n": pipeline.PUSH,
+            "name: Deploy\non:\n  push:\n    branches: [main]\n  workflow_dispatch:\njobs: {}\n": pipeline.PUSH,
+            "'on':\n  - workflow_dispatch\n": pipeline.MANUAL,
+            "on: {workflow_dispatch: {inputs: {env: {type: string}}}}\n": pipeline.MANUAL,
+            "on:\n  pull_request:\n    types: [closed]\n    branches: [main]\n": pipeline.MERGE,
+            "on:\n  pull_request:\n    branches: [main]\n": pipeline.UNKNOWN,
+            "on:\n  schedule:\n    - cron: '0 3 * * *'\n  workflow_dispatch:\n": pipeline.SCHEDULE,
+            "on:\n  workflow_run:\n    workflows: [Build]\n": pipeline.UNKNOWN,
+            "jobs:\n  build: {}\n": pipeline.UNKNOWN,
+        }
+        for text, expected in cases.items():
+            self.assertEqual(pipeline.workflow_trigger(text), expected, text)
+
+    def test_jenkinsfiles(self):
+        cases = {
+            "pipeline { triggers { pollSCM('H/5 * * * *') } stages {} }": pipeline.PUSH,
+            "pipeline { triggers { githubPush() } }": pipeline.PUSH,
+            "properties([pipelineTriggers([githubPush()])])": pipeline.PUSH,
+            "pipeline { triggers { cron('H 2 * * *') } }": pipeline.SCHEDULE,
+            "pipeline { parameters { string(name: 'DEPLOY_BRANCH', defaultValue: 'main') } }": pipeline.MANUAL,
+            "pipeline { // triggers { pollSCM('x') }\n parameters { booleanParam(name: 'DRY_RUN') } }": pipeline.MANUAL,
+            "pipeline { /* triggers { githubPush() } */ stages {} }": pipeline.UNKNOWN,
+            "pipeline { stages { stage('x') { steps { sh 'curl http://example.com' } } } }": pipeline.UNKNOWN,
+        }
+        for text, expected in cases.items():
+            self.assertEqual(pipeline.jenkins_trigger(text), expected, text)
+
+    def test_which_jenkinsfile_is_read(self):
+        self.assertEqual(pipeline.jenkinsfile(["README.md", "infrastructure/jenkins/Jenkinsfile"]), "infrastructure/jenkins/Jenkinsfile")
+        self.assertEqual(pipeline.jenkinsfile(["Jenkinsfile.build", "ci/Jenkinsfile.deploy"]), "ci/Jenkinsfile.deploy")
+        self.assertIsNone(pipeline.jenkinsfile(["a/Jenkinsfile", "b/Jenkinsfile"]), "unclear, so not guessed")
+        self.assertIsNone(pipeline.jenkinsfile(["src/main.py"]))
+
+
+# ---------- The setup answers ----------
+
+class Answers(unittest.TestCase):
+    def test_jenkins(self):
+        setup = validate({"release": "jenkins", "jenkinsUrl": "http://192.168.10.55:8080/", "jenkinsJob": "job/team/job/ascend-deploy",
+                          "environment": "dev"}, "main")
+        self.assertEqual(setup, {"release": "jenkins", "branch": "main", "jenkinsUrl": "http://192.168.10.55:8080",
+                                 "jenkinsJob": "team/ascend-deploy", "environment": "dev", "failure": "revert", "restore": "fix"})
+        self.assertIn("successful builds of the Jenkins job team/ascend-deploy, deploying to dev", describe(setup))
+        self.assertEqual(validate({"release": "jenkins", "jenkinsUrl": "https://ci.example.com", "jenkinsJob": "shop"}, "main")["environment"],
+                         "production")
+
+    def test_jenkins_answers_that_are_refused(self):
+        for answers, words in (({"jenkinsJob": "shop"}, "Give the Jenkins address"),
+                               ({"jenkinsUrl": "https://ci.example.com"}, "is not a Jenkins job name"),
+                               ({"jenkinsUrl": "http://ci.example.com", "jenkinsJob": "shop"}, "uses http"),
+                               ({"jenkinsUrl": "https://me:secret@ci.example.com", "jenkinsJob": "shop"}, "no user name, password"),
+                               ({"jenkinsUrl": "https://ci.example.com", "jenkinsJob": "../admin"}, "is not a Jenkins job name"),
+                               ({"jenkinsUrl": "https://ci.example.com", "jenkinsJob": "a/" * 11 + "b"}, "is not a Jenkins job name")):
+            with self.assertRaises(CoachError) as caught:
+                validate({"release": "jenkins", **answers}, "main")
+            self.assertIn(words, str(caught.exception))
+
+    def test_github_actions(self):
+        setup = validate({"release": "githubActions", "workflow": ".github/workflows/deploy.yml"}, "main")
+        self.assertEqual(setup, {"release": "githubActions", "branch": "main", "workflow": "deploy.yml", "environment": "production",
+                                 "failure": "revert", "restore": "fix"})
+        self.assertEqual(validate({"release": "githubActions", "workflow": "12345"}, "main")["workflow"], "12345")
+        for bad in ("", "deploy", "../deploy.yml", "-x.yml", "a b.yml"):
+            with self.assertRaises(CoachError):
+                validate({"release": "githubActions", "workflow": bad}, "main")
+
+
+# ---------- Measuring a real repository ----------
+
+class Repository(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="usage-coach-deploys-")
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.repo = os.path.join(self.folder, "shop")
+        os.mkdir(self.repo)
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *args, when=None, authored=None):
+        env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "HOME": self.folder}
+        if when is not None:
+            env.update(GIT_AUTHOR_DATE=f"@{authored if authored is not None else when} +0000", GIT_COMMITTER_DATE=f"@{when} +0000")
+        return subprocess.run(["git", "-C", self.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+                               "-c", "tag.gpgsign=false", *args], check=True, env=env, capture_output=True, encoding="utf-8").stdout.strip()
+
+    def commit(self, message, when, authored=None, path=None, text=None):
+        if path:
+            full = os.path.join(self.repo, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as handle:
+                handle.write(text or message)
+            self.git("add", path)
+        self.git("commit", "-q", "--allow-empty", "-m", message, when=when, authored=authored)
+        return self.git("rev-parse", "HEAD")
+
+    def measure(self, setup, runner=run, hub=None, reader=None):
+        result = measure_project(self.repo, {"failure": "revert", "restore": "fix", **setup}, UNTIL, runner, hub, None, reader)
+        json.dumps(result)
+        return result
+
+
+class MergeEvents(Repository):
+    def test_commits_that_land_together_are_one_release(self):
+        merged = NOW - 10 * DAY
+        for index in range(3):  # a PR of three commits, merged by rebase: one commit time
+            self.commit(f"Part {index}", merged, authored=merged - (3 - index) * DAY)
+        self.commit("Straight on main", NOW - 5 * DAY)
+        self.commit("Another", NOW - 4 * DAY)
+        result = self.measure({"release": "merge", "branch": "main"})
+        self.assertEqual(result["releases"], 3, "the PR once, then two pushes")
+        self.assertEqual(result["leadHours"], [72.0], "from the PR's first written commit")
+        self.assertEqual(result["evidence"], {"level": 3, "source": "merges on main in git, and your answers", "notes": []})
+
+    def test_only_new_code_is_a_release(self):
+        first = self.commit("One", NOW - 30 * DAY)
+        self.git("tag", "v1.0", first)
+        self.git("tag", "v1.0-final", first)  # the same commit tagged again
+        second = self.commit("Two", NOW - 20 * DAY)
+        self.git("tag", "v1.1", second)
+        result = self.measure({"release": "tag", "tagPattern": "v*"})
+        self.assertEqual(result["releases"], 2, "a re-tag of the same commit ships nothing new")
+
+
+class JenkinsHistory(Repository):
+    def builds(self, *rows):
+        return json.dumps({"allBuilds": [{"number": number, "timestamp": at * 1000, "duration": 0, "result": result,
+                                          "actions": [{"lastBuiltRevision": {"SHA1": sha}}] if sha else []}
+                                         for number, (at, result, sha) in enumerate(rows, 1)]}).encode()
+
+    def reader(self, body, stages=None):
+        answers = {"/job/shop-deploy/api/json": (200, body)}
+        for number, reading in (stages or {}).items():
+            answers[f"/job/shop-deploy/{number}/wfapi/describe"] = (200, json.dumps({"stages": reading}).encode())
+        fetch = FakeJenkins(answers)
+        return jenkins.Jenkins(fetch, ENV), fetch
+
+    def test_deploys_from_the_build_history(self):
+        old = self.commit("Old", NOW - 100 * DAY)
+        one = self.commit("Login", NOW - 30 * DAY, authored=NOW - 32 * DAY)
+        two = self.commit("Search", NOW - 20 * DAY, authored=NOW - 21 * DAY)
+        three = self.commit("Cart", NOW - 10 * DAY, authored=NOW - 11 * DAY)
+        four = self.commit("Pay", NOW - 5 * DAY)
+        deployed = [{"name": "Checkout", "status": "SUCCESS"}, {"name": "Sync & Deploy", "status": "SUCCESS"},
+                    {"name": "Build Android APK", "status": "UNSTABLE"}]
+        unclear = [{"name": "Deploy", "status": "UNSTABLE"}]
+        reader, fetch = self.reader(self.builds(
+            (NOW - 95 * DAY, "SUCCESS", old),     # 1: before the period, marks where the first release begins
+            (NOW - 29 * DAY, "SUCCESS", one),     # 2: a release
+            (NOW - 28 * DAY, "SUCCESS", one),     # 3: re-run of the same commit: not a release
+            (NOW - 19 * DAY, "FAILURE", two),     # 4: failed: not a release
+            (NOW - 19 * DAY + HOUR, "UNSTABLE", two),  # 5: deployed, then the APK step failed: a failed release
+            (NOW - 19 * DAY + 3 * HOUR, "SUCCESS", two),  # 6: good re-run: the failed release is restored, not a new one
+            (NOW - 9 * DAY, "UNSTABLE", three),   # 7: the deploy itself was unstable: left out
+            (NOW - 8 * DAY, "ABORTED", three),    # 8: never counts
+            (NOW - 4 * DAY, "SUCCESS", "f" * 40),  # 9: a commit this copy doesn't have: still a release
+            (NOW + DAY, "SUCCESS", four),         # 10: after the period
+        ), stages={5: deployed, 7: unclear})
+        result = self.measure({**JENKINS}, reader=reader)
+        self.assertIsNone(result["jenkinsNote"])
+        self.assertEqual(result["releases"], 3)
+        self.assertEqual(result["leadHours"], [72.0, 49.0], "from the work's first written commit to the first deploy of it, the UNSTABLE one")
+        self.assertEqual((result["failed"], result["restoreHours"]), (1, [2.0]), "the UNSTABLE deploy, restored by the good re-run")
+        self.assertEqual(result["evidence"]["level"], 1)
+        self.assertEqual(result["evidence"]["source"], "Jenkins deploy history (shop-deploy)")
+        self.assertEqual(result["evidence"]["notes"], ["1 unstable build left out: Jenkins didn't show that the deploy finished before a later step failed."])
+        self.assertTrue(all(call[0].startswith("https://ci.example.com/job/shop-deploy/") for call in fetch.calls))
+        self.assertEqual(sum("wfapi" in call[0] for call in fetch.calls), 2, "stages are read for UNSTABLE builds in the period only")
+
+    def test_a_dev_only_pipeline_is_measured_and_labelled(self):
+        sha = self.commit("One", NOW - 10 * DAY)
+        reader, _ = self.reader(self.builds((NOW - 9 * DAY, "SUCCESS", sha)))
+        result = self.measure({**JENKINS, "environment": "dev"}, reader=reader)
+        self.assertEqual((result["releases"], result["evidence"]["notes"]), (1, ["Measured on dev deploys, not production."]))
+        part = dora.section(self.repo, "shop", result, GUIDE, [])
+        self.assertEqual(part["evidence"], "Releases counted from Jenkins deploy history (shop-deploy) (evidence level 1 of 3, best: the deploy history).")
+        self.assertIn("Measured on dev deploys, not production.", part["notes"])
+
+    def test_without_jenkins_the_trigger_decides_the_level(self):
+        merged = NOW - 10 * DAY
+        self.commit("Add pipeline", NOW - 40 * DAY, path="infrastructure/jenkins/Jenkinsfile",
+                    text="pipeline { parameters { string(name: 'DEPLOY_BRANCH', defaultValue: 'main') } }")
+        for index in range(2):
+            self.commit(f"Part {index}", merged, authored=merged - DAY)
+        reader = jenkins.Jenkins(FakeJenkins({}), {})  # no token set
+        result = self.measure({**JENKINS}, reader=reader)
+        self.assertEqual(result["jenkinsNote"], jenkins.NOT_SET)
+        self.assertEqual((result["used"]["release"], result["releases"]), ("merge", 2), "the PR's two commits count once")
+        self.assertEqual(result["evidence"], {"level": 3, "source": "merges on main in git, and your answers",
+                                              "notes": ["Deploys are started by hand, so real deploys are probably fewer than this."]})
+        part = dora.section(self.repo, "shop", result, GUIDE, [])
+        self.assertTrue(part["notes"][0].startswith(f"Jenkins was not used ({jenkins.NOT_SET}), so this project was measured from git"))
+        self.assertNotIn(TOKEN, json.dumps(part))
+
+        self.commit("Deploy on push", NOW - 2 * DAY, path="infrastructure/jenkins/Jenkinsfile",
+                    text="pipeline { triggers { githubPush() } }")
+        result = self.measure({**JENKINS}, reader=reader)
+        self.assertEqual(result["evidence"]["level"], 2)
+        self.assertEqual(result["evidence"]["source"], "the pipeline's trigger (it deploys on every push) and merges on main in git")
+
+
+class GitHubActions(Repository):
+    def gh(self, runs, before=(), status=None):
+        calls = []
+
+        def runner(command, limit):
+            if command[0] != "gh":
+                return run(command, limit)
+            calls.append(command)
+            if command[1:] == ["--version"]:
+                return True, "gh version 2.60.0\n"
+            if command[1:3] == ["auth", "status"]:
+                return True, ""
+            self.assertEqual(command[1:6], ["api", "--hostname", "github.com", "-X", "GET"], "read-only calls only")
+            if status:
+                return False, json.dumps({"message": "Not Found", "status": status})
+            rows = before if any(arg.startswith("created=<") for arg in command) else runs
+            return True, "".join(json.dumps({"sha": sha, "at": iso(at)}) + "\n" for sha, at in rows)
+
+        return runner, calls
+
+    def test_successful_runs_of_the_deploy_workflow(self):
+        self.git("remote", "add", "origin", "https://github.com/acme/shop.git")
+        old = self.commit("Old", NOW - 100 * DAY)
+        one = self.commit("One", NOW - 20 * DAY, authored=NOW - 21 * DAY)
+        two = self.commit("Two", NOW - 10 * DAY)
+        runner, calls = self.gh([(one, NOW - 19 * DAY), (one, NOW - 18 * DAY), (two, NOW - 9 * DAY)], before=[(old, NOW - 99 * DAY)])
+        result = self.measure({"release": "githubActions", "workflow": "deploy.yml", "branch": "main", "environment": "production"}, runner)
+        self.assertIsNone(result["githubNote"])
+        self.assertEqual(result["releases"], 2, "the re-run of the same commit doesn't count")
+        self.assertEqual(result["evidence"]["source"], "GitHub Actions runs of deploy.yml")
+        listing = next(call for call in calls if "repos/acme/shop/actions/workflows/deploy.yml/runs" in call and "--paginate" in call)
+        self.assertIn("status=success", listing)
+
+    def test_a_missing_workflow_falls_back_by_its_trigger(self):
+        self.git("remote", "add", "origin", "https://github.com/acme/shop.git")
+        self.commit("Workflow", NOW - 30 * DAY, path=".github/workflows/deploy.yml", text="on:\n  push:\n    branches: [main]\n")
+        self.commit("One", NOW - 10 * DAY)
+        runner, _ = self.gh([], status="404")
+        result = self.measure({"release": "githubActions", "workflow": "deploy.yml", "branch": "main", "environment": "production"}, runner)
+        self.assertEqual(result["githubNote"], "GitHub has no workflow deploy.yml in acme/shop, or your gh account can't see it")
+        self.assertEqual((result["used"]["release"], result["releases"]), ("merge", 2))
+        self.assertEqual(result["evidence"]["level"], 2)
+
+
+class ProjectList(Repository):
+    def test_pipelines_are_listed_for_the_setup_question(self):
+        self.commit("CI", NOW - 5 * DAY, path=".github/workflows/deploy.yml", text="on: push\n")
+        self.commit("Jenkins", NOW - 4 * DAY, path="ci/Jenkinsfile", text="pipeline {}")
+        project = dora.describe_projects([self.repo], {}, UNTIL)[0]
+        self.assertEqual(project["pipelines"], {"githubWorkflows": ["deploy.yml"], "jenkinsfile": "ci/Jenkinsfile"})
+
+
+if __name__ == "__main__":
+    unittest.main()

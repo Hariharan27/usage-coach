@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .goals import GROUPS, METRICS
+from .goals import DORA_METRICS, GROUPS, METRICS
 from .metrics import Analysis, Evidence
 from .review import Item, lines_in
 from .redact import redact, snippet
@@ -197,8 +197,9 @@ def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: di
 
 def helper_data(guide: dict[str, Any]) -> dict[str, Any]:
     """The fixed guide page: what each metric measures and the feature that helps. It holds nothing about the person,
-    so it can be shared. A missing or empty field is an error, so a gap in the guide never reaches the page."""
-    known = {metric.id for metric in METRICS}
+    so it can be shared. A missing or empty field is an error, so a gap in the guide never reaches the page. The DORA
+    metrics' entries are used by the /usage-coach:dora report, not this page."""
+    known = {metric.id for metric in (*METRICS, *DORA_METRICS)}
     extra = sorted(set(guide["entries"]) - known)
     if extra:
         raise ValueError(f'The feature guide has entries for metrics that do not exist: {", ".join(extra)}')

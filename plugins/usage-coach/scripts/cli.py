@@ -16,12 +16,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from usage_coach import dora
+from usage_coach.delivery import DELIVERY_DAYS, ClaudeWork, measure_project
+from usage_coach.dora_config import describe, parse_answers, validate
 from usage_coach.drafts import personal_target, project_targets
-from usage_coach.goals import METRIC_VERSION
+from usage_coach.github import GitHub
+from usage_coach.goals import DORA_VERSION, METRIC_VERSION
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights
-from usage_coach.delivery import read_delivery
+from usage_coach.jenkins import Jenkins
 from usage_coach.commits import git_work
-from usage_coach.logs import Session, git_checkout, git_root, has_claude_md, is_real_project, read_sessions
+from usage_coach.logs import Session, git_checkout, has_claude_md, is_real_project, read_sessions
 from usage_coach.metrics import Analysis, analyse
 from usage_coach.redact import snippet
 from usage_coach.report import HELPER, findings_for, helper_data, open_page, parse_advice, render_page, report_data
@@ -31,6 +35,10 @@ from usage_coach.store import CoachError, Store, claude_dir
 
 # Raise this when the first-run notice covers more, so people are asked again.
 NOTICE_VERSION = 7  # 7: also reads the names of the skills and plugins the person added
+# /usage-coach:dora has a notice of its own; raise this when it covers more.
+DORA_NOTICE_VERSION = 2  # 2: Jenkins and GitHub Actions
+DORA_WORK = "dora-work"
+DORA_SNAPSHOTS = "dora-snapshots"
 DAY_MS = 24 * 60 * 60 * 1000
 MINIMUM_SESSIONS = 5
 KEEP_CHARACTERS = 1000
@@ -90,6 +98,7 @@ class Coach:
 
     def cancel(self) -> None:
         self.store.remove_folder("work")
+        self.store.remove_folder(DORA_WORK)
         show("The run was cancelled and its working files were removed.")
 
     def collect(self) -> None:
@@ -117,11 +126,9 @@ class Coach:
         folders = dict.fromkeys(session.project for session in sessions if is_real_project(session.project))
         projects = [{"folder": folder, "name": Path(folder).name.strip(), "covered": has_claude_md(folder)}
                     for folder in folders]
-        # Read-only: only dates and counts are kept from each repository's main branch.
-        delivery = read_delivery(list(dict.fromkeys(root for root in map(git_root, folders) if root)), until)
         self.store.write_json("work/run.json", {
             "days": days, "until": until, "project": wanted or None, "coverage": asdict(coverage), "insights": insights,
-            "projects": projects, "delivery": delivery, "setup": read_setup(self.claude, projects, not wanted and not excluded).to_json(),
+            "projects": projects, "setup": read_setup(self.claude, projects, not wanted and not excluded).to_json(),
             "sessions": [session.to_json() for session in sessions],
         })
         show({
@@ -176,7 +183,7 @@ class Coach:
         if pages(context.chats, context.reviews):
             raise CoachError('Some chats are not reviewed yet. Run "chats" first.')
         previous = {} if context.run["project"] else self._previous_month(local_date(context.run["until"])[:7])
-        return analyse(context.chats, context.reviews, context.run["projects"], previous, Setup(**context.run["setup"]), context.run.get("delivery"))
+        return analyse(context.chats, context.reviews, context.run["projects"], previous, Setup(**context.run["setup"]))
 
     def _previous_month(self, month: str) -> dict[str, Any]:
         """The newest earlier month, if it used the same definitions."""
@@ -227,6 +234,105 @@ class Coach:
         })
 
 
+    # ---------- /usage-coach:dora ----------
+
+    @property
+    def dora_accepted(self) -> bool:
+        return bool(self.config.get("doraAccepted")) and self.config.get("doraNotice") == DORA_NOTICE_VERSION
+
+    def _dora_saved(self) -> dict[str, Any]:
+        saved = self.store.read_json("dora.json", {})
+        return saved.get("projects", {}) if isinstance(saved, dict) else {}
+
+    def dora_status(self) -> None:
+        show({"accepted": self.dora_accepted, "saved": [{"name": entry.get("name"), "setup": describe(entry["setup"])}
+                                                        for entry in self._dora_saved().values() if entry.get("setup")]})
+
+    def dora_accept(self) -> None:
+        self.store.write_json("config.json", {**self.config, "doraAccepted": datetime.now().astimezone().isoformat(), "doraNotice": DORA_NOTICE_VERSION})
+        show("Accepted. The DORA check can read git and GitHub now.")
+
+    def dora_projects(self) -> None:
+        if not self.dora_accepted:
+            raise CoachError("Show the DORA notice and get a yes before reading git.")
+        until = int(time.time() * 1000)
+        excluded = {name.lower() for name in self.config["excluded"]}
+        sessions, _ = read_sessions(self.claude / "projects", until - DELIVERY_DAYS * DAY_MS, until,
+                                    lambda session: session.name.lower() not in excluded)
+        folders = dict.fromkeys(session.project for session in sessions if session.project and is_real_project(session.project))
+        repos = dora.repositories(folders)
+        # What Claude did in each repository, for the split into your releases with and without Claude. It names files, so it
+        # stays in the private working folder and is removed with the report.
+        work = dora.claude_work(sessions, repos)
+        projects = dora.describe_projects(repos, self._dora_saved(), until, work=work)
+        self.store.write_json(f"{DORA_WORK}/claude-work.json", {path: found.to_json() for path, found in work.items()})
+        self.store.write_json(f"{DORA_WORK}/projects.json", {"until": until, "projects": projects})
+        if not projects:
+            raise CoachError(f"No git project was found in your Claude Code chats of the last {DELIVERY_DAYS} days.")
+        show({"projects": projects})
+
+    def _dora_project(self, name: str) -> dict[str, Any]:
+        listed = self.store.read_json(f"{DORA_WORK}/projects.json")
+        if not listed:
+            raise CoachError('There is no project list yet. Run "dora-projects" first.')
+        found = [project for project in listed["projects"] if project["name"].lower() == name.strip().lower()]
+        if not found:
+            raise CoachError(f'"{name}" is not one of the projects: {", ".join(project["name"] for project in listed["projects"])}.')
+        return found[0]
+
+    def dora_setup(self) -> None:
+        if not self.name:
+            raise CoachError("Name the project to set up.")
+        project = self._dora_project(self.name)
+        setup = validate(parse_answers(read_input()), project.get("mainBranch"))
+        saved = self.store.read_json("dora.json", {}) or {}
+        projects = saved.get("projects", {}) if isinstance(saved, dict) else {}
+        projects[project["path"]] = {"name": project["name"], "setup": setup, "saved": datetime.now().astimezone().isoformat()}
+        self.store.write_json("dora.json", {"version": 1, "projects": projects})
+        show({"project": project["name"], "setup": describe(setup)})
+
+    def dora_report(self) -> None:
+        if not self.dora_accepted:
+            raise CoachError("Show the DORA notice and get a yes before reading git.")
+        listed = self.store.read_json(f"{DORA_WORK}/projects.json")
+        if not listed:
+            raise CoachError('There is no project list yet. Run "dora-projects" first.')
+        saved = self._dora_saved()
+        names = [name.strip() for name in " ".join(self.options.names).split(",") if name.strip()]
+        chosen = [self._dora_project(name) for name in names] if names else [project for project in listed["projects"] if project["path"] in saved]
+        if not chosen:
+            raise CoachError('No project has answers yet. Ask the questions, then run "dora-setup <project>".')
+        missing = [project["name"] for project in chosen if project["path"] not in saved]
+        if missing:
+            raise CoachError(f'Ask the questions for {", ".join(missing)} first, then run "dora-setup <project>".')
+        until = int(time.time() * 1000)
+        month = local_date(until)[:7]
+        snapshots = [snapshot for snapshot in (self.store.read_json(f"{DORA_SNAPSHOTS}/{name}") for name in self.store.names(DORA_SNAPSHOTS)
+                                               if name < f"{month}.json") if snapshot.get("version") == DORA_VERSION]
+        hub, jenkins = GitHub(), Jenkins()
+        work = self.store.read_json(f"{DORA_WORK}/claude-work.json", {}) or {}
+        sections = [dora.section(project["path"], project["name"],
+                                 measure_project(project["path"], saved[project["path"]]["setup"], until, hub=hub,
+                                                 work=ClaudeWork.from_json(work.get(project["path"])), jenkins=jenkins),
+                                 self._guide(), snapshots) for project in chosen]
+        data = dora.report_data(sections, until)
+        page = render_page((ROOT / "assets" / "dora.html").read_text(encoding="utf-8"), data)
+        path = self.store.write(f"reports/dora-{local_date(until)}.html", page)
+        this_month = self.store.read_json(f"{DORA_SNAPSHOTS}/{month}.json", {}) or {}
+        kept = this_month.get("projects", {}) if this_month.get("version") == DORA_VERSION else {}
+        kept.update({project["path"]: part["snapshot"] for project, part in zip(chosen, sections) if "snapshot" in part})
+        self.store.write_json(f"{DORA_SNAPSHOTS}/{month}.json", {"month": month, "version": DORA_VERSION, "projects": kept})
+        self.store.remove_folder(DORA_WORK)
+        if not self.options.no_open:
+            open_page(path)
+        show({"report": str(path), "projects": [
+            {"name": part["name"], "skipped": part["skipped"]} if "skipped" in part else
+            {"name": part["name"], "level": part["card"]["level"], "rule": part["rule"], "evidence": part["evidence"], "notes": part["notes"],
+             "withAndWithoutClaude": part["compared"] or part["youNote"] or "Not enough of your own releases yet to compare.",
+             "metrics": [{"name": metric["name"], "now": metric["now"], "next": metric["nextShown"], "target": metric["target"]} for metric in part["metrics"]]}
+            for part in sections]})
+
+
 @dataclass
 class Context:
     """The run in progress, with everything saved about it."""
@@ -236,7 +342,8 @@ class Context:
     facets: dict[str, Facet]
 
 
-STEPS = ("status", "accept", "collect", "guide", "chats", "review", "findings", "report", "exclude", "include", "cancel")
+STEPS = ("status", "accept", "collect", "guide", "chats", "review", "findings", "report", "exclude", "include", "cancel",
+         "dora-status", "dora-accept", "dora-projects", "dora-setup", "dora-report")
 
 
 class Parser(argparse.ArgumentParser):
@@ -250,7 +357,7 @@ def main() -> int:
         stream.reconfigure(encoding="utf-8", errors="replace")
     parser = Parser(prog="usage-coach", allow_abbrev=False)
     parser.add_argument("step", choices=STEPS)
-    parser.add_argument("names", nargs="*", help="the project, for exclude and include")
+    parser.add_argument("names", nargs="*", help="the project, for exclude, include, dora-setup and dora-report")
     parser.add_argument("--data", help="where reports and settings are kept")
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--project", help="only this project")
@@ -258,7 +365,7 @@ def main() -> int:
         parser.add_argument(flag, action="store_true")
     try:
         options = parser.parse_intermixed_args()
-        getattr(Coach(options), options.step)()
+        getattr(Coach(options), options.step.replace("-", "_"))()
         return 0
     except CoachError as error:
         print(error, file=sys.stderr)

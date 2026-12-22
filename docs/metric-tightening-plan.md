@@ -102,14 +102,50 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | F2 | Risky allow rules | E | Done (22 Dec) |
 | F3 | Secret files touched | E + H | Done (22 Dec) |
 | F4 | Destructive commands | E + H | Done (22 Dec) |
-| D1 | Deployment frequency | E | Not started |
-| D2 | Lead time for changes | E | Not started |
-| D3 | Change failure rate | E | Not started |
-| D4 | Time to restore service | E | Not started |
+| D1 | Deployment frequency | E + H | Built with tests (22 Dec); Ascend checked at Level 3 (30, not 92); Level 1 needs a Jenkins token to verify; not committed |
+| D2 | Lead time for changes | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |
+| D3 | Change failure rate | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |
+| D4 | Time to restore service | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |
 
 ## Agreed specs
 
 (Each metric's filled-in template is added here once agreed.)
+
+### D1 · Deployment frequency: evidence levels (agreed 22 Dec 2026)
+
+Full requirement: [dora-deployment-frequency-v2.md](dora-deployment-frequency-v2.md). Why: on Ascend, v1 counted 92 commits on main as releases (7.16 a week, Advanced), against 30 merged PRs and manual Jenkins deploys to DEV.
+
+| Field | Decision |
+|---|---|
+| Source | Level 1: CI/CD run history (GitHub Actions runs or Jenkins builds). Level 2: pipeline trigger from the workflow YAML or Jenkinsfile, plus git. Level 3: local git plus the person's answers. Highest readable level wins; access is checked first |
+| Method | E at Level 1; H at Levels 2 and 3 |
+| Unit and denominator | One successful deploy of **new** code (commit differs from the last successful deploy) to the **one** environment the person picks (production suggested; DEV-only is measured and labelled). Failed or aborted runs never count. A release ships every commit since the last one. Releases in 90 days ÷ 12.86 weeks |
+| Counting rule | Level 2 and 3 count merge or push events in git (a merge commit, or first-parent commits sharing one committer time), not individual commits. A manual-only pipeline can't be inferred from git, so it drops to Level 3 with a "probably fewer" note |
+| Bands | Kept (Advanced over 7 a week, Practicing 1–7, Basic under 1); revisit later |
+| Minimum data | 1 release for now (unchanged), note under 5; revisit later. 0 releases = 0 a week, Basic |
+| Access | Jenkins: URL and job saved in setup; `JENKINS_USER` and `JENKINS_TOKEN` read from the environment, never saved; read-only build-list call. GitHub: the person's own `gh` sign-in |
+| Evidence | The report shows the level and source label, the environment, releases and commits shipped |
+| Tests | See the full requirement; real check on Ascend (expect 30 events at Level 3, not 92) |
+| Decided | Jenkins UNSTABLE with only post-deploy steps failed (Ascend's APK case) = a release for D1 and a failure for D3, for any Jenkins job with this pattern; other UNSTABLE builds still open. http Jenkins only on private and localhost addresses, otherwise https |
+
+### D1–D4 · Delivery split: team, you with Claude, you without Claude (agreed 22 Dec 2026)
+
+The parameters doc asks for DORA "shown for the person and the team, split into Claude-assisted and other changes". `/usage-coach:dora` measured only the whole team, from git. This adds the split, for anyone who wants to see whether Claude speeds up their own delivery: the team numbers stay the measure, and the split shows the difference.
+
+| Field | Decision |
+|---|---|
+| Source, method | Git · E, plus Logs · E for which commits Claude helped with. GitHub only for the release and failure answers, as before |
+| Your commit | Its author email is your `git config user.email` in that repository. Compared in memory; no email is kept |
+| Claude-assisted commit | Any of three signs: (1) Claude made it in one of your chats: a successful `git commit` in a chat in that repository, and a commit there committed or written within 2 minutes of it (written time too, since a rebase or cherry-pick keeps it); (2) its message has a `Co-Authored-By: Claude` line (looked at in memory, never kept); (3) you made it, and it touches a file Claude changed in one of your chats in the 24 hours before |
+| Claude-assisted release | A release with at least one Claude-assisted commit among what it shipped (on a branch: the merge's branch commits and the merge itself; for tags and deployments: the commits since the release before) |
+| Groups | **Team**: every release (unchanged). **You with Claude**: releases with a commit of yours that was Claude-assisted. **You without Claude**: releases with a commit of yours and none Claude-assisted. Your releases with Claude can't be told apart for anyone else: the logs are only yours |
+| Metrics per group | All four, on that group's releases: releases a week, middle lead time, failed share (a failed release is in the group of the release that failed), middle restore time |
+| Levels and targets | Team only, as before. The two "you" columns show numbers with no level or target, and a line comparing them when both have enough data (3 releases each): e.g. "Your releases with Claude reached production in 20 hours, without Claude in 50 hours." |
+| Too little data | A "you" column with fewer than 3 releases shows "Not enough data yet" |
+| Collect | `dora-projects` keeps, for each repository, the times Claude committed and the files it changed with their times, from the chats of the last 90 days, in the private working folder. Removed with the report |
+| Version | DORA version stays 1: the team numbers, levels and targets are unchanged, so earlier months still compare. The split adds columns only and is not saved month to month |
+| Real-log check (22 Dec) | Projects from the last 90 days of chats; Claude's commits found: Ascend 70, usage-coach 66, csa-agent 8, voicebase 2, mvp 2. voicebase: 0.9 releases a week with Claude, 0.4 without. csa-agent: all 4 releases with Claude, none without, so no comparison. Ascend: 21 of 46 releases are yours, 1 with Claude: Claude's 70 commits are on feature branches not on `origin/main` (one marked "before squash"), so they haven't shipped, or shipped squashed into new commits. usage-coach: Claude's work is on the unmerged `nine-parameter-cards` branch. **Known gap:** a squash made by hand more than a day after Claude's last change to its files, with no co-author line, counts as without Claude |
+| Privacy | Only dates, counts and the yes/no for each commit leave git. Commit messages, emails and file names are never saved or shown |
 
 ### P1 · Goal stated (agreed 21 Dec 2026)
 

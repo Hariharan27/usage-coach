@@ -1,4 +1,6 @@
-"""Metrics, targets, levels and progress. The 9 cards and their bands come from docs/parameters-9-main-43-sub.md."""
+"""Metrics, targets, levels and progress. The cards and their bands come from docs/parameters-9-main-43-sub.md.
+
+The main report has 8 cards. Delivery (DORA) is measured for each git project on its own, by /usage-coach:dora."""
 from __future__ import annotations
 
 import math
@@ -32,10 +34,12 @@ CARDS = (
     Card("automation", "Automation and model", "Whether repeated work is automated and the model fits the task"),
     Card("results", "Results", "Whether work reaches a finished result"),
     Card("safety", "Safety", "Whether anything risky happened"),
-    Card("delivery", "Delivery (DORA)", "How fast and safely changes reach production"),
 )
-PROMPTING, STEERING, PLANNING, CONTEXT, MEMORY, AUTOMATION, RESULTS, SAFETY, DELIVERY = (card.name for card in CARDS)
+PROMPTING, STEERING, PLANNING, CONTEXT, MEMORY, AUTOMATION, RESULTS, SAFETY = (card.name for card in CARDS)
 GROUPS = tuple(card.name for card in CARDS)
+# Delivery is not in the main report: /usage-coach:dora shows this card once for each git project.
+DORA_CARD = Card("delivery", "Delivery (DORA)", "How fast and safely changes reach production")
+DELIVERY = DORA_CARD.name
 
 
 @dataclass(frozen=True)
@@ -98,7 +102,7 @@ def _number(id: str, name: str, group: str, measure: str, counted: str, saving: 
     return Metric(id, name, group, measure, counted, NUMBER, saving, target=advanced, practicing=practicing, unit=unit, **options)
 
 
-# The 37 sub-parameters of docs/parameters-9-main-43-sub.md, in its order (C2 Explore before edit was retired on 2026-12-21; C6 Tool errors, X4 Cache efficiency, X5 Unused MCP servers, M3 Kept up to date and A3 Skills and hooks in use on 2026-12-22). Bands marked "proposed" there are used as written.
+# The sub-parameters of the main report, in the order of docs/parameters-9-main-43-sub.md; the four Delivery ones are DORA_METRICS below (C2 Explore before edit was retired on 2026-12-21; C6 Tool errors, X4 Cache efficiency, X5 Unused MCP servers, M3 Kept up to date and A3 Skills and hooks in use on 2026-12-22). Bands marked "proposed" there are used as written.
 METRICS = (
     # Prompting
     _judged("goalStated", "Goal stated", PROMPTING, "New tasks that say what is wanted and why",
@@ -237,20 +241,32 @@ METRICS = (
              "mktemp, a copy, a clone, a file it wrote) don't count. --force-with-lease doesn't count either, since it won't push over "
              "someone else's work. Text inside a heredoc is not a command.",
              "Safety", 0, 100, direct=True, minimum=1, urgent=1),
-    # Delivery (DORA): every merge or commit on each repository's main branch counts as a release.
+)
+
+# The four DORA metrics, measured for one git project at a time by /usage-coach:dora. What counts as a release, a failure
+# and a restore is the project's own answer to the setup questions, so `counted` says it in general terms.
+# Raise DORA_VERSION when a definition below changes, so months are only compared with the same definitions.
+DORA_VERSION = 2  # 2: deploys of new code only, and commits that land together count once
+DORA_METRICS = (
     _number("deployFrequency", "Deployment frequency", DELIVERY, "Releases a week",
-            "Merges and commits on the main branch of each git project you worked in, over the last 90 days, a week. The middle repository is shown.",
+            "Successful deploys of new code over the last 90 days, a week, to the one environment you chose. The best source "
+            "that can be read is used: the deploy history of GitHub Actions, GitHub deployments or Jenkins; then, when every "
+            "push or PR merge deploys, those in git; then git and your answers: merges to the production branch, version tags, "
+            "pushes to a deploy branch or GitHub releases. Commits that land together count once, and a re-run of a commit "
+            "already deployed doesn't count.",
             "Delivery", "a week", 7, 1, higher=True, strict=True, minimum=1),
     _number("leadTime", "Lead time for changes", DELIVERY, "Hours from a change's first commit to its release",
-            "The middle time from when a change was first written (its branch's first commit, or the time a squashed or rebased commit was written) "
-            "to when it reached the main branch, over the last 90 days. Commits written and committed straight on main at once are left out, "
-            "since they don't show when their work began.",
+            "The middle time from when the work in a release was first written to when that release reached production, over the "
+            "last 90 days. A commit written and committed straight on the production branch at once is left out, since it doesn't "
+            "show when its work began.",
             "Delivery", "hours", 24, 168, strict=True, minimum=3),
-    _percent("changeFailure", "Change failure rate", DELIVERY, "Releases followed within 7 days by a revert or a hotfix",
-             "Releases on the main branch followed within 7 days by a commit that starts with Revert or mentions a hotfix, out of all releases in the last 90 days.",
+    _percent("changeFailure", "Change failure rate", DELIVERY, "Releases followed within 7 days by a failure",
+             "Releases followed within 7 days by a failure, out of all releases in the last 90 days. A failure is what you chose for "
+             "the project: a revert or a hotfix, a hotfix branch, your own keywords, or a GitHub issue with your incident label.",
              "Delivery", 15, 30),
     _number("timeToRestore", "Time to restore service", DELIVERY, "Hours from a failed release to its fix",
-            "The middle time from a release that failed to the revert or hotfix that followed it, over the last 90 days.",
+            "The middle time from a failed release to its fix, over the last 90 days: when the fix was committed or the incident "
+            "closed, or when the next release shipped, as you chose for the project.",
             "Delivery", "hours", 1, 24, strict=True, minimum=1),
 )
 # Note topics in Claude's review. A metric's own topic links its notes as examples; the rest stay useful context.

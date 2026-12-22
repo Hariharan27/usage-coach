@@ -8,7 +8,7 @@ Private coaching on how you use Claude Code. Usage Coach reads your own Claude C
 - the **best Claude feature** for each one, how to use it, and a link to the Claude docs
 - a separate **metric and feature guide** (`usage-coach-guide.html`, next to the report): what each metric measures and why it matters, and what its best feature is, with its pros and a before-and-after example. Click ⓘ next to any metric to open it. It holds nothing about you, so you can share it with your team
 
-It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 37 things, grouped into 9 cards:
+It works for coding, emails, research and any other work you do in Claude Code. This is an early version. It looks at 33 things, grouped into 8 cards:
 
 | Card | What it looks at |
 | --- | --- |
@@ -20,9 +20,10 @@ It works for coding, emails, research and any other work you do in Claude Code. 
 | **Automation and model** (4) | Power features used, repeated steps, headless runs, model fit |
 | **Results** (2) | Work committed, time to result |
 | **Safety** (4) | Skip-permissions mode, risky allow rules, secret files touched, destructive commands |
-| **Delivery (DORA)** (4) | Deployment frequency, lead time for changes, change failure rate, time to restore service |
 
 The bands for each one are in the repository's `docs/parameters-9-main-43-sub.md`.
+
+Delivery (DORA) — deployment frequency, lead time for changes, change failure rate and time to restore service — has its own command, `/usage-coach:dora`, because it is measured for each git project by that project's own release rules. See [Delivery (DORA)](#delivery-dora) below.
 
 ## Use it
 
@@ -39,7 +40,7 @@ The first run explains what it reads and waits for your yes. You need Python 3.9
 
 | | What |
 | --- | --- |
-| **Reads** | Your session logs in `~/.claude/projects`, the results `/insights` saves in `~/.claude/usage-data`, your personal `~/.claude/CLAUDE.md`, whether each project you worked in has a CLAUDE.md file, and the allow rules and hooks in your own and those projects' settings. The names of the MCP servers in `~/.claude.json` and each project's `.mcp.json`, never their keys. The names of the skills you added in `~/.claude/skills` and each project's `.claude/skills`, and of the plugins in `~/.claude/plugins/installed_plugins.json`, never what they hold. The length of each CLAUDE.md, and any line it repeats. For delivery (DORA), the dates of the commits on the main branch of each git project you worked in over the last 90 days, read with read-only `git log`; commit messages are only checked for "Revert" or "hotfix" and never saved. For up to 3 projects without one: the names of the files in the top folder, the start of the README, and the commands in `package.json` |
+| **Reads** | Your session logs in `~/.claude/projects`, the results `/insights` saves in `~/.claude/usage-data`, your personal `~/.claude/CLAUDE.md`, whether each project you worked in has a CLAUDE.md file, and the allow rules and hooks in your own and those projects' settings. The names of the MCP servers in `~/.claude.json` and each project's `.mcp.json`, never their keys. The names of the skills you added in `~/.claude/skills` and each project's `.claude/skills`, and of the plugins in `~/.claude/plugins/installed_plugins.json`, never what they hold. The length of each CLAUDE.md, and any line it repeats. For up to 3 projects without one: the names of the files in the top folder, the start of the README, and the commands in `package.json` |
 | **Checks for safety** | Whether permission checks were off, and the names of secret files Claude opened or changed, such as `.env`. Never what is in them |
 | **Runs** | `claude auth status`, to check that you are signed in, and `claude -p "/insights"`, at most once a day. It runs your browser to open the report |
 | **Sends** | Your messages, the start of the Claude reply before each one, and the project details, allow rules, server names, repeated CLAUDE.md lines and secret file names above go to the Claude model you already use, under your own account. `/insights` does the same. Nothing goes anywhere else, and there is no tracking |
@@ -60,11 +61,48 @@ The rest needs understanding. Claude reads each chat from start to end and notes
 
 Two of these also use the logs: early stops counts when you stopped Claude, and model fit looks at which model answered, and how many messages and changed files a chat had.
 
-The report groups everything into 9 cards: Prompting, Steering, Planning and checking, Context, Project memory, Automation and model, Results, Safety, and Delivery (DORA). Each metric is Basic, Practicing or Advanced, and each card's level is the average of its metrics, rounded down. Metrics without enough data (usually fewer than 5 instances) are left out, and there is no overall level. The report shows the level of every metric next to its number, so you can see what puts a card where it is. Delivery counts every merge or commit on each repository's main branch as a release.
+The report groups everything into 8 cards: Prompting, Steering, Planning and checking, Context, Project memory, Automation and model, Results and Safety. Each metric is Basic, Practicing or Advanced, and each card's level is the average of its metrics, rounded down. Metrics without enough data (usually fewer than 5 instances) are left out, and there is no overall level. The report shows the level of every metric next to its number, so you can see what puts a card where it is.
 
 The notes are saved, so running again on the same chats gives the same result.
 
 It is for your own use. It has no overall score and no ranking.
+
+## Delivery (DORA)
+
+```text
+/usage-coach:dora
+/usage-coach:dora project <name>[, <name>]
+/usage-coach:dora setup <name>
+```
+
+The four DORA metrics for each git project you worked in with Claude Code, over the last 90 days. The first time, Claude asks for each project, one question at a time:
+
+1. **How does the project reach its users?** A Jenkins job, a GitHub Actions workflow or GitHub deployments (each to the environment you name, production suggested), every merge to main, a version tag (such as `v*`), a push to a deploy branch, a GitHub release, or "not deployed" (the project is skipped). A deploy tool is offered first when the project has one, since its deploy history is the best evidence.
+2. **Which branch is production?**
+3. **How do you spot a failed release?** A revert or hotfix commit within 7 days, a merge of a hotfix branch, your own keywords, or a GitHub issue with an incident label.
+4. **When is service restored?** When the fix is committed (or the incident closed), or when the next release ships.
+
+Releases are counted from the best evidence that can be read, and the report names it:
+
+- **Level 1, deploy history:** successful runs of the Jenkins job or the GitHub Actions workflow, or successful GitHub deployments. Each deploy ships every commit since the one before it.
+- **Level 2, pipeline trigger and git:** when the deploy history can't be read but the workflow file or Jenkinsfile shows that every push or PR merge deploys, those events in git stand for the deploys.
+- **Level 3, git and your answers:** otherwise, with a note when the pipeline is started by hand or on a schedule.
+
+Only new code counts: a re-run, re-tag or redeploy of a commit already released isn't a release, and failed or aborted runs never are. Commits that land together (a merge, or a PR merged by rebase or squash, which gives its commits one commit time) count once. A Jenkins build marked UNSTABLE because a step after the deploy failed is a release and a failed deployment; other UNSTABLE builds are left out, and the report says how many.
+
+The answers are saved, so later runs only ask whether the setup is still the same. The report, `dora-YYYY-MM-DD.html`, has one section for each project: its level, and each metric with now → next month → target. Projects are never added together, since their rules differ.
+
+Under each project, **your releases with and without Claude** sit next to the team's numbers. A release is yours when it shipped a commit with your git email, and with Claude when Claude made one of those commits in your chats (matched by time, so rebases still count), the commit has Claude's `Co-Authored-By` line, or it touched a file Claude changed in the day before. These columns show numbers only (the level and targets are the team's), need 3 releases each, and get a line saying which did better. Work that hasn't reached the production branch yet doesn't count, and a squash made by hand more than a day after Claude's last change, with no co-author line, counts as without Claude. A month is only compared with an earlier one measured by the same rules.
+
+| | What |
+| --- | --- |
+| **Reads** | The folders of your Claude Code chats of the last 90 days, to find the git projects. For each chosen project: commit, branch and tag dates with read-only `git` (`log`, `for-each-ref`, `rev-list`, `rev-parse`, `remote get-url`). Commit subjects are checked for a revert, a hotfix or your keywords, commit authors are compared with your git email, and Claude's co-author line is looked for; none of these is saved. From your chats: when Claude committed and which files it changed, kept only until the report is made |
+| **GitHub** | Only for the GitHub answers: releases, deployments and their status, and the open and close dates of issues with your incident label, read with `gh api` (GET only) under your own sign-in. Issue titles are never asked for. If `gh` is missing, not signed in or fails, the project is measured from git instead, and the report says so |
+| **Jenkins** | Only for the Jenkins answer: the job's build list (number, time, result, built commit) and, for UNSTABLE builds, its stage names and results, with GET calls to the address you gave. The sign-in comes from `JENKINS_USER` and `JENKINS_TOKEN` (an API token) in the environment Claude Code runs in, and is never saved, logged or shown. It is only sent over https, or over plain http to localhost or a private-network address, and redirects are never followed. Without them, or when Jenkins fails, the project is measured from git, and the report says why. The Jenkinsfile or workflow file is read from the production branch only for its trigger |
+| **Saves** | Your answers (`dora.json`), the monthly numbers (`dora-snapshots/`) and the reports, in the plugin's data folder, readable only by you |
+| **Changes** | Nothing. It never fetches, pushes or writes to a repository |
+
+Fetch a repository first if you want releases made on another computer to count: the check reads only what is in your copy.
 
 ## Development
 

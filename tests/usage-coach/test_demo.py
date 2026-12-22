@@ -149,7 +149,7 @@ class FullDemo(unittest.TestCase):
         levels = {card["id"]: card["level"] for card in self.data["cards"]}
         self.assertEqual(levels, {
             "prompting": "Practicing", "steering": "Basic", "planning": "Practicing", "context": "Practicing", "memory": "Basic",
-            "automation": "Practicing", "results": "Advanced", "safety": "Practicing", "delivery": "Practicing"})
+            "automation": "Practicing", "results": "Advanced", "safety": "Practicing"})
         self.assertEqual(len(levels), len(CARDS))
 
     def test_safety_comes_first(self):

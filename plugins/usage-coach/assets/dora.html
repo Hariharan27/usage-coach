@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Delivery (DORA) · Claude Usage Coach</title>
+<style>
+:root{color-scheme:light dark;--page:#f6f7f9;--card:#fff;--ink:#1b1f24;--soft:#545c66;--line:#d9dde3;--plain:#e9ecf0;--accent:#0b57b7;
+--basic-bg:#fdebc8;--basic:#6a4000;--practicing-bg:#dceafc;--practicing:#0b4793;--advanced-bg:#d9f2e0;--advanced:#14532d}
+@media (prefers-color-scheme:dark){:root{--page:#15181c;--card:#1e2227;--ink:#eceff3;--soft:#adb5bf;--line:#383e46;--plain:#30363d;--accent:#8ab8ff;
+--basic-bg:#4a3208;--basic:#ffd98a;--practicing-bg:#16355f;--practicing:#b9d6ff;--advanced-bg:#143d25;--advanced:#a9e6bd}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
+main,header{max-width:900px;margin:0 auto;padding:0 20px}header{padding-top:32px}main{padding-bottom:48px}
+h1{font-size:26px;line-height:1.25;margin:0 0 8px}h2{font-size:19px;margin:32px 0 10px}h3{font-size:15px;margin:0 0 6px}
+p{margin:0 0 8px}.soft{color:var(--soft)}.small{font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:baseline}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.stats .card{margin:0}.stats strong{display:block;font-size:22px}
+table{width:100%;border-collapse:collapse;background:var(--card);font-size:15px}caption{text-align:left;color:var(--soft);font-size:14px;padding-bottom:8px}
+th,td{text-align:left;padding:9px 10px;border:1px solid var(--line);vertical-align:top}
+.badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;background:var(--plain);color:var(--ink)}
+.basic{background:var(--basic-bg);color:var(--basic)}.practicing{background:var(--practicing-bg);color:var(--practicing)}.advanced{background:var(--advanced-bg);color:var(--advanced)}
+dl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 12px;margin:0 0 8px}dt{color:var(--soft)}dd{margin:0}a{color:var(--accent)}q{font-style:italic}
+button{font:inherit;color:var(--accent);background:none;border:0;padding:4px 0;cursor:pointer;text-align:left}.link{text-decoration:underline}
+.open{font-weight:600}.open::before{content:"▸";display:inline-block;width:1.1em}.open[aria-expanded=true]::before{content:"▾"}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.detail>td{background:var(--page);padding:14px 16px}.part{margin-bottom:14px}.part:last-child{margin-bottom:0}
+.logs{margin:0;padding:0;list-style:none}.logs li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:6px}
+ol{margin:0;padding-left:22px}ol li{margin-bottom:4px}
+pre{margin:6px 0 8px;padding:12px;background:var(--plain);border-radius:8px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;max-height:420px;overflow:auto}
+.copy{border:1px solid var(--line);border-radius:8px;padding:4px 12px;background:var(--card)}
+@media (max-width:640px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:6px}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bottom:8px}tbody th,tbody td{display:block;border:0;padding:2px 0}td[data-label]::before{content:attr(data-label) ": ";color:var(--soft)}.detail>td{padding:4px}}
+@media print{body{background:#fff}.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><h1>Delivery (DORA)</h1><p class="soft" id="period"></p>
+<p class="small">This page is private. It holds dates and counts from your own git projects, never code, commit messages or names.</p></header>
+<main id="main"><noscript><p class="card">This report needs JavaScript. It loads nothing from the internet.</p></noscript></main>
+<script type="application/json" id="data">__REPORT_DATA__</script>
+<script>
+"use strict";
+(() => {
+  const data = JSON.parse(document.getElementById("data").textContent);
+  const main = document.getElementById("main");
+
+  function el(tag, props, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter(child => child !== null && child !== undefined));
+    return node;
+  }
+  const p = (text, className = "") => el("p", {className}, text);
+  const badge = (text, kind = "") => el("span", {className: `badge ${kind}`.trim()}, text);
+  const cell = (label, ...content) => { const td = el("td", {}, ...content); td.dataset.label = label; return td; };
+  const header = names => el("thead", {}, el("tr", {}, ...names.map(name => el("th", {scope: "col"}, name))));
+  const safeLink = (href, text) => /^https:\/\//.test(href) ? el("a", {href, rel: "noopener noreferrer", target: "_blank"}, text) : el("span", {}, text);
+
+  const metricLevel = m => m.level
+    ? badge(m.level.name, m.level.name.toLowerCase())
+    : el("span", {className: "soft", title: "Not enough data yet, so this metric is left out of the project's level"}, "Left out");
+  const cardLevel = c => c.status === "level" ? badge(c.level, c.level.toLowerCase()) : badge("Not enough data yet");
+
+  function metricRows(m, index, projectIndex) {
+    const id = `d-${projectIndex}-${index}`;
+    const button = el("button", {className: "open", type: "button"}, m.name);
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", id);
+    const parts = [el("div", {className: "part"}, el("h3", {}, "What happened"), p(m.why || "There is nothing to add.")),
+                   el("div", {className: "part"}, el("h3", {}, "How it is counted"), p(m.counted))];
+    if (m.progress) parts.push(el("div", {className: "part"}, el("h3", {}, "Since last month"), p(`${m.progress.change} · ${m.progress.status}`)));
+    if (m.enough && !m.met) parts.push(el("div", {className: "part"}, el("h3", {}, `What helps: ${m.feature}`), p(m.how), p(safeLink(m.docs, "Read the Claude docs"))));
+    const detail = el("tr", {className: "detail", id, hidden: true}, el("td", {colSpan: 5}, ...parts));
+    button.addEventListener("click", () => {
+      const open = button.getAttribute("aria-expanded") !== "true";
+      button.setAttribute("aria-expanded", String(open));
+      detail.hidden = !open;
+    });
+    return [el("tr", {}, el("th", {scope: "row"}, button), cell("Now", m.now), cell("Level", metricLevel(m)),
+              cell("Next month", m.met ? badge("Keep it", "advanced") : m.nextShown ?? "Set when there is enough data"), cell("Target", m.target)), detail];
+  }
+
+  // Your own releases, with and without Claude, next to the team's. Numbers only: levels and targets are the team's.
+  function split(part) {
+    const title = el("h3", {style: "margin:16px 0 6px"}, "Your releases, with and without Claude");
+    if (!part.split.length) return [title, p(part.youNote || "Your own releases can't be told apart in this project.", "small soft")];
+    const rows = part.split.map(row => el("tr", {}, el("th", {scope: "row"}, row.name), cell("Team", row.team),
+      cell("You with Claude", row.withClaude), cell("You without Claude", row.withoutClaude)));
+    const lines = part.compared.length
+      ? el("ul", {className: "logs"}, ...part.compared.map(line => el("li", {}, line)))
+      : p("Not enough of your own releases yet to compare. Each column needs 3 releases.", "small soft");
+    return [title, el("table", {}, el("caption", {}, "A release is yours when it shipped a commit with your git email, and with Claude when Claude made one of those commits in your chats, it carries Claude's co-author line, or it touched a file Claude changed in the day before. Numbers only: the level and targets above are the team's."),
+      header(["Metric", "Team", "You with Claude", "You without Claude"]), el("tbody", {}, ...rows)), lines];
+  }
+
+  function project(part, index) {
+    const notes = part.notes.map(note => p(note, "small soft"));
+    return el("section", {className: "card"},
+      el("div", {className: "row"}, el("h2", {style: "margin:0"}, part.name), cardLevel(part.card)),
+      p(part.rule, "small"), part.evidence ? p(part.evidence, "small") : null, ...notes,
+      el("table", {}, el("caption", {}, "Click a metric to see what happened and what helps. The project's level is the average of the levels here, rounded down."),
+        header(["Metric", "Now", "Level", "Next month", "Target"]),
+        el("tbody", {}, ...part.metrics.flatMap((m, i) => metricRows(m, i, index)))),
+      ...split(part));
+  }
+
+  function skipped() {
+    if (!data.skipped.length) return [];
+    return [el("h2", {}, "Not measured"), el("ul", {className: "logs"}, ...data.skipped.map(part => el("li", {}, el("strong", {}, part.name), `: ${part.skipped}.`)))];
+  }
+
+  function about() {
+    return [el("h2", {}, "About these numbers"),
+      p("Each project is measured on its own, by the answers you gave for it: what a release is, what a failure is, and when service is restored. There is no total across projects, because their rules differ."),
+      p("Levels follow the DORA bands: Advanced is elite, Practicing is high, and Basic is medium or low. A month is only compared with an earlier one measured by the same rules.", "soft small")];
+  }
+
+  document.getElementById("period").textContent = `The ${data.days} days up to ${new Date(data.created).toLocaleDateString(undefined, {dateStyle: "long"})}`;
+  const projects = data.projects.length ? data.projects.map(project) : [p("No project could be measured.", "card")];
+  main.replaceChildren(...projects, ...skipped(), ...about());
+})();
+</script>
+</body>
+</html>

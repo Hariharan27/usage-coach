@@ -1,4 +1,5 @@
-"""Delivery metrics from git history: a fake git for the rules, and one real repository end to end."""
+"""Delivery (DORA) for one project: the rules on made-up releases, real git repositories for each release source, and a
+fake gh for GitHub. All repositories, tags and issues here are made up."""
 from __future__ import annotations
 
 import json
@@ -6,288 +7,433 @@ import os
 import shutil
 import subprocess
 import tempfile
-import statistics
 import unittest
 
-from helpers import DAY
+import helpers  # noqa: F401  (puts the plugin on the path)
 
-from usage_coach.delivery import (DELIVERY_DAYS, NO_BRANCHES, NO_HISTORY, NO_MAIN, NO_MERGE, NOT_A_REPO, Release,
-                                  delivery_metrics, duration, failures, is_fix, read_delivery)
+from usage_coach import github
+from usage_coach.delivery import (DAY_SECONDS, NO_BRANCH, NO_EMAIL, NOT_A_REPO, ClaudeWork, Release, failures, fix_rule, incident_failures,
+                                  is_fix, measure_project, merged_branch, project_metrics, releases_phrase)
+from usage_coach.insights import run
 
 UNTIL = 1796115600000  # 1 December 2026, in milliseconds
 NOW = UNTIL // 1000
 HOUR = 60 * 60
-DAY_S = 24 * HOUR
-SEP = "\x1f"
+DAY_S = DAY_SECONDS
 
 
-def line(sha, parents, committed, authored, subject):
-    return SEP.join([sha, " ".join(parents), str(committed), str(authored), subject])
-
-
-class FakeGit:
-    """Answers the few git commands delivery.py runs, for any number of made-up repositories."""
-
-    def __init__(self):
-        self.repos = {}
-        self.calls = []
-
-    def add(self, path, refs=("refs/remotes/origin/main",), head=None, log=(), ranges=None, fail=()):
-        self.repos[path] = {"refs": refs, "head": head, "log": list(log), "ranges": ranges or {}, "fail": set(fail)}
-
-    def __call__(self, command, limit):
-        self.calls.append(list(command))
-        assert command[:2] == ["git", "-C"] and limit == 20
-        repo = self.repos.get(command[2])
-        args = command[3:]
-        if repo is None:
-            return False, ""
-        if args[0] in repo["fail"]:
-            return False, ""
-        if args[:2] == ["rev-parse", "--git-dir"]:
-            return True, ".git\n"
-        if args[0] == "for-each-ref":
-            return True, "".join(ref + "\n" for ref in repo["refs"])
-        if args[0] == "symbolic-ref":
-            return (True, repo["head"] + "\n") if repo["head"] else (False, "")
-        if args[0] == "log" and "--first-parent" in args:
-            return True, "".join(entry + "\n" for entry in reversed(repo["log"]))  # newest first, like git
-        if args[0] == "log":
-            if "merge" in repo["fail"]:
-                return False, ""
-            key = tuple(arg for arg in args[2:] if arg != "--")
-            return True, "".join(f"{when}\n" for when in repo["ranges"].get(key, ()))
-        raise AssertionError(f"unexpected git call {command}")
-
-
-def sha(number):
-    return f"{number:040x}"
-
-
-class BranchChoice(unittest.TestCase):
-    def branch(self, refs, head=None):
-        git = FakeGit()
-        git.add("/w/app", refs=refs, head=head)
-        result = read_delivery(["/w/app"], UNTIL, git)
-        return result["repos"][0]["branch"] if result["repos"] else result["skipped"][0]["why"]
-
-    def test_origin_head_wins_then_the_usual_order(self):
-        every = ("refs/heads/master", "refs/heads/main", "refs/remotes/origin/master", "refs/remotes/origin/main",
-                 "refs/remotes/origin/develop")
-        self.assertEqual(self.branch(every, head="refs/remotes/origin/develop"), "origin/develop")
-        self.assertEqual(self.branch(every), "origin/main")
-        self.assertEqual(self.branch(every[:3]), "origin/master")
-        self.assertEqual(self.branch(every[:2]), "main")
-        self.assertEqual(self.branch(every[:1]), "master")
-
-    def test_an_origin_head_pointing_nowhere_is_ignored(self):
-        self.assertEqual(self.branch(("refs/heads/main",), head="refs/remotes/origin/gone"), "main")
-
-    def test_no_main_branch_skips_the_repository(self):
-        self.assertEqual(self.branch(("refs/heads/feature",)), NO_MAIN)
-
-
-class Releases(unittest.TestCase):
-    def read(self, log, ranges=None, fail=()):
-        git = FakeGit()
-        git.add("/w/app", log=log, ranges=ranges, fail=fail)
-        return read_delivery(["/w/app"], UNTIL, git), git
-
-    def test_malformed_and_out_of_period_lines_are_skipped(self):
-        log = ["garbage", line(sha(1), [], NOW - DAY_S, NOW - DAY_S, "ok"),
-               SEP.join([sha(2), "", "soon", "1", "bad time"]), SEP.join([sha(3), "", "1", "1"]),
-               line("not-a-sha", [], NOW - DAY_S, NOW - DAY_S, "bad sha"),
-               line(sha(4), [], NOW - 91 * DAY_S, NOW - 91 * DAY_S, "too old"),
-               line(sha(5), [], NOW + DAY_S, NOW + DAY_S, "after the period")]
-        result, _ = self.read(log)
-        self.assertEqual(result["repos"][0]["releases"], 1)
-
-    def test_lead_time_leaves_out_commits_that_hide_when_work_began(self):
-        log = [line(sha(3), [sha(9)], NOW - 12 * DAY_S, NOW - 12 * DAY_S - 30, "written and committed at once"),
-               line(sha(1), [sha(3)], NOW - 10 * DAY_S, NOW - 10 * DAY_S - 3 * HOUR, "squashed or rebased: written 3 hours before"),
-               line(sha(2), [sha(1), sha(7)], NOW - 5 * DAY_S, NOW - 5 * DAY_S, "Merge pull request #4")]
-        ranges = {(sha(7), "^" + sha(1)): [NOW - 6 * DAY_S, NOW - 8 * DAY_S, NOW - 7 * DAY_S]}
-        result, git = self.read(log, ranges)
-        repo = result["repos"][0]
-        self.assertEqual(repo["leadHours"], [3.0, 72.0], "a commit written and committed at once doesn't show when its work began")
-        self.assertEqual(repo["releases"], 3, "but it is still a release")
-        self.assertAlmostEqual(repo["perWeek"], round(3 / (90 / 7), 2))
-        self.assertIn(["git", "-C", "/w/app", "log", "--format=%at", sha(7), "^" + sha(1), "--"], git.calls)
-
-    def test_an_empty_merge_range_uses_the_merge_itself_and_times_never_go_negative(self):
-        log = [line(sha(1), [sha(8), sha(9)], NOW - DAY_S, NOW - DAY_S - 2 * HOUR, "merge"),
-               line(sha(2), [sha(1), sha(7)], NOW - HOUR, NOW, "merge authored after it was committed")]
-        result, _ = self.read(log)
-        self.assertEqual(result["repos"][0]["leadHours"], [2.0, 0.0])
-
-    def test_a_failed_merge_lookup_skips_the_repository(self):
-        log = [line(sha(1), [sha(8), sha(9)], NOW - DAY_S, NOW - DAY_S, "merge")]
-        result, _ = self.read(log, fail=("merge",))
-        self.assertEqual(result["repos"], [])
-        self.assertEqual(result["skipped"], [{"name": "app", "why": NO_MERGE}])
-
-    def test_a_repository_without_releases_is_still_listed(self):
-        result, _ = self.read([])
-        self.assertEqual(result["repos"], [{"name": "app", "branch": "origin/main", "releases": 0, "perWeek": 0.0,
-                                            "leadHours": [], "failed": 0, "restoreHours": []}])
-
-    def test_no_subjects_or_people_leave_the_module(self):
-        log = [line(sha(1), [], NOW - DAY_S, NOW - DAY_S, "Secret project codename")]
-        result, _ = self.read(log)
-        self.assertNotIn("codename", json.dumps(result))
+def release(day, fix=None, started=None):
+    """A release `day` days into the period; `fix` is how many hours after it the fix was committed, if it shipped one."""
+    at = NOW - 90 * DAY_S + int(day * DAY_S)
+    return Release(at, started, at - int(fix * HOUR) if fix is not None else None)
 
 
 class FixDetection(unittest.TestCase):
-    def test_what_counts_as_a_fix(self):
-        for subject in ('Revert "Add login"', "revert: bad deploy", "HOTFIX: broken checkout", "Apply hotfix",
-                        "Hotfixes for search", "Merge branch 'hotfix/login'"):
+    def test_what_counts_as_a_revert_or_hotfix(self):
+        for subject in ('Revert "Add login"', "revert: bad deploy", "HOTFIX: broken checkout", "Apply hotfix", "Hotfixes for search",
+                        "Merge branch 'hotfix/login'", "Merge pull request #46 from acme/revert-45-login"):
             with self.subTest(subject):
                 self.assertTrue(is_fix(subject))
-        for subject in ("fix the login button", "Fix typo", "photofix tool", "hotfixing", "Add revert button"):
+        for subject in ("fix the login button", "Fix typo", "photofix tool", "hotfixing", "Add revert button",
+                        "Merge pull request #7 from acme/feature-revert-button"):
             with self.subTest(subject):
                 self.assertFalse(is_fix(subject))
 
+    def test_the_branch_a_merge_brought_in(self):
+        self.assertEqual(merged_branch("Merge pull request #12 from acme/hotfix/pay"), "hotfix/pay")
+        self.assertEqual(merged_branch("Merge branch 'hotfix/pay' into main"), "hotfix/pay")
+        self.assertEqual(merged_branch("Merge remote-tracking branch 'origin/hotfix/pay'"), "hotfix/pay")
+        self.assertIsNone(merged_branch("Add hotfix/pay notes"))
 
-def release(day, fix=False):
-    return Release((), NOW - 90 * DAY_S + int(day * DAY_S), 0, fix)
+    def test_each_failure_answer_has_its_own_rule(self):
+        branch = fix_rule({"failure": "hotfixBranch", "hotfixPrefix": "urgent/"})
+        self.assertTrue(branch("Merge pull request #3 from acme/urgent/checkout"))
+        self.assertFalse(branch('Revert "Add login"'), "only the chosen rule counts")
+        words = fix_rule({"failure": "keywords", "keywords": ["rollback", "broken build"]})
+        self.assertTrue(words("Rollback the pricing change"))
+        self.assertTrue(words("Fix BROKEN BUILD on main"))
+        self.assertFalse(words("rollbacks page"), "whole words only")
+        self.assertFalse(fix_rule({"failure": "incidentLabel"})('Revert "x"'), "incidents come from GitHub, not commits")
+        self.assertTrue(fix_rule({})('Revert "x"'), "a revert or hotfix is the default")
 
 
 class Failures(unittest.TestCase):
     def test_a_fix_belongs_to_the_latest_good_release_within_7_days(self):
-        failed, restores = failures([release(0), release(1), release(3, fix=True)])
-        self.assertEqual((failed, restores), (1, [2 * DAY_S]))
+        self.assertEqual(failures([release(0), release(1), release(3, fix=0)]), (1, [2 * DAY_S]))
 
     def test_a_fix_more_than_7_days_later_counts_nothing(self):
-        self.assertEqual(failures([release(0), release(7.5, fix=True)]), (0, []))
-        self.assertEqual(failures([release(0), release(7, fix=True)]), (1, [7 * DAY_S]))
+        self.assertEqual(failures([release(0), release(7.5, fix=0)]), (0, []))
+        self.assertEqual(failures([release(0), release(7, fix=0)]), (1, [7 * DAY_S]))
 
     def test_several_fixes_count_one_failure_and_the_first_restore(self):
-        failed, restores = failures([release(0), release(1, fix=True), release(2, fix=True)])
-        self.assertEqual((failed, restores), (1, [DAY_S]))
+        self.assertEqual(failures([release(0), release(1, fix=0), release(2, fix=0)]), (1, [DAY_S]))
 
     def test_a_fix_with_no_earlier_good_release_counts_nothing(self):
-        self.assertEqual(failures([release(0, fix=True), release(1)]), (0, []))
+        self.assertEqual(failures([release(0, fix=0), release(1)]), (0, []))
 
-    def test_failures_through_read_delivery(self):
-        git = FakeGit()
-        git.add("/w/app", log=[line(sha(1), [], NOW - 10 * DAY_S, NOW - 10 * DAY_S, "Ship it"),
-                               line(sha(2), [], NOW - 10 * DAY_S + 6 * HOUR, NOW - 10 * DAY_S, "Revert \"Ship it\"")])
-        repo = read_delivery(["/w/app"], UNTIL, git)["repos"][0]
-        self.assertEqual((repo["releases"], repo["failed"], repo["restoreHours"]), (2, 1, [6.0]))
-
-
-class Robustness(unittest.TestCase):
-    def test_failing_git_calls_skip_with_a_note_and_never_raise(self):
-        git = FakeGit()
-        git.add("/w/a", fail=("for-each-ref",))
-        git.add("/w/b", fail=("log",))
-        git.add("/w/c")
-        result = read_delivery(["/w/a", "/w/b", "/w/c", "/w/not-git", "/w/c/", "/w/a", "", None], UNTIL, git)
-        self.assertEqual([repo["name"] for repo in result["repos"]], ["c"])
-        self.assertEqual(result["skipped"], [{"name": "a", "why": NO_BRANCHES}, {"name": "b", "why": NO_HISTORY},
-                                             {"name": "not-git", "why": NOT_A_REPO}])
-        self.assertEqual(result["days"], DELIVERY_DAYS)
-        json.dumps(result)
-
-    def test_a_runner_that_raises_nothing_and_returns_nothing(self):
-        result = read_delivery(["/w/app"], UNTIL, lambda command, limit: (False, ""))
-        self.assertEqual(result["skipped"], [{"name": "app", "why": NOT_A_REPO}])
+    def test_restored_when_the_fix_was_committed_or_when_it_shipped(self):
+        releases = [release(0), release(2, fix=30)]  # the fix was committed 30 hours before the release that shipped it
+        self.assertEqual(failures(releases, "fix"), (1, [2 * DAY_S - 30 * HOUR]))
+        self.assertEqual(failures(releases, "nextRelease"), (1, [2 * DAY_S]))
+        self.assertEqual(failures([release(1), release(1, fix=48)], "fix"), (1, [0]), "never negative")
 
 
-def repo(releases=0, lead=(), failed=0, restore=()):
-    return {"name": "x", "branch": "origin/main", "releases": releases, "perWeek": round(releases / (90 / 7), 2),
-            "leadHours": list(lead), "failed": failed, "restoreHours": list(restore)}
+class Incidents(unittest.TestCase):
+    def test_an_incident_fails_the_release_before_it_once(self):
+        releases = [release(0), release(5), release(6)]
+        opened = releases[1].at + 2 * HOUR
+        incidents = [(opened, opened + 3 * HOUR), (opened + HOUR, None)]
+        self.assertEqual(incident_failures(releases, incidents, "fix"), (1, [5 * HOUR]))
+        self.assertEqual(incident_failures(releases, incidents, "nextRelease"), (1, [DAY_S]))
+
+    def test_incidents_too_late_or_before_any_release_count_nothing(self):
+        releases = [release(10)]
+        self.assertEqual(incident_failures(releases, [(releases[0].at - HOUR, None), (releases[0].at + 8 * DAY_S, None)]), (0, []))
+
+    def test_an_open_incident_is_a_failure_with_no_restore_yet(self):
+        releases = [release(0)]
+        self.assertEqual(incident_failures(releases, [(releases[0].at + HOUR, None)]), (1, []))
+        self.assertEqual(incident_failures(releases, [(releases[0].at + HOUR, None)], "nextRelease"), (1, []))
+
+
+def reading(releases=0, lead=(), failed=0, restore=(), used=None):
+    return {"name": "x", "used": used or {"release": "merge", "branch": "main", "failure": "revert", "restore": "fix"},
+            "githubNote": None, "releases": releases, "perWeek": round(releases / (90 / 7), 2), "leadHours": list(lead),
+            "failed": failed, "restoreHours": list(restore)}
 
 
 class Metrics(unittest.TestCase):
-    def test_only_direct_commits_give_no_lead_time(self):
-        metrics = delivery_metrics({"days": 90, "repos": [repo(12), repo(3)], "skipped": []})
-        self.assertEqual(metrics["leadTime"], (0, None, "No change in the last 90 days shows when its work began: "
-                                                        "each was written and committed straight on main at once."))
-        self.assertEqual(metrics["deployFrequency"][:2], (15, statistics.median([0.93, 0.23])), "they are still releases")
+    def test_the_four_numbers_and_why(self):
+        metrics = project_metrics(reading(45, [10, 20, 30], 3, [2, 100]))
+        self.assertEqual(metrics["deployFrequency"][:2], (45, 3.5))
+        self.assertEqual(metrics["leadTime"][:2], (3, 20))
+        self.assertEqual(metrics["changeFailure"][:2], (45, 3 * 100 / 45))
+        self.assertEqual(metrics["timeToRestore"][:2], (2, 51))
+        self.assertEqual(metrics["deployFrequency"][2], "45 releases (merges and pushes to main) in the last 90 days: 3.5 times a week.")
+        self.assertEqual(metrics["leadTime"][2], "The typical release reached production 20 hours after its work began (the middle of 3 releases in the last 90 days).")
+        self.assertEqual(metrics["changeFailure"][2], "3 of 45 releases were followed within 7 days by a revert or a hotfix.")
+        self.assertEqual(metrics["timeToRestore"][2], "After a failed release, service was typically restored 51 hours later (the middle of 2 failures in the last 90 days).")
 
-    def test_medians_across_repositories(self):
-        data = {"days": 90, "repos": [repo(9, [1, 2, 3], 1, [5]), repo(45, [10, 20], 2, [100, 200]), repo(18),
-                                      repo(0)], "skipped": []}
-        metrics = delivery_metrics(data)
-        self.assertEqual(metrics["deployFrequency"][:2], (72, 1.4))
-        self.assertEqual(metrics["leadTime"][:2], (5, 3))
-        self.assertEqual(metrics["changeFailure"][:2], (72, 3 * 100 / 72))
-        self.assertEqual(metrics["timeToRestore"][:2], (3, 100))
-        self.assertEqual(metrics["deployFrequency"][2], "Across 3 repositories, the middle one released 1.4 times a "
-                                                        "week (merges or commits to main in the last 90 days).")
-        self.assertEqual(metrics["leadTime"][2], "The typical change reached main 3 hours after its first commit "
-                                                 "(the middle of 5 changes in the last 90 days).")
-        self.assertEqual(metrics["changeFailure"][2], "3 of 72 releases were followed within 7 days by a revert or a "
-                                                      "hotfix.")
-        self.assertEqual(metrics["timeToRestore"][2], "After a failed release, the fix typically landed 4.2 days later "
-                                                      "(the middle of 3 fixes in the last 90 days).")
+    def test_the_rules_are_named_in_the_words(self):
+        used = {"release": "tag", "tagPattern": "v*", "failure": "incidentLabel", "incidentLabel": "sev1", "restore": "fix"}
+        metrics = project_metrics(reading(4, [5], 1, [], used))
+        self.assertIn("tags matching v*", metrics["deployFrequency"][2])
+        self.assertIn('a GitHub issue labelled "sev1"', metrics["changeFailure"][2])
+        self.assertEqual(metrics["timeToRestore"][2], "1 release failed, and none has a restore time yet.")
 
-    def test_one_repository_and_no_failures(self):
-        metrics = delivery_metrics({"days": 90, "repos": [repo(1, [0.25])], "skipped": []})
-        self.assertTrue(metrics["deployFrequency"][2].startswith("In your one repository, it released 0.1 times"))
-        self.assertIn("15 minutes", metrics["leadTime"][2])
-        self.assertEqual(metrics["changeFailure"][:2], (1, 0.0))
-        self.assertIn("0 of 1 release was followed", metrics["changeFailure"][2])
-        self.assertEqual(metrics["timeToRestore"][:2], (0, None))
-        self.assertIn("nothing to restore", metrics["timeToRestore"][2])
-
-    def test_repositories_that_released_nothing_release_none_a_week(self):
-        metrics = delivery_metrics({"days": 90, "repos": [repo(0), repo(0)], "skipped": []})
-        self.assertEqual(metrics["deployFrequency"][:2], (2, 0.0), "a real answer, so the level is Basic, not 'not enough data'")
-        self.assertIn("No merges or commits reached main", metrics["deployFrequency"][2])
+    def test_nothing_released_is_a_real_answer(self):
+        metrics = project_metrics(reading(0))
+        self.assertEqual(metrics["deployFrequency"][:2], (1, 0.0), "the level is Basic, not 'not enough data'")
         for name in ("leadTime", "changeFailure", "timeToRestore"):
             self.assertEqual(metrics[name][:2], (0, None))
 
-    def test_nothing_to_measure(self):
-        for data in ({"days": 90, "repos": [], "skipped": []}, {}):
-            with self.subTest(data):
-                metrics = delivery_metrics(data)
-                self.assertEqual(set(metrics), {"deployFrequency", "leadTime", "changeFailure", "timeToRestore"})
-                for instances, value, why in metrics.values():
-                    self.assertEqual((instances, value), (0, None))
-                    self.assertTrue(why.endswith("."))
+    def test_no_failures_and_no_lead_time(self):
+        metrics = project_metrics(reading(3))
+        self.assertEqual(metrics["leadTime"][:2], (0, None))
+        self.assertIn("straight on the branch", metrics["leadTime"][2])
+        self.assertEqual(metrics["changeFailure"][:2], (3, 0.0))
+        self.assertIn("nothing to restore", metrics["timeToRestore"][2])
 
-    def test_durations_read_naturally(self):
-        self.assertEqual([duration(hours) for hours in (0.01, 1, 2.46, 12.4, 48, 60, 24 * 12.4)],
-                         ["1 minute", "1 hour", "2.5 hours", "12 hours", "48 hours", "2.5 days", "12 days"])
+    def test_phrases_for_every_release_answer(self):
+        self.assertEqual(releases_phrase({"release": "branch", "branch": "production"}), "pushes to the production branch")
+        self.assertEqual(releases_phrase({"release": "githubRelease"}), "GitHub releases")
+        self.assertEqual(releases_phrase({"release": "githubDeployment", "environment": "prod"}), "successful GitHub deployments to prod")
+
+    def test_times_read_as_the_now_column_does(self):
+        metrics = project_metrics(reading(9, [48.4, 48.4, 48.4], 1, [0.5]))
+        self.assertIn(" 48 hours after", metrics["leadTime"][2], "the same as 'Now', never '2 days'")
+        self.assertIn(" 0.5 hours later", metrics["timeToRestore"][2])
 
 
-@unittest.skipUnless(shutil.which("git"), "git is not installed")
+class Remotes(unittest.TestCase):
+    def test_github_remotes_in_every_form(self):
+        for url in ("https://github.com/acme/shop.git", "https://token@github.com/acme/shop", "git@github.com:acme/shop.git",
+                    "ssh://git@github.com:22/acme/shop.git", "https://github.com/acme/shop/"):
+            with self.subTest(url):
+                self.assertEqual(github.parse_remote(url), github.Target("github.com", "acme", "shop"))
+        self.assertEqual(github.parse_remote("git@github.example.com:team/app.git"), github.Target("github.example.com", "team", "app"))
+        for url in ("https://gitlab.com/acme/shop.git", "/srv/git/shop.git", "https://github.com/acme/sh op", "https://github.com/-x;rm/shop"):
+            with self.subTest(url):
+                self.assertIsNone(github.parse_remote(url))
+
+    def test_github_errors_say_what_went_wrong(self):
+        target = github.Target("github.com", "acme", "shop")
+        for answer, expected in (('{"message":"Not Found","status":"404"}', "GitHub has no acme/shop that your gh account can see"),
+                                 ('{"message":"Bad credentials","status":"401"}', "your gh account has no access to acme/shop, or hit GitHub's rate limit"),
+                                 ("", f"{github.FAILED} for acme/shop")):
+            with self.subTest(answer):
+                hub = github.GitHub(lambda command, limit: (False, answer))
+                self.assertIsNone(hub.releases(target))
+                self.assertEqual(hub.last_problem, expected)
+        hub = github.GitHub(lambda command, limit: (True, "not json\n"))
+        self.assertIsNone(hub.incidents(target, "incident", 0, NOW))
+        self.assertEqual(hub.last_problem, f"{github.FAILED} for acme/shop", "an answer gh got but can't be read")
+
+    def test_times_from_github(self):
+        self.assertEqual(github.seconds("2026-12-01T00:00:00Z"), NOW - 9 * HOUR)
+        self.assertIsNone(github.seconds("yesterday"))
+        self.assertIsNone(github.seconds(None))
+
+
+GIT = shutil.which("git")
+
+
+@unittest.skipUnless(GIT, "git is not installed")
 class RealGit(unittest.TestCase):
-    def git(self, *args, when=None):
+    """Real repositories with commits at chosen times."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="usage-coach-dora-")
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.repo = os.path.join(self.folder, "shop")
+        os.mkdir(self.repo)
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *args, when=None, authored=None, email="test@example.com"):
         env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "HOME": self.folder}
         if when is not None:
-            stamp = f"@{when} +0000"
-            env.update(GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
-        subprocess.run(["git", "-C", self.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com",
-                        "-c", "commit.gpgsign=false", *args], check=True, env=env, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL)
+            env.update(GIT_AUTHOR_DATE=f"@{authored if authored is not None else when} +0000", GIT_COMMITTER_DATE=f"@{when} +0000")
+        return subprocess.run(["git", "-C", self.repo, "-c", "user.name=Test", "-c", f"user.email={email}", "-c", "commit.gpgsign=false",
+                               "-c", "tag.gpgsign=false", *args], check=True, env=env, capture_output=True, encoding="utf-8").stdout.strip()
 
-    def test_end_to_end(self):
-        with tempfile.TemporaryDirectory(prefix="usage-coach-git-") as folder:
-            self.folder = folder
-            self.repo = os.path.join(folder, "shop")
-            os.mkdir(self.repo)
-            self.git("init", "-q", "-b", "main")
-            start = NOW - 30 * DAY_S
-            self.git("commit", "-q", "--allow-empty", "-m", "Add cart", when=start - 2 * HOUR)  # authored = committed
-            self.git("checkout", "-q", "-b", "feature")
-            self.git("commit", "-q", "--allow-empty", "-m", "Start checkout", when=start)
-            self.git("commit", "-q", "--allow-empty", "-m", "Finish checkout", when=start + DAY_S)
-            self.git("checkout", "-q", "main")
-            self.git("merge", "-q", "--no-ff", "feature", "-m", "Merge branch 'feature'", when=start + 2 * DAY_S)
-            self.git("commit", "-q", "--allow-empty", "-m", 'Revert "Finish checkout"', when=start + 4 * DAY_S)
-            self.git("commit", "-q", "--allow-empty", "-m", "Old work", when=NOW - 100 * DAY_S)  # outside the period, and out of order
+    def commit(self, message, when, authored=None, email="test@example.com", file=None):
+        if file:
+            with open(os.path.join(self.repo, file), "a", encoding="utf-8") as handle:
+                handle.write(message + "\n")
+            self.git("add", file)
+        self.git("commit", "-q", "--allow-empty", "-m", message, when=when, authored=authored, email=email)
+        return self.git("rev-parse", "HEAD")
 
-            result = read_delivery([self.repo, os.path.join(folder, "missing")], UNTIL)
-            json.dumps(result)
-            self.assertEqual(result["skipped"], [{"name": "missing", "why": NOT_A_REPO}])
-            repo = result["repos"][0]
-            self.assertEqual((repo["name"], repo["branch"], repo["releases"]), ("shop", "main", 3))
-            self.assertEqual(repo["leadHours"], [48.0], "only the merge")
-            self.assertEqual((repo["failed"], repo["restoreHours"]), (1, [48.0]))
-            self.assertNotIn("checkout", json.dumps(result))
+    def merge(self, branch, start, end, merged):
+        self.git("checkout", "-q", "-b", branch)
+        self.commit(f"Start {branch}", start)
+        self.commit(f"Finish {branch}", end)
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", branch, "-m", f"Merge branch '{branch}'", when=merged)
+
+    def measure(self, setup, runner=run, hub=None, work=None):
+        result = measure_project(self.repo, {"failure": "revert", "restore": "fix", **setup}, UNTIL, runner, hub, work)
+        json.dumps(result)
+        return result
+
+    def test_merges_to_main(self):
+        start = NOW - 30 * DAY_S
+        self.commit("Add cart", start - 2 * HOUR)  # written and committed at once: no lead time
+        self.merge("checkout", start, start + DAY_S, start + 2 * DAY_S)
+        self.commit('Revert "Finish checkout"', start + 4 * DAY_S)
+        self.commit("Old work", NOW - 100 * DAY_S)  # outside the period, and out of order
+        result = self.measure({"release": "merge", "branch": "main"})
+        self.assertEqual((result["releases"], result["leadHours"], result["failed"], result["restoreHours"]), (3, [48.0], 1, [48.0]))
+        self.assertIsNone(result["githubNote"])
+        self.assertNotIn("checkout", json.dumps(result).lower(), "no commit subject leaves the module")
+
+    def test_a_deploy_branch(self):
+        self.commit("Base", NOW - 20 * DAY_S)
+        self.git("branch", "production")
+        self.commit("Only on main", NOW - 10 * DAY_S)
+        self.assertEqual(self.measure({"release": "branch", "branch": "production"})["releases"], 1)
+        self.assertEqual(self.measure({"release": "branch", "branch": "origin/production"})["releases"], 1, "origin/ is accepted")
+        self.assertEqual(self.measure({"release": "branch", "branch": "staging"}), {"name": "shop", "skipped": NO_BRANCH})
+
+    def test_version_tags(self):
+        self.commit("First", NOW - 120 * DAY_S)
+        self.git("tag", "v1.0")  # before the period: marks where the first release in it begins
+        self.commit("Login", NOW - 20 * DAY_S, authored=NOW - 22 * DAY_S)
+        self.git("tag", "-a", "v1.1", "-m", "v1.1", when=NOW - 19 * DAY_S)
+        self.commit('Revert "Login"', NOW - 18 * DAY_S)
+        self.git("tag", "-a", "v1.2", "-m", "v1.2", when=NOW - 17 * DAY_S)
+        self.git("tag", "nightly-1")  # another pattern
+        result = self.measure({"release": "tag", "tagPattern": "v*"})
+        self.assertEqual((result["releases"], result["failed"]), (2, 1))
+        self.assertEqual(result["leadHours"], [72.0, 24.0], "from when the shipped work was written to the tag")
+        self.assertEqual(result["restoreHours"], [24.0], "the revert was committed a day after v1.1")
+        self.assertEqual(self.measure({"release": "tag", "tagPattern": "v*", "restore": "nextRelease"})["restoreHours"], [48.0])
+
+    def test_failure_answers_on_real_history(self):
+        self.commit("Ship pricing", NOW - 10 * DAY_S)
+        self.commit("Rollback pricing", NOW - 9 * DAY_S)
+        self.assertEqual(self.measure({"release": "merge", "branch": "main"})["failed"], 0, "not a revert or hotfix")
+        self.assertEqual(self.measure({"release": "merge", "branch": "main", "failure": "keywords", "keywords": ["rollback"]})["failed"], 1)
+
+    def test_not_deployed_or_not_a_repository(self):
+        self.assertEqual(self.measure({"release": "none"}), {"name": "shop", "skipped": "you said this project is not deployed"})
+        result = measure_project(os.path.join(self.folder, "missing"), {"release": "merge"}, UNTIL)
+        self.assertEqual(result, {"name": "missing", "skipped": NOT_A_REPO})
+
+    def test_github_falls_back_to_git_when_there_is_no_github_remote(self):
+        self.commit("v", NOW - 5 * DAY_S)
+        self.git("tag", "v2.0")
+        result = self.measure({"release": "githubRelease", "failure": "incidentLabel", "incidentLabel": "incident"})
+        self.assertEqual(result["githubNote"], github.NO_REMOTE)
+        self.assertEqual((result["used"]["release"], result["used"]["tagPattern"], result["used"]["failure"]), ("tag", "*", "revert"))
+        self.assertEqual(result["releases"], 1)
+
+    # ---------- Your releases, with and without Claude ----------
+
+    def split(self, work=None, setup=None):
+        result = self.measure(setup or {"release": "merge", "branch": "main"}, work=work)
+        return {group: result["you"][group]["releases"] for group in ("withClaude", "withoutClaude")}, result
+
+    def test_without_an_email_nothing_is_yours(self):
+        self.commit("One", NOW - 5 * DAY_S)
+
+        def no_email(command, limit):  # as if neither the repository nor the person's own git settings set one
+            return (False, "") if command[3:5] == ["config", "user.email"] else run(command, limit)
+
+        result = self.measure({"release": "merge", "branch": "main"}, runner=no_email)
+        self.assertEqual((result["you"], result["youNote"]), (None, NO_EMAIL))
+        self.assertEqual(result["releases"], 1, "the team numbers don't need it")
+
+    def test_the_three_signs_of_claude(self):
+        self.git("config", "user.email", "Test@Example.com")  # compared without case
+        self.commit("By hand", NOW - 30 * DAY_S)
+        self.commit("Claude's co-author line\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", NOW - 25 * DAY_S)
+        self.commit("Claude committed in a chat", NOW - 20 * DAY_S)
+        self.commit("You committed what Claude changed", NOW - 15 * DAY_S, file="cart.py")
+        self.commit("You committed a file Claude changed long before", NOW - 10 * DAY_S, file="old.py")
+        self.commit("A teammate, with Claude", NOW - 5 * DAY_S, email="someone@example.com")
+        work = ClaudeWork(commits=(NOW - 20 * DAY_S + 90,), edits={"cart.py": (NOW - 15 * DAY_S - 3 * HOUR,), "old.py": (NOW - 12 * DAY_S,)})
+        counts, result = self.split(work)
+        self.assertEqual(counts, {"withClaude": 2 + 1, "withoutClaude": 2}, "co-author line, Claude's commit and Claude's file; by hand and the old file")
+        self.assertEqual(result["releases"], 6, "the teammate's release is the team's only")
+        self.assertNotIn("example.com", json.dumps(result).lower(), "no email leaves the module")
+        self.assertNotIn("cart.py", json.dumps(result))
+        counts, _ = self.split(ClaudeWork())
+        self.assertEqual(counts, {"withClaude": 1, "withoutClaude": 4}, "without the logs, only the co-author line is left")
+
+    def test_a_rebased_commit_keeps_its_written_time(self):
+        self.git("config", "user.email", "test@example.com")
+        self.commit("Rebased onto main a week later", NOW - 10 * DAY_S, authored=NOW - 17 * DAY_S)
+        counts, _ = self.split(ClaudeWork(commits=(NOW - 17 * DAY_S + 30,)))
+        self.assertEqual(counts, {"withClaude": 1, "withoutClaude": 0})
+        counts, _ = self.split(ClaudeWork(commits=(NOW - 17 * DAY_S + 300,)))
+        self.assertEqual(counts, {"withClaude": 0, "withoutClaude": 1}, "5 minutes apart is another commit")
+
+    def test_a_merge_is_yours_with_claude_through_its_branch(self):
+        self.git("config", "user.email", "test@example.com")
+        self.commit("Base", NOW - 40 * DAY_S, email="someone@example.com")
+        self.git("checkout", "-q", "-b", "feature")
+        self.commit("Work\n\nCo-authored-by: Claude <noreply@anthropic.com>", NOW - 12 * DAY_S)
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "feature", "-m", "Merge branch 'feature'", when=NOW - 10 * DAY_S, email="someone@example.com")
+        counts, _ = self.split()
+        self.assertEqual(counts, {"withClaude": 1, "withoutClaude": 0})
+
+    def test_failures_and_lead_times_follow_their_release(self):
+        self.git("config", "user.email", "test@example.com")
+        self.commit("Claude's change\n\nCo-Authored-By: Claude <noreply@anthropic.com>", NOW - 20 * DAY_S, authored=NOW - 21 * DAY_S)
+        self.commit('Revert "Claude\'s change"', NOW - 19 * DAY_S)
+        self.commit("Mine", NOW - 10 * DAY_S, authored=NOW - 13 * DAY_S)
+        _, result = self.split()
+        helped, alone = result["you"]["withClaude"], result["you"]["withoutClaude"]
+        self.assertEqual((helped["releases"], helped["failed"], helped["leadHours"], helped["restoreHours"]), (1, 1, [24.0], [24.0]))
+        self.assertEqual((alone["releases"], alone["failed"], alone["leadHours"]), (2, 0, [72.0]), "the revert itself is yours, without Claude")
+        self.assertEqual((result["releases"], result["failed"]), (3, 1))
+
+    def test_tags_are_split_by_what_they_shipped(self):
+        self.git("config", "user.email", "test@example.com")
+        self.commit("First", NOW - 120 * DAY_S)
+        self.git("tag", "v1")
+        self.commit("Claude\n\nCo-Authored-By: Claude <noreply@anthropic.com>", NOW - 20 * DAY_S)
+        self.commit("Teammate", NOW - 19 * DAY_S, email="someone@example.com")
+        self.git("tag", "v2")
+        self.commit("Teammate again", NOW - 10 * DAY_S, email="someone@example.com")
+        self.git("tag", "v3")
+        counts, result = self.split(setup={"release": "tag", "tagPattern": "v*"})
+        self.assertEqual(counts, {"withClaude": 1, "withoutClaude": 0})
+        self.assertEqual(result["releases"], 2)
+
+    def test_claude_work_round_trips_and_ignores_junk(self):
+        work = ClaudeWork((5, 1), {"a.py": (3,)})
+        self.assertEqual(ClaudeWork.from_json(json.loads(json.dumps(work.to_json()))), ClaudeWork((1, 5), {"a.py": (3,)}))
+        self.assertEqual(ClaudeWork.from_json({"commits": ["x", True, 2], "edits": {"b": [], 7: [1], "c": ["no"]}}), ClaudeWork((2,), {}))
+        self.assertEqual(ClaudeWork.from_json(None), ClaudeWork())
+
+    # ---------- GitHub through a fake gh ----------
+
+    def github_runner(self, answers, signed_in=True):
+        """Real git; gh answers from `answers`, keyed by the API path. Records every gh call."""
+        calls = []
+
+        def runner(command, limit):
+            if command[0] != "gh":
+                return run(command, limit)
+            calls.append(command)
+            if command[1:] == ["--version"]:
+                return True, "gh version 2.60.0\n"
+            if command[1:3] == ["auth", "status"]:
+                return signed_in, ""
+            self.assertEqual(command[1:6], ["api", "--hostname", "github.com", "-X", "GET"], "read-only calls only")
+            path = next(arg for arg in command[6:] if arg.startswith("repos/"))
+            answer = answers.get(path)
+            if answer is None:
+                return False, ""
+            return True, "".join(json.dumps(row) + "\n" for row in answer) if isinstance(answer, list) else answer
+
+        return runner, calls
+
+    def test_github_releases(self):
+        self.git("remote", "add", "origin", "git@github.com:acme/shop.git")
+        self.commit("Old", NOW - 120 * DAY_S)
+        self.git("tag", "v1.0")
+        self.commit("Search", NOW - 12 * DAY_S, authored=NOW - 14 * DAY_S)
+        self.git("tag", "v1.1")
+        runner, calls = self.github_runner({"repos/acme/shop/releases": [
+            {"tag": "v1.0", "at": "2026-08-01T00:00:00Z"}, {"tag": "v1.1", "at": "2026-11-20T09:00:00Z"},
+            {"tag": "v1.2-not-fetched", "at": "2026-11-25T09:00:00Z"}]})
+        result = self.measure({"release": "githubRelease"}, runner)
+        self.assertIsNone(result["githubNote"])
+        self.assertEqual(result["releases"], 2, "a release whose tag isn't fetched still counts")
+        self.assertEqual(result["leadHours"], [72.0], "from when the work was written to the published release")
+        self.assertTrue(all("--hostname" in call for call in calls if call[1] == "api"))
+
+    def test_github_deployments_with_their_status(self):
+        self.git("remote", "add", "origin", "https://github.com/acme/shop.git")
+        first = self.commit("One", NOW - 40 * DAY_S)
+        second = self.commit("Two", NOW - 10 * DAY_S, authored=NOW - 11 * DAY_S)
+        runner, calls = self.github_runner({
+            "repos/acme/shop/deployments": [{"id": 1, "sha": first, "at": "2026-10-22T09:00:00Z"},
+                                            {"id": 2, "sha": second, "at": "2026-11-21T09:00:00Z"},
+                                            {"id": 3, "sha": "f" * 40, "at": "2026-11-22T09:00:00Z"}],
+            "repos/acme/shop/deployments/1/statuses": "success\n", "repos/acme/shop/deployments/2/statuses": "success\n",
+            "repos/acme/shop/deployments/3/statuses": "failure\n"})
+        result = self.measure({"release": "githubDeployment", "environment": "production", "branch": "main"}, runner)
+        self.assertIsNone(result["githubNote"])
+        self.assertEqual(result["releases"], 2, "the failed deployment doesn't count")
+        listing = next(call for call in calls if "repos/acme/shop/deployments" in call)
+        self.assertIn("environment=production", listing)
+
+    def test_incident_issues(self):
+        self.git("remote", "add", "origin", "https://github.com/acme/shop.git")
+        self.commit("One", NOW - 10 * DAY_S)  # 21 November 2026, 09:00 UTC
+        runner, calls = self.github_runner({"repos/acme/shop/issues": [
+            {"opened": "2026-11-21T11:00:00Z", "closed": "2026-11-21T15:00:00Z"}, {"opened": "2026-05-01T00:00:00Z", "closed": None}]})
+        result = self.measure({"release": "merge", "branch": "main", "failure": "incidentLabel", "incidentLabel": "sev 1"}, runner)
+        self.assertEqual((result["failed"], result["restoreHours"]), (1, [6.0]))
+        issues = next(call for call in calls if "repos/acme/shop/issues" in call)
+        self.assertIn("labels=sev 1", issues, "the label goes as one argument, with no shell")
+
+    def test_gh_signed_out_or_failing_falls_back_to_git(self):
+        self.git("remote", "add", "origin", "https://github.com/acme/shop.git")
+        self.commit("One", NOW - 10 * DAY_S)
+        self.git("branch", "production")
+        runner, _ = self.github_runner({}, signed_in=False)
+        result = self.measure({"release": "githubDeployment", "environment": "production", "branch": "production"}, runner)
+        self.assertEqual(result["githubNote"], "gh is not signed in to github.com")
+        self.assertEqual((result["used"]["release"], result["releases"]), ("branch", 1))
+        runner, _ = self.github_runner({"repos/acme/shop/releases": "not json\n"})
+        result = self.measure({"release": "githubRelease"}, runner)
+        self.assertEqual(result["githubNote"], f"{github.FAILED} for acme/shop")
+        self.assertEqual(result["used"]["release"], "tag")
+
+    def test_gh_is_checked_once_for_each_host(self):
+        self.git("remote", "add", "origin", "https://github.com/acme/shop.git")
+        runner, calls = self.github_runner({"repos/acme/shop/releases": []})
+        hub = github.GitHub(runner)
+        for _ in range(3):
+            self.measure({"release": "githubRelease"}, runner, hub)
+        self.assertEqual(sum(1 for call in calls if call[1:3] == ["auth", "status"]), 1)
 
 
 if __name__ == "__main__":

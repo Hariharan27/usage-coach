@@ -9,7 +9,6 @@ from datetime import datetime
 from typing import Any
 
 from .activity import COMPACT, HEADLESS, PLAN, SKILLS, SUBAGENTS, WORKTREES, is_top_model, model_label
-from .delivery import delivery_metrics
 from .goals import CARDS, METRICS, Metric, card_level, goal_for, level_for, progress_for, round_half_up
 from .logs import Session, is_inside, is_list
 from .redact import snippet
@@ -81,7 +80,7 @@ class Analysis:
 
     @property
     def cards(self) -> list[dict[str, Any]]:
-        """The 9 cards in report order, each with the level of its metrics put together."""
+        """The 8 cards in report order, each with the level of its metrics put together."""
         return [card_level(card, [result.level for result in self.results if result.metric.group == card.name]) for card in CARDS]
 
     @property
@@ -1155,17 +1154,10 @@ def _memory_health(sessions: list[Session], setup: Setup, by_turn: dict[str, Ite
                              [file_found(file, found) for file, found in problem.values()])}
 
 
-def _delivery(data: dict[str, Any] | None) -> dict[str, Counted]:
-    """The four DORA metrics. Without git data they have no number, so the card shows that there was not enough data."""
-    if data is None:
-        return {metric: (0, None, 0, "", []) for metric in ("deployFrequency", "leadTime", "changeFailure", "timeToRestore")}
-    return {metric: (count, value, SETUP_SHARE, why, []) for metric, (count, value, why) in delivery_metrics(data).items()}
-
-
 def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: list[dict[str, Any]], previous: dict[str, Any] | None = None,
-            setup: Setup | None = None, delivery: dict[str, Any] | None = None) -> Analysis:
+            setup: Setup | None = None) -> Analysis:
     """`previous` holds last month's number and target for each metric, if there was one. `setup` is how Claude Code is set up.
-    `delivery` is what read_delivery found in git; None when git was not read."""
+    Delivery (DORA) is not part of this analysis: /usage-coach:dora measures it for each git project."""
     previous = previous or {}
     by_turn = {item.turn.id: item for chat in chats for item in chat.items}
     sessions = list(dict.fromkeys(chat.session for chat in chats))
@@ -1178,7 +1170,7 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
              **_memory_coverage(sessions, projects, by_turn), "repeatedInstructions": _told_again("rule", repeated["rule"], total, projects),
              "repeatedMistakes": _told_again("mistake", repeated["mistake"], total, projects),
              "pastedProcedures": _told_again("routine", repeated["routine"], total, projects),
-             **_memory_health(sessions, setup, by_turn), **_delivery(delivery)}
+             **_memory_health(sessions, setup, by_turn)}
 
     def evidence_for(metric: Metric) -> list[Evidence]:
         if metric.id == "secretFiles":

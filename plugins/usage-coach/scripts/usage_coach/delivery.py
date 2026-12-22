@@ -1,17 +1,22 @@
-"""Measures the four DORA delivery metrics from local git history. Reads only; never fetches or writes.
+"""Measures the four DORA delivery metrics for one git project, by the rules the person chose for it. Reads only.
 
-Every merge or commit on a repository's main branch counts as a release. Only dates and counts leave this
-module: commit messages, names and email addresses are never returned.
+What counts as a release, a failure and a restore comes from the project's setup (see dora_config.py). Git is read with
+read-only commands; GitHub, when chosen, through github.py. Only dates and counts leave this module: commit messages,
+issue titles, names and email addresses are looked at in memory and never returned.
 """
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import statistics
-from dataclasses import dataclass
-from typing import Any, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Sequence
 
+from . import github, pipeline
+from .goals import number_text
 from .insights import Runner, run
+from .jenkins import DEPLOYED_THEN_BROKE, MAX_STAGE_CALLS, Jenkins
 
 DELIVERY_DAYS = 90
 FAILURE_WINDOW_DAYS = 7
@@ -19,54 +24,140 @@ GIT_LIMIT_SECONDS = 20
 DAY_SECONDS = 24 * 60 * 60
 HOUR_SECONDS = 60 * 60
 SAME_TIME_SECONDS = 60  # written and committed within a minute: the commit doesn't show when its work began
+CLAUDE_COMMIT_SECONDS = 120  # a commit this close to one Claude made in a chat is that commit
+CLAUDE_EDIT_SECONDS = DAY_SECONDS  # a commit of yours touching a file Claude changed this long before was helped by Claude
+SPLIT_MINIMUM = 3  # releases a "you" column needs before it shows numbers
 WEEKS = DELIVERY_DAYS / 7
+DEPLOY_TOOLS = ("githubDeployment", "githubActions", "jenkins")  # answers read from a deploy tool's run history
+PRODUCTION = frozenset({"production", "prod", "prd", "live"})
 # origin/HEAD comes first and is read separately; these are tried in order when it is missing.
 MAIN_REFS = ("refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master")
 _SEPARATOR = "\x1f"
+_SHA = re.compile(r"[0-9a-f]{4,64}")
 # "hotfixes" counts too; "fix" alone and words like "photofix" do not.
 _HOTFIX = re.compile(r"\bhotfix(?:es)?\b", re.IGNORECASE)
+# The branch a merge commit brought in, as git and GitHub write it.
+_MERGED_BRANCH = re.compile(r"^Merge (?:pull request #\d+ from [^/\s]+/(?P<pr>\S+)|(?:remote-tracking )?branch '(?P<branch>[^']+)')")
 
 NOT_A_REPO = "not a git repository"
 NO_MAIN = "no main branch"
+NO_BRANCH = "the production branch was not found"
 NO_BRANCHES = "git could not list the branches"
+NO_TAGS = "git could not list the tags"
 NO_HISTORY = "git could not read the history"
-NO_MERGE = "git could not read the commits of a merge"
+NO_RANGE = "git could not read the commits of a release"
+
+
+class GitFailed(Exception):
+    """A git call failed; the message is the note shown for the skipped project."""
 
 
 @dataclass(frozen=True)
 class Release:
+    """One release to production. Times are in seconds.
+
+    `started` is when the earliest work it shipped was written, or None when that can't be known. `fix_at` is when the
+    first fix it shipped was committed, or None when it shipped no fix."""
+    at: int
+    started: int | None
+    fix_at: int | None
+    mine: bool = False  # it shipped a commit of yours
+    with_claude: bool = False  # it shipped a commit of yours that Claude helped with
+    broken: bool = False  # it deployed, then a later step of the same run failed: a failed deployment
+    recovered_at: int | None = None  # for a broken release, when the next good deploy finished
+
+    @property
+    def fix(self) -> bool:
+        return self.fix_at is not None
+
+
+@dataclass(frozen=True)
+class Commit:
+    sha: str
     parents: tuple[str, ...]
-    committed: int  # seconds
-    authored: int  # seconds
-    fix: bool
+    committed: int
+    authored: int
+    subject: str  # only looked at here, never kept
+    email: str = ""  # the author's, only compared here, never kept
+    claude_line: bool = False  # the message has a Co-Authored-By: Claude line
 
 
-class _GitFailed(Exception):
-    """A git call failed; the message is the note shown for the skipped repository."""
+@dataclass(frozen=True)
+class ClaudeWork:
+    """What Claude did in one repository in the person's chats, from the logs: when it committed, and which files
+    (relative to the repository) it changed when. Times in seconds."""
+    commits: tuple[int, ...] = ()
+    edits: dict[str, tuple[int, ...]] = field(default_factory=dict)
+
+    @classmethod
+    def from_json(cls, data: Any) -> ClaudeWork:
+        """Never raises: anything unexpected is left out."""
+        if not isinstance(data, dict):
+            return cls()
+        def times(values: Any) -> tuple[int, ...]:
+            return tuple(sorted(value for value in values if isinstance(value, int) and not isinstance(value, bool))) if isinstance(values, list) else ()
+        edits = data.get("edits") if isinstance(data.get("edits"), dict) else {}
+        return cls(times(data.get("commits")), {path: times(at) for path, at in edits.items() if isinstance(path, str) and times(at)})
+
+    def to_json(self) -> dict[str, Any]:
+        return {"commits": list(self.commits), "edits": {path: list(at) for path, at in self.edits.items()}}
+
+
+# ---------- What counts as a fix ----------
+
+def merged_branch(subject: str) -> str | None:
+    """The branch a merge commit brought in, from its subject, or None."""
+    match = _MERGED_BRANCH.match(subject.strip())
+    if not match:
+        return None
+    branch = match["pr"] or match["branch"]
+    return branch[len("origin/"):] if branch.startswith("origin/") else branch
 
 
 def is_fix(subject: str) -> bool:
-    """A revert or a hotfix. The subject is only looked at here and never kept."""
-    return subject.lstrip().lower().startswith("revert") or bool(_HOTFIX.search(subject))
+    """A revert or a hotfix, including a merge of a revert branch such as GitHub's "revert-12-login"."""
+    text = subject.lstrip()
+    branch = merged_branch(text) or ""
+    return text.lower().startswith("revert") or bool(_HOTFIX.search(text)) or branch.lower().startswith("revert-")
 
+
+def fix_rule(setup: dict[str, Any]) -> Callable[[str], bool]:
+    """Whether a commit subject is a fix, by the project's failure answer. Incidents come from GitHub, not commits."""
+    failure = setup.get("failure")
+    if failure == "hotfixBranch":
+        prefix = str(setup.get("hotfixPrefix") or "hotfix/").lower()
+        return lambda subject: (merged_branch(subject) or "").lower().startswith(prefix)
+    if failure == "keywords":
+        words = [re.compile(rf"(?<!\w){re.escape(word)}(?!\w)", re.IGNORECASE) for word in setup.get("keywords") or []]
+        return lambda subject: any(word.search(subject) for word in words)
+    if failure == "incidentLabel":
+        return lambda subject: False
+    return is_fix
+
+
+# ---------- Reading git ----------
 
 def _git(runner: Runner, repo: str, *args: str) -> tuple[bool, str]:
     return runner(["git", "-C", repo, *args], GIT_LIMIT_SECONDS)
 
 
-def _short(ref: str) -> str:
+def short_ref(ref: str) -> str:
     for prefix in ("refs/remotes/", "refs/heads/"):
         if ref.startswith(prefix):
             return ref[len(prefix):]
     return ref
 
 
-def main_branch(repo: str, runner: Runner) -> str | None:
-    """The full ref name of the main branch, or None. Raises _GitFailed when the branches cannot be listed."""
+def _refs(repo: str, runner: Runner) -> set[str]:
     ok, output = _git(runner, repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin", "refs/heads")
     if not ok:
-        raise _GitFailed(NO_BRANCHES)
-    existing = {line.strip() for line in output.splitlines() if line.strip()}
+        raise GitFailed(NO_BRANCHES)
+    return {line.strip() for line in output.splitlines() if line.strip()}
+
+
+def main_branch(repo: str, runner: Runner) -> str | None:
+    """The full ref name of the main branch, or None. Raises GitFailed when the branches cannot be listed."""
+    existing = _refs(repo, runner)
     ok, output = _git(runner, repo, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
     target = output.strip() if ok else ""
     if target and target in existing:
@@ -74,65 +165,198 @@ def main_branch(repo: str, runner: Runner) -> str | None:
     return next((ref for ref in MAIN_REFS if ref in existing), None)
 
 
-def _parse_line(line: str) -> tuple[tuple[str, ...], int, int, str] | None:
-    parts = line.split(_SEPARATOR)
-    if len(parts) != 5 or not re.fullmatch(r"[0-9a-f]{4,64}", parts[0]):
+def branch_ref(repo: str, name: str, runner: Runner) -> str | None:
+    """The full ref of a branch the person named, such as "main" or "production": the remote's copy first."""
+    existing = _refs(repo, runner)
+    name = name.strip()
+    if name.startswith("origin/"):
+        name = name[len("origin/"):]
+    return next((ref for ref in (f"refs/remotes/origin/{name}", f"refs/heads/{name}") if ref in existing), None)
+
+
+def _parse_line(line: str) -> Commit | None:
+    parts = line.split(_SEPARATOR, 6)
+    if len(parts) != 7 or not _SHA.fullmatch(parts[0]):
         return None
     parents = tuple(parts[1].split())
-    if not all(re.fullmatch(r"[0-9a-f]{4,64}", parent) for parent in parents):
+    if not all(_SHA.fullmatch(parent) for parent in parents):
         return None
     try:
         committed, authored = int(parts[2]), int(parts[3])
     except ValueError:
         return None
-    return parents, committed, authored, parts[4]
+    claude_line = any("claude" in value.lower() for value in parts[5].split("\x1e"))
+    return Commit(parts[0], parents, committed, authored, parts[6], parts[4].strip().lower(), claude_line)
 
 
-def read_releases(repo: str, ref: str, since: int, until: int, runner: Runner) -> list[Release]:
-    """First-parent commits on `ref` committed in [since, until] (seconds), oldest first."""
-    # No --since: git stops walking at the first commit older than it, so a commit with a skewed or rewritten
-    # date would hide every release behind it. The period is applied below instead.
-    ok, output = _git(runner, repo, "log", ref, "--first-parent", "--no-color",
-                      "--format=%H%x1f%P%x1f%ct%x1f%at%x1f%s", "--")
+def _log(repo: str, runner: Runner, *revisions: str, first_parent: bool = True) -> list[Commit]:
+    """Commits reachable from `revisions`, newest first. Raises GitFailed."""
+    # No --since: git stops walking at the first commit older than it, so a commit with a skewed or rewritten date would
+    # hide every release behind it. Periods are applied by the callers instead.
+    options = ["--first-parent"] if first_parent else []
+    ok, output = _git(runner, repo, "log", *options, "--no-color", "--format=%H%x1f%P%x1f%ct%x1f%at%x1f%ae%x1f%(trailers:key=Co-authored-by,valueonly,separator=%x1e)%x1f%s", *revisions, "--")
     if not ok:
-        raise _GitFailed(NO_HISTORY)
-    releases = []
-    for line in output.splitlines():
-        parsed = _parse_line(line)
-        if parsed is None:
+        raise GitFailed(NO_HISTORY if len(revisions) == 1 else NO_RANGE)
+    return [commit for commit in map(_parse_line, output.splitlines()) if commit is not None]
+
+
+class Attribution:
+    """Which commits are the person's, and which of those Claude helped with. Without an email nothing is theirs."""
+
+    def __init__(self, repo: str, email: str, work: ClaudeWork, runner: Runner) -> None:
+        self.repo, self.email, self.work, self.runner = repo, email.strip().lower(), work, runner
+
+    def mark(self, commits: Sequence[Commit]) -> tuple[bool, bool]:
+        """(any commit is yours, any of yours was helped by Claude)."""
+        mine = [commit for commit in commits if self.email and commit.email == self.email]
+        return bool(mine), any(self.assisted(commit) for commit in mine)
+
+    def assisted(self, commit: Commit) -> bool:
+        # A rebase or cherry-pick gives a commit a new commit time but keeps when it was written, so either time matches.
+        if commit.claude_line or any(min(abs(commit.committed - at), abs(commit.authored - at)) <= CLAUDE_COMMIT_SECONDS for at in self.work.commits):
+            return True
+        recent = {path for path, times in self.work.edits.items()
+                  if any(0 <= commit.committed - at <= CLAUDE_EDIT_SECONDS for at in times)}
+        return bool(recent) and bool(recent & self._files(commit))
+
+    def _files(self, commit: Commit) -> set[str]:
+        if len(commit.parents) >= 2:  # a merge's own changes are its branch's commits, marked one by one
+            return set()
+        ok, output = _git(self.runner, self.repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "--root", commit.sha)
+        return {line.strip() for line in output.splitlines() if line.strip()} if ok else set()
+
+
+def _marked(attribution: Attribution | None, commits: Sequence[Commit]) -> tuple[bool, bool]:
+    return attribution.mark(commits) if attribution else (False, False)
+
+
+def _first_fix(commits: Sequence[Commit], is_a_fix: Callable[[str], bool]) -> int | None:
+    times = [commit.committed for commit in commits if is_a_fix(commit.subject)]
+    return min(times) if times else None
+
+
+def branch_releases(repo: str, ref: str, since: int, until: int, is_a_fix: Callable[[str], bool], runner: Runner,
+                    attribution: Attribution | None = None) -> list[Release]:
+    """Each merge or push event on `ref` committed in [since, until] is a release, oldest first.
+
+    An event is a merge commit, or first-parent commits that share one commit time: GitHub gives every commit of a PR it
+    merges by rebase or squash the time of the merge. So a PR of five commits is one release, not five.
+
+    A merge shows when its work began by its branch's first commit, and a squashed or rebased commit by the time it was
+    written. A commit written and committed at once, straight on the branch, doesn't show it: its `started` is None."""
+    events: list[list[Commit]] = []
+    for commit in _log(repo, runner, ref):  # newest first
+        if not since <= commit.committed <= until:
             continue
-        parents, committed, authored, subject = parsed
-        if since <= committed <= until:
-            releases.append(Release(parents, committed, authored, is_fix(subject)))
+        if events and events[-1][-1].committed == commit.committed:
+            events[-1].append(commit)
+        else:
+            events.append([commit])
+    releases = []
+    for event in events:
+        shipped: list[Commit] = []
+        starts: list[int] = []
+        for commit in event:
+            shipped.append(commit)
+            if len(commit.parents) >= 2:
+                branch = _log(repo, runner, *commit.parents[1:], f"^{commit.parents[0]}", first_parent=False)
+                shipped += branch
+                starts.append(min(item.authored for item in [commit, *branch]))
+            elif commit.committed - commit.authored >= SAME_TIME_SECONDS:
+                starts.append(commit.authored)
+        at = event[0].committed
+        fixed = at if any(is_a_fix(commit.subject) for commit in event) else None
+        releases.append(Release(at, min(starts) if starts else None, fixed, *_marked(attribution, shipped)))
     releases.reverse()  # git lists newest first
-    releases.sort(key=lambda release: release.committed)  # stable, so equal times keep git's order
+    releases.sort(key=lambda release: release.at)  # stable, so equal times keep git's order
     return releases
 
 
-def shows_start(release: Release) -> bool:
-    """Whether a release shows when its work began: it is a merge, or it was written well before it reached main."""
-    return len(release.parents) >= 2 or release.committed - release.authored >= SAME_TIME_SECONDS
+Point = Sequence[Any]  # (commit, released at) or (commit, released at, broken)
 
 
-def lead_seconds(release: Release, repo: str, runner: Runner) -> int:
-    """Commit time minus when the work it brought to main was first written. Never negative."""
-    start = release.authored
-    if len(release.parents) >= 2:
-        ok, output = _git(runner, repo, "log", "--format=%at", *release.parents[1:], f"^{release.parents[0]}", "--")
-        if not ok:
-            raise _GitFailed(NO_MERGE)
-        times = [int(line) for line in output.split() if line.isdigit()]
-        if times:
-            start = min(times)
-    return max(0, release.committed - start)
+def _new_code_only(points: Sequence[Point]) -> list[tuple[str, int, bool]]:
+    """The points oldest first, as (commit, at, broken), without a point that released the same commit as the one before
+    it: a re-run or re-tag ships nothing new. A failed deploy followed by a good re-run of its commit stays one release."""
+    ordered = sorted(((str(point[0]), int(point[1]), bool(point[2]) if len(point) > 2 else False) for point in points),
+                     key=lambda point: point[1])
+    kept: list[tuple[str, int, bool]] = []
+    for point in ordered:
+        if kept and kept[-1][0] == point[0]:
+            continue
+        kept.append(point)
+    return kept
 
 
-def failures(releases: Sequence[Release]) -> tuple[int, list[int]]:
-    """How many releases failed, and the seconds from each failed release to its first fix.
+def ranged_releases(repo: str, points: Sequence[Point], since: int, until: int, is_a_fix: Callable[[str], bool],
+                    runner: Runner, attribution: Attribution | None = None) -> list[Release]:
+    """Releases that each point at a commit, such as tags, deployments or pipeline runs: (commit, released at[, broken]),
+    in any order. Only new code counts: a point whose commit was already released (the same commit again, or an older
+    one, as in a rollback) is not a release.
 
-    Each fix belongs to the most recent earlier release that was not itself a fix, if that release
-    is at most 7 days older.
-    """
+    Each release ships the commits since the release before it. Points before the period still mark where the first
+    release in it begins. The very first release ever shows no start, since everything before it would count."""
+    ordered = _new_code_only(points)
+    releases = []
+    for index, (sha, at, broken) in enumerate(ordered):
+        if not since <= at <= until:
+            continue
+        previous = ordered[index - 1][0] if index else None
+        if previous is None:
+            shipped = _log(repo, runner, "-n", "1", sha)
+            releases.append(Release(at, None, at if _first_fix(shipped, is_a_fix) is not None else None, *_marked(attribution, shipped),
+                                    broken=broken))
+            continue
+        mainline = _log(repo, runner, sha, f"^{previous}")
+        if not mainline:  # nothing new reached production
+            continue
+        every = _log(repo, runner, sha, f"^{previous}", first_parent=False)
+        begun = min((commit.authored for commit in every), default=None)
+        fixed = _first_fix(mainline, is_a_fix)
+        releases.append(Release(at, min(begun, at) if begun is not None else None, min(fixed, at) if fixed is not None else None,
+                                *_marked(attribution, every), broken=broken))
+    return releases
+
+
+def tag_points(repo: str, pattern: str, runner: Runner) -> list[tuple[str, int]]:
+    """Tags whose name matches `pattern` (* and ? as in a shell), as (commit, when tagged). Raises GitFailed."""
+    ok, output = _git(runner, repo, "for-each-ref", "--format=%(refname:strip=2)%1f%(objectname)%1f%(*objectname)%1f%(creatordate:unix)",
+                      "refs/tags")
+    if not ok:
+        raise GitFailed(NO_TAGS)
+    points = []
+    for line in output.splitlines():
+        parts = line.split(_SEPARATOR)
+        if len(parts) != 4 or not fnmatch.fnmatchcase(parts[0], pattern) or not parts[3].strip().isdigit():
+            continue
+        commit = parts[2] or parts[1]  # an annotated tag points at a tag object; *objectname is its commit
+        if _SHA.fullmatch(commit):
+            points.append((commit, int(parts[3])))
+    return points
+
+
+def tag_commit(repo: str, tag: str, runner: Runner) -> str | None:
+    """The commit a tag points at, if the tag is in this copy of the repository."""
+    if not tag or tag.startswith("-") or any(character.isspace() for character in tag):
+        return None
+    ok, output = _git(runner, repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}")
+    sha = output.strip()
+    return sha if ok and _SHA.fullmatch(sha) else None
+
+
+def has_commit(repo: str, sha: str, runner: Runner) -> bool:
+    ok, _ = _git(runner, repo, "cat-file", "-e", f"{sha}^{{commit}}")
+    return ok
+
+
+# ---------- Failures and restores ----------
+
+def failed_releases(releases: Sequence[Release], restore: str = "fix") -> dict[int, int]:
+    """Which releases failed, by their index, with the seconds to their restore.
+
+    Each release that shipped a fix belongs to the most recent earlier release that did not, if that release is at most
+    7 days older. With `restore` "fix" the clock stops when the fix was committed; with "nextRelease", when the release
+    that shipped it reached production."""
     restored: dict[int, int] = {}
     last_good: int | None = None
     for index, release in enumerate(releases):
@@ -141,56 +365,289 @@ def failures(releases: Sequence[Release]) -> tuple[int, list[int]]:
             continue
         if last_good is None or last_good in restored:
             continue
-        gap = release.committed - releases[last_good].committed
-        if gap <= FAILURE_WINDOW_DAYS * DAY_SECONDS:
-            restored[last_good] = max(0, gap)
+        failed_at = releases[last_good].at
+        if release.at - failed_at <= FAILURE_WINDOW_DAYS * DAY_SECONDS:
+            end = release.fix_at if restore == "fix" and release.fix_at is not None else release.at
+            restored[last_good] = max(0, end - failed_at)
+    return restored
+
+
+def failures(releases: Sequence[Release], restore: str = "fix") -> tuple[int, list[int]]:
+    """How many releases failed, and the seconds from each failed release to its restore."""
+    restored = failed_releases(releases, restore)
     return len(restored), list(restored.values())
 
+
+def incident_releases(releases: Sequence[Release], incidents: Sequence[tuple[int, int | None]], restore: str = "fix") -> dict[int, int | None]:
+    """Failures from incidents, by the index of the release that failed (`releases` oldest first), with the seconds to
+    its restore, or None when it has none yet.
+
+    Each incident opened within 7 days after a release counts that release as failed, once. With `restore` "fix" the clock
+    stops when the incident was closed; with "nextRelease", at the first release after it was opened."""
+    failed: dict[int, int | None] = {}
+    for opened, closed in sorted(incidents, key=lambda incident: incident[0]):
+        before = [index for index, release in enumerate(releases) if release.at <= opened]
+        if not before:
+            continue
+        index = before[-1]
+        if index in failed or opened - releases[index].at > FAILURE_WINDOW_DAYS * DAY_SECONDS:
+            continue
+        end = closed if restore == "fix" else next((release.at for release in releases if release.at > opened), None)
+        failed[index] = max(0, end - releases[index].at) if end is not None else None
+    return failed
+
+
+def incident_failures(releases: Sequence[Release], incidents: Sequence[tuple[int, int | None]], restore: str = "fix") -> tuple[int, list[int]]:
+    """How many releases incidents failed, and the seconds to each restore that is known."""
+    failed = incident_releases(sorted(releases, key=lambda release: release.at), incidents, restore)
+    return len(failed), [seconds for seconds in failed.values() if seconds is not None]
+
+
+def deploy_failures(releases: Sequence[Release]) -> dict[int, int | None]:
+    """Failed deployments, by index: a release that deployed and then broke a later step of the same run. It is restored
+    when the next good deploy finishes, a re-run of the same commit included; None while there is none yet."""
+    return {index: (max(0, release.recovered_at - release.at) if release.recovered_at is not None else None)
+            for index, release in enumerate(releases) if release.broken}
+
+
+# ---------- One project ----------
 
 def _hours(seconds: Sequence[int]) -> list[float]:
     return [round(value / HOUR_SECONDS, 2) for value in seconds]
 
 
-def _read_repo(repo: str, since: int, until: int, runner: Runner) -> dict[str, Any]:
-    ref = main_branch(repo, runner)
-    if ref is None:
-        raise _GitFailed(NO_MAIN)
-    releases = read_releases(repo, ref, since, until, runner)
-    # Lead time needs to know when the work began: a merge shows it by its branch's first commit, and a squashed or
-    # rebased commit by the time it was written. A commit written and committed at once, straight on main, doesn't
-    # show it and would always give 0 hours, so it is left out of lead time; it still counts as a release.
-    leads = [lead_seconds(release, repo, runner) for release in releases if shows_start(release)]
-    failed, restores = failures(releases)
-    return {"name": os.path.basename(repo.rstrip("/\\")) or repo, "branch": _short(ref), "releases": len(releases),
-            "perWeek": round(len(releases) / WEEKS, 2), "leadHours": _hours(leads), "failed": failed,
-            "restoreHours": _hours(restores)}
+def _git_release(setup: dict[str, Any]) -> dict[str, Any]:
+    """The git release answer a project falls back to when its deploy tool or GitHub can't be read."""
+    if setup.get("release") == "githubRelease":
+        return {**setup, "release": "tag", "tagPattern": "*"}
+    if setup.get("release") == "githubDeployment":
+        return {**setup, "release": "branch"}
+    if setup.get("release") in ("githubActions", "jenkins"):
+        return {**setup, "release": "merge"}
+    return dict(setup)
 
 
-def read_delivery(repos: Sequence[str], until: int, runner: Runner = run) -> dict[str, Any]:
-    """Releases, lead times and failures on each repository's main branch over the 90 days up to `until` (ms).
+def _git_failure(setup: dict[str, Any]) -> dict[str, Any]:
+    return {**setup, "failure": "revert"} if setup.get("failure") == "incidentLabel" else dict(setup)
 
-    Never raises: a repository that cannot be read is listed under "skipped" with the reason.
-    """
+
+NO_EMAIL = "git has no user.email for this project, so your own commits can't be found"
+
+
+def your_email(repo: str, runner: Runner) -> str:
+    """The person's git email in this repository, or "". Only compared with commit authors; never kept."""
+    ok, output = _git(runner, repo, "config", "user.email")
+    return output.strip().lower() if ok else ""
+
+
+def measure_project(path: str, setup: dict[str, Any], until: int, runner: Runner = run,
+                    hub: github.GitHub | None = None, work: ClaudeWork | None = None, jenkins: Jenkins | None = None) -> dict[str, Any]:
+    """The 90 days up to `until` (ms) of one project, by its setup. Never raises.
+
+    Returns the readings, or {"name", "skipped": reason}. "used" is the setup that was applied: when a deploy tool or GitHub
+    was chosen but could not be read, it is the git fallback, and "githubNote" or "jenkinsNote" says why. "evidence" says
+    how solid the release count is (see `evidence`). "you" splits the person's own releases into those Claude helped with
+    and the rest (`work` is what Claude did in this repository, from the logs); it is None, with "youNote", when the
+    person's commits can't be told apart."""
+    name = os.path.basename(path.rstrip("/\\")) or path
+    if setup.get("release") == "none":
+        return {"name": name, "skipped": "you said this project is not deployed"}
+    ok, _ = _git(runner, path, "rev-parse", "--git-dir")
+    if not ok:
+        return {"name": name, "skipped": NOT_A_REPO}
     until_seconds = int(until) // 1000
     since_seconds = until_seconds - DELIVERY_DAYS * DAY_SECONDS
-    read, skipped, seen = [], [], set()
-    for repo in repos:
-        if not isinstance(repo, str) or not repo.strip():
+    hub = hub or github.GitHub(runner)
+    email = your_email(path, runner)
+    attribution = Attribution(path, email, work or ClaudeWork(), runner) if email else None
+    used, note, jenkins_note, target, left_out = dict(setup), None, None, None, 0
+    if github.needs_github(setup):
+        target, problem = hub.target(path)
+        if target is None:
+            used, note = _git_failure(_git_release(used)), problem
+    incidents = None
+    if used.get("failure") == "incidentLabel" and target is not None:
+        incidents = hub.incidents(target, str(used.get("incidentLabel") or "incident"), since_seconds, until_seconds)
+        if incidents is None:
+            used, note = _git_failure(used), hub.last_problem or github.FAILED
+    try:
+        releases: list[Release] | None = None
+        if used.get("release") == "jenkins":
+            reader = jenkins or Jenkins()
+            found = jenkins_releases(path, used, since_seconds, until_seconds, runner, reader, attribution)
+            if found is None:
+                used, jenkins_note = _git_release(used), reader.last_problem or "Jenkins could not be read"
+            else:
+                releases, left_out = found
+        if releases is None:
+            releases = _releases(path, used, since_seconds, until_seconds, runner, hub, target, attribution)
+        if releases is None:  # GitHub failed while its releases, deployments or runs were read
+            used, note = _git_release(used), hub.last_problem or github.FAILED
+            releases = _releases(path, used, since_seconds, until_seconds, runner, hub, None, attribution)
+    except GitFailed as failure:
+        return {"name": name, "skipped": str(failure)}
+    releases = sorted(releases, key=lambda release: release.at)
+    restore = used.get("restore", "fix")
+    failed = incident_releases(releases, incidents, restore) if incidents is not None else dict(failed_releases(releases, restore))
+    failed.update(deploy_failures(releases))
+    you = {"withClaude": _group(releases, failed, lambda release: release.with_claude),
+           "withoutClaude": _group(releases, failed, lambda release: release.mine and not release.with_claude)} if attribution else None
+    return {"name": name, "used": used, "githubNote": note, "jenkinsNote": jenkins_note,
+            "evidence": evidence(path, setup, used, runner, left_out), **_group(releases, failed, lambda release: True),
+            "you": you, "youNote": None if attribution else NO_EMAIL}
+
+
+def jenkins_releases(path: str, setup: dict[str, Any], since: int, until: int, runner: Runner, reader: Jenkins,
+                     attribution: Attribution | None = None) -> tuple[list[Release], int] | None:
+    """Releases from a Jenkins job's builds, and how many UNSTABLE builds in the period were left out. None when Jenkins
+    can't be read. Raises GitFailed.
+
+    A SUCCESS build is a deploy. An UNSTABLE build is a deploy that failed when its deploy stages finished and only a later
+    stage broke; any other UNSTABLE build is left out, since it can't be told whether it deployed. Other results never
+    count. Each deploy ships the commits since the deploy before it, by the commit Jenkins built."""
+    builds = reader.builds(str(setup.get("jenkinsUrl") or ""), str(setup.get("jenkinsJob") or ""))
+    if builds is None:
+        return None
+    is_a_fix = fix_rule(setup)
+    known: dict[str, bool] = {}
+
+    def commit_of(shas: Sequence[str]) -> str | None:
+        for sha in shas:  # a shared library's checkout is recorded too: take the first commit this repository has
+            if sha not in known:
+                known[sha] = has_commit(path, sha, runner)
+            if known[sha]:
+                return sha
+        return None
+
+    points: list[tuple[str | None, int, bool]] = []
+    left_out = stage_calls = 0
+    for build in builds:
+        if build.finished > until:
             continue
-        key = os.path.normcase(os.path.realpath(repo))
-        if key in seen:
+        if build.result == "SUCCESS":
+            broken = False
+        elif build.result == "UNSTABLE" and build.finished >= since:
+            stage_calls += 1
+            if stage_calls > MAX_STAGE_CALLS or reader.unstable(str(setup["jenkinsUrl"]), str(setup["jenkinsJob"]), build.number) != DEPLOYED_THEN_BROKE:
+                left_out += 1
+                continue
+            broken = True
+        else:
             continue
-        seen.add(key)
-        name = os.path.basename(repo.rstrip("/\\")) or repo
-        ok, _ = _git(runner, repo, "rev-parse", "--git-dir")
-        if not ok:
-            skipped.append({"name": name, "why": NOT_A_REPO})
-            continue
+        points.append((commit_of(build.shas), build.finished, broken))
+    good = sorted(at for _, at, broken in points if not broken)
+    marked = _in_period_and_one_before([point for point in points if point[0] is not None], since, until)
+    releases = ranged_releases(path, marked, since, until, is_a_fix, runner, attribution)
+    # A build whose commit isn't in this copy of the repository still deployed: it counts, with no lead time.
+    releases += [Release(at, None, None, broken=broken) for sha, at, broken in points if sha is None and since <= at <= until]
+    releases = [replace(release, recovered_at=next((at for at in good if at > release.at), None)) if release.broken else release
+                for release in releases]
+    return sorted(releases, key=lambda release: release.at), left_out
+
+
+def _is_production(setup: dict[str, Any]) -> bool:
+    return str(setup.get("environment") or "production").strip().lower() in PRODUCTION
+
+
+def evidence(path: str, setup: dict[str, Any], used: dict[str, Any], runner: Runner = run, left_out: int = 0) -> dict[str, Any]:
+    """How solid the release count is, from the best source that could be read.
+
+    Level 1: a deploy tool's run history. Level 2: the pipeline deploys on every push or PR merge, by its config, so those
+    events in git stand for its deploys. Level 3: git and the person's answers only."""
+    chosen, applied = setup.get("release"), used.get("release")
+    notes: list[str] = []
+    if chosen in DEPLOY_TOOLS and applied == chosen:
+        if chosen == "jenkins":
+            source = f"Jenkins deploy history ({setup.get('jenkinsJob')})"
+        elif chosen == "githubActions":
+            source = f"GitHub Actions runs of {setup.get('workflow')}"
+        else:
+            source = f"GitHub deployments to {setup.get('environment') or 'production'}"
+        if not _is_production(setup):
+            notes.append(f"Measured on {setup.get('environment')} deploys, not production.")
+        if left_out:
+            notes.append(f"{_plural(left_out, 'unstable build')} left out: Jenkins didn't show that the deploy finished before "
+                         "a later step failed.")
+        return {"level": 1, "source": source, "notes": notes}
+    branch = str(used.get("branch") or "main")
+    if chosen in ("githubActions", "jenkins"):
         try:
-            read.append(_read_repo(repo, since_seconds, until_seconds, runner))
-        except _GitFailed as failure:
-            skipped.append({"name": name, "why": str(failure)})
-    return {"days": DELIVERY_DAYS, "repos": read, "skipped": skipped}
+            ref = branch_ref(path, branch, runner) or main_branch(path, runner)
+        except GitFailed:
+            ref = None
+        kind = pipeline.trigger(path, ref, setup, runner) if ref else pipeline.UNKNOWN
+        if kind in (pipeline.PUSH, pipeline.MERGE):
+            every = "push" if kind == pipeline.PUSH else "PR merge"
+            return {"level": 2, "source": f"the pipeline's trigger (it deploys on every {every}) and merges on {branch} in git", "notes": notes}
+        if kind == pipeline.MANUAL:
+            notes.append("Deploys are started by hand, so real deploys are probably fewer than this.")
+        elif kind == pipeline.SCHEDULE:
+            notes.append("Deploys run on a schedule, so git can't tell when they happened. This counts merges instead.")
+    if applied == "tag":
+        source = f"tags matching {used.get('tagPattern') or '*'} in git, and your answers"
+    elif applied == "githubRelease":
+        source = "GitHub releases, and your answers"
+    else:
+        source = f"merges on {branch} in git, and your answers"
+    return {"level": 3, "source": source, "notes": notes}
+
+
+def _group(releases: Sequence[Release], failed: dict[int, int | None], keep: Callable[[Release], bool]) -> dict[str, Any]:
+    """The readings of the releases `keep` picks. A failed release counts in the group of the release that failed."""
+    picked = [index for index, release in enumerate(releases) if keep(release)]
+    leads = [max(0, releases[index].at - started) for index in picked if (started := releases[index].started) is not None]
+    restores = [seconds for index in picked if index in failed and (seconds := failed[index]) is not None]
+    return {"releases": len(picked), "perWeek": round(len(picked) / WEEKS, 2), "leadHours": _hours(leads),
+            "failed": sum(1 for index in picked if index in failed), "restoreHours": _hours(restores)}
+
+
+def _in_period_and_one_before(points: Sequence[Any], since: int, until: int) -> list[Any]:
+    """The points in the period, and the last one before it, which marks where the first release in it begins."""
+    ordered = sorted(points, key=lambda point: point[1])
+    before = [point for point in ordered if point[1] < since][-1:]
+    return before + [point for point in ordered if since <= point[1] <= until]
+
+
+def _releases(path: str, setup: dict[str, Any], since: int, until: int, runner: Runner, hub: github.GitHub | None,
+              target: github.Target | None, attribution: Attribution | None = None) -> list[Release] | None:
+    """The releases by the setup's release answer. None when GitHub was needed and failed. Raises GitFailed."""
+    is_a_fix = fix_rule(setup)
+    release = setup.get("release")
+    if release == "tag":
+        return ranged_releases(path, tag_points(path, str(setup.get("tagPattern") or "*"), runner), since, until, is_a_fix, runner, attribution)
+    if release == "githubRelease" and hub is not None and target is not None:
+        found = hub.releases(target)
+        if found is None:
+            return None
+        resolved = [(tag_commit(path, tag, runner), at) for tag, at in _in_period_and_one_before(found, since, until)]
+        return _with_unknown(ranged_releases(path, [(sha, at) for sha, at in resolved if sha], since, until, is_a_fix, runner, attribution),
+                             [at for sha, at in resolved if not sha and since <= at <= until])
+    if release == "githubActions" and hub is not None and target is not None:
+        found = hub.workflow_runs(target, str(setup.get("workflow") or ""), since, until)
+        if found is None:
+            return None
+        resolved = [(sha if has_commit(path, sha, runner) else None, at) for sha, at in _in_period_and_one_before(found, since, until)]
+        return _with_unknown(ranged_releases(path, [(sha, at) for sha, at in resolved if sha], since, until, is_a_fix, runner, attribution),
+                             [at for sha, at in resolved if not sha and since <= at <= until])
+    if release == "githubDeployment" and hub is not None and target is not None:
+        found = hub.deployments(target, str(setup.get("environment") or "production"), since, until)
+        if found is None:
+            return None
+        resolved = [(sha if has_commit(path, sha, runner) else None, at) for sha, at in _in_period_and_one_before(found, since, until)]
+        return _with_unknown(ranged_releases(path, [(sha, at) for sha, at in resolved if sha], since, until, is_a_fix, runner, attribution),
+                             [at for sha, at in resolved if not sha and since <= at <= until])
+    # "merge" and "branch": every first-parent commit on the production branch is a release.
+    wanted = str(setup.get("branch") or "").strip()
+    ref = branch_ref(path, wanted, runner) if wanted else main_branch(path, runner)
+    if ref is None:
+        raise GitFailed(NO_BRANCH if wanted else NO_MAIN)
+    return branch_releases(path, ref, since, until, is_a_fix, runner, attribution)
+
+
+def _with_unknown(releases: list[Release], unknown: Sequence[int]) -> list[Release]:
+    """A release whose commit isn't in this copy of the repository still reached production: it counts, with no lead
+    time and no fixes. Fetching the repository makes it complete."""
+    return sorted([*releases, *(Release(at, None, None) for at in unknown)], key=lambda release: release.at)
 
 
 # ---------- Turning the readings into the four metrics ----------
@@ -206,24 +663,6 @@ def _plural(count: float, word: str, many: str = "") -> str:
     return f"{text} {word}" if text == "1" else f"{text} {many or word + 's'}"
 
 
-def duration(hours: float) -> str:
-    """A length of time in the unit a person would use."""
-    if hours < 1:
-        minutes = max(1, round(hours * 60))
-        return _plural(minutes, "minute")
-    if hours > 48:
-        return _plural(hours / 24, "day")
-    return _plural(hours, "hour")
-
-
-def _repos_phrase(count: int) -> str:
-    return "In your one repository" if count == 1 else f"Across {count} repositories"
-
-
-def _which(count: int) -> str:
-    return "it" if count == 1 else ("the middle one" if count % 2 else "the typical one")
-
-
 def _numbers(values: Any) -> list[float]:
     if not isinstance(values, list):
         return []
@@ -234,44 +673,65 @@ def _count(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
-def delivery_metrics(data: dict[str, Any]) -> dict[str, tuple[int, float | None, str]]:
-    """The four DORA metrics as (instances, value, why). Values are releases a week, hours, percent and hours."""
-    repos = [repo for repo in data.get("repos", []) if isinstance(repo, dict)] if isinstance(data, dict) else []
-    days = data.get("days", DELIVERY_DAYS) if isinstance(data, dict) else DELIVERY_DAYS
-    period = f"the last {days} days"
-    releases = sum(_count(repo.get("releases")) for repo in repos)
-    failed = sum(_count(repo.get("failed")) for repo in repos)
-    rates = [rate for repo in repos if _count(repo.get("releases")) for rate in _numbers([repo.get("perWeek")])]
-    leads = [hours for repo in repos for hours in _numbers(repo.get("leadHours"))]
-    restores = [hours for repo in repos for hours in _numbers(repo.get("restoreHours"))]
+def releases_phrase(setup: dict[str, Any]) -> str:
+    """What a release is for this project, in a few words."""
+    release = setup.get("release")
+    if release == "tag":
+        return f"tags matching {setup.get('tagPattern') or '*'}"
+    if release == "githubRelease":
+        return "GitHub releases"
+    if release == "githubDeployment":
+        return f"successful GitHub deployments to {setup.get('environment') or 'production'}"
+    if release == "githubActions":
+        return f"successful runs of the {setup.get('workflow')} workflow, deploying to {setup.get('environment') or 'production'}"
+    if release == "jenkins":
+        return f"successful builds of the Jenkins job {setup.get('jenkinsJob')}, deploying to {setup.get('environment') or 'production'}"
+    branch = setup.get("branch") or "main"
+    return f"merges and pushes to {branch}" if release == "merge" else f"pushes to the {branch} branch"
 
-    if not repos:
-        nothing = "No git repository with a main branch was found, so delivery could not be measured."
-        return {"deployFrequency": (0, None, nothing), "leadTime": (0, None, nothing),
-                "changeFailure": (0, None, nothing), "timeToRestore": (0, None, nothing)}
+
+def failures_phrase(setup: dict[str, Any]) -> str:
+    failure = setup.get("failure")
+    if failure == "hotfixBranch":
+        return f"a merge of a {setup.get('hotfixPrefix') or 'hotfix/'} branch"
+    if failure == "keywords":
+        return "a commit mentioning " + " or ".join(f'"{word}"' for word in setup.get("keywords") or [])
+    if failure == "incidentLabel":
+        return f'a GitHub issue labelled "{setup.get("incidentLabel") or "incident"}"'
+    return "a revert or a hotfix"
+
+
+def project_metrics(reading: dict[str, Any]) -> dict[str, tuple[int, float | None, str]]:
+    """The four DORA metrics of one project as (instances, value, why). Values are releases a week, hours, percent and hours."""
+    setup = reading.get("used") or {}
+    period = f"the last {DELIVERY_DAYS} days"
+    what = releases_phrase(setup)
+    releases, failed = _count(reading.get("releases")), _count(reading.get("failed"))
+    leads, restores = _numbers(reading.get("leadHours")), _numbers(reading.get("restoreHours"))
+    rates = _numbers([reading.get("perWeek")])
     if not releases:
-        nothing = f"No merges or commits reached main in {period}."
-        # Repositories that released nothing are a real answer: none a week.
-        return {"deployFrequency": (len(repos), 0.0, nothing), "leadTime": (0, None, nothing),
+        nothing = f"No releases ({what}) in {period}."
+        # A project that released nothing is a real answer: none a week.
+        return {"deployFrequency": (1, 0.0, nothing), "leadTime": (0, None, nothing),
                 "changeFailure": (0, None, nothing), "timeToRestore": (0, None, nothing)}
 
-    frequency = statistics.median(rates) if rates else None
-    frequency_why = (f"{_repos_phrase(len(rates))}, {_which(len(rates))} released "
-                     f"{_plural(frequency or 0, 'time')} a week (merges or commits to main in {period}).")
+    frequency = rates[0] if rates else releases / WEEKS
+    frequency_why = f"{_plural(releases, 'release')} ({what}) in {period}: {_plural(frequency, 'time')} a week."
 
     lead = statistics.median(leads) if leads else None
-    lead_why = (f"The typical change reached main {duration(lead)} after its first commit "
-                f"(the middle of {_plural(len(leads), 'change')} in {period})." if lead is not None
-                else f"No change in {period} shows when its work began: each was written and committed straight on main at once.")
+    lead_why = (f"The typical release reached production {number_text(lead, 'hours')} after its work began "
+                f"(the middle of {_plural(len(leads), 'release')} in {period})." if lead is not None
+                else f"No release in {period} shows when its work began: each was written and committed straight on the branch at once.")
 
     failure = failed * 100 / releases
     failure_why = (f"{failed} of {_plural(releases, 'release')} {'was' if failed == 1 or releases == 1 else 'were'} followed "
-                   f"within {FAILURE_WINDOW_DAYS} days by a revert or a hotfix.")
+                   f"within {FAILURE_WINDOW_DAYS} days by {failures_phrase(setup)}.")
 
     restore = statistics.median(restores) if restores else None
-    restore_why = (f"After a failed release, the fix typically landed {duration(restore)} later "
-                   f"(the middle of {_plural(len(restores), 'fix', 'fixes')} in {period})." if restore is not None
-                   else f"No release needed a revert or a hotfix in {period}, so there was nothing to restore.")
+    restore_why = (f"After a failed release, service was typically restored {number_text(restore, 'hours')} later "
+                   f"(the middle of {_plural(len(restores), 'failure')} in {period})." if restore is not None
+                   else f"No release failed in {period}, so there was nothing to restore." if not failed
+                   else f"{_plural(failed, 'release')} failed, and none has a restore time yet.")
 
     return {"deployFrequency": (releases, frequency, frequency_why), "leadTime": (len(leads), lead, lead_why),
             "changeFailure": (releases, failure, failure_why), "timeToRestore": (len(restores), restore, restore_why)}

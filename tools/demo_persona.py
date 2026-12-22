@@ -3,13 +3,13 @@
 For development and demos only; it is not part of the plugin. All names, code and logs are made up.
 
 The developer works in three projects (two Node services and a Python service) over the last 30 days, in 18 sessions.
-The sessions are written so that each of the 37 metrics has enough data, and the 9 cards land on a mix of levels:
+The sessions are written so that each of the 37 metrics has enough data, and the 8 cards land on a mix of levels:
 
     Prompting Practicing · Steering Basic · Planning and checking Practicing · Context Practicing
     Project memory Basic · Automation and model Practicing · Results Advanced · Safety Practicing (with a skip-permissions
-    finding at the top) · Delivery (DORA) Practicing
+    finding at the top)
 
-The git history covers the last 90 days, so the DORA card has releases, lead times, failures and restores.
+The git history covers the last 90 days, so /usage-coach:dora has releases, lead times, failures and restores to measure.
 """
 from __future__ import annotations
 
@@ -561,26 +561,6 @@ ADVICE: dict[str, dict[str, object]] = {
         "steps": ["Use auto mode, which blocks rm -rf on earlier work, force pushes and git reset --hard by default.",
                   "Or add a PreToolUse hook that blocks rm -rf; a deny rule alone misses forms like /bin/rm -rf.",
                   "Commit before a big clean-up, and use --force-with-lease when you must force push."]},
-    "deployFrequency": {
-        "tip": "Ship smaller changes more often.",
-        "detail": "Your typical repository releases between once a week and once a day. Smaller changes, planned in steps, are faster to review and "
-                  "release.",
-        "steps": ["Plan big work in steps and merge each step.", "Turn your release steps into a skill."]},
-    "leadTime": {
-        "tip": "Smaller branches reach main sooner.",
-        "detail": "The typical change took more than a day from its first commit to main. Clear prompts and fewer corrections shorten it, and so do "
-                  "smaller branches that are quicker to review.",
-        "steps": ["Keep a branch to one task.", "Open the pull request as soon as the check passes."]},
-    "changeFailure": {
-        "tip": "Check changes before they ship.",
-        "detail": "Some releases were followed by a revert or a hotfix.",
-        "steps": ["End each chat on a passing check.", "Add a test hook."]},
-    "timeToRestore": {
-        "tip": "Make a team /incident skill to fix failed releases faster.",
-        "detail": "After a failed release, the fix typically landed a few hours later. A skill that reads the error logs, lists the recent releases "
-                  "and proposes a rollback gets you there in minutes.",
-        "steps": ["Write the steps your team follows in an incident.", "Save them as a skill in the repository.",
-                  "Try it on the next revert."]},
 }
 
 DRAFTS = {

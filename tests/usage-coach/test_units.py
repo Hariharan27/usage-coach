@@ -19,7 +19,7 @@ from helpers import DAY, MINUTE, REPO, SandboxCase, compaction, human, record, r
 from usage_coach.activity import is_top_model, model_label
 from usage_coach.commits import git_work
 from usage_coach.drafts import personal_target, project_targets
-from usage_coach.goals import CARDS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
+from usage_coach.goals import CARDS, DORA_CARD, DORA_METRICS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
 from usage_coach.work import command_name
 from usage_coach.logs import PASTE_CHARACTERS, git_checkout, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, has_claude_md, points_to_source, project_for, read_sessions
@@ -36,7 +36,7 @@ HOUR = 60 * MINUTE
 START = 1796115600000  # 1 December 2026
 # No agreed metric is a rating any more, but the rules for ratings stay, so they are checked on one made here.
 RATING = Metric("rating", "Rating", PROMPTING, "A rating", "Claude rates each chat.", LEVEL, "Saves time", target=2, ease=0.7, higher=True, practicing=1)
-METRIC = {**{metric.id: metric for metric in METRICS}, RATING.id: RATING}
+METRIC = {**{metric.id: metric for metric in (*METRICS, *DORA_METRICS)}, RATING.id: RATING}
 
 
 class Redaction(unittest.TestCase):
@@ -563,12 +563,16 @@ class Goals(unittest.TestCase):
             "riskyRules": ((100, "Practicing"), (1, "Practicing"), (0, "Advanced")),
             "secretFiles": ((40, "Practicing"), (0, "Advanced")),
             "destructiveCommands": ((100, "Practicing"), (1, "Practicing"), (0, "Advanced")),
+        }
+        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every metric of the main report, in order")
+        dora_cases = {
             "deployFrequency": ((0.9, "Basic"), (1, "Practicing"), (7, "Practicing"), (7.1, "Advanced")),
             "leadTime": ((168.1, "Basic"), (168, "Practicing"), (24, "Practicing"), (23.9, "Advanced")),
             "changeFailure": ((30.1, "Basic"), (30, "Practicing"), (15.1, "Practicing"), (15, "Advanced")),
             "timeToRestore": ((24.1, "Basic"), (24, "Practicing"), (1, "Practicing"), (0.9, "Advanced")),
         }
-        self.assertEqual(list(cases), [metric.id for metric in METRICS], "every one of the 37 metrics, in order")
+        self.assertEqual(list(dora_cases), [metric.id for metric in DORA_METRICS], "the four DORA metrics, in order")
+        cases.update(dora_cases)
         for metric, pairs in cases.items():
             for value, expected in pairs:
                 with self.subTest(metric=metric, value=value):
@@ -744,8 +748,8 @@ class Numbers(unittest.TestCase):
         self.assertEqual((cards["Steering"]["level"], cards["Steering"]["counted"], cards["Steering"]["of"]), ("Basic", 5, 5))
         self.assertEqual((cards["Safety"]["level"], cards["Prompting"]["level"]), ("Advanced", "Advanced"))
         self.assertNotIn("notMeasured", [card["status"] for card in analysis.cards], "every card has metrics now")
-        self.assertEqual({name: cards[name]["status"] for name in ("Results", "Delivery (DORA)")}, {"Results": "notEnough", "Delivery (DORA)": "notEnough"},
-                         "no change was made and git was not read")
+        self.assertEqual(cards["Results"]["status"], "notEnough", "no change was made")
+        self.assertNotIn("Delivery (DORA)", cards, "DORA has its own command")
         for card in analysis.cards:
             scores = [results[metric.id].level["score"] for metric in METRICS if metric.group == card["name"] and results[metric.id].level]
             with self.subTest(card["name"]):
@@ -2474,16 +2478,19 @@ class GuidePage(unittest.TestCase):
             for key in ("why", "about"):
                 self.assertLessEqual(len(entry[key]), 400, f"{shown['id']} {key} is short enough to read at a glance")
 
-    def test_every_metric_sits_in_one_of_the_nine_cards(self):
+    def test_every_metric_sits_in_one_of_the_eight_cards(self):
         self.assertEqual(list(GROUPS), ["Prompting", "Steering", "Planning and checking", "Context", "Project memory", "Automation and model",
-                                        "Results", "Safety", "Delivery (DORA)"])
-        self.assertEqual(len({card.id for card in CARDS}), 9, "card ids are unique")
+                                        "Results", "Safety"])
+        self.assertEqual(len({card.id for card in CARDS}), 8, "card ids are unique")
         by_card = {group: [metric.id for metric in METRICS if metric.group == group] for group in GROUPS}
-        self.assertEqual(sum(map(len, by_card.values())), len(METRICS), "no metric is outside the nine cards")
+        self.assertEqual(sum(map(len, by_card.values())), len(METRICS), "no metric is outside the eight cards")
         self.assertEqual({group: len(ids) for group, ids in by_card.items()}, {
             "Prompting": 6, "Steering": 5, "Planning and checking": 4, "Context": 4, "Project memory": 4, "Automation and model": 4,
-            "Results": 2, "Safety": 4, "Delivery (DORA)": 4}, "the 37 sub-parameters of the parameters doc")
-        self.assertEqual(len({metric.id for metric in METRICS}), 37, "metric ids are unique")
+            "Results": 2, "Safety": 4}, "the 33 sub-parameters of the main report")
+        self.assertEqual(len({metric.id for metric in METRICS}), 33, "metric ids are unique")
+        self.assertEqual([metric.id for metric in DORA_METRICS], ["deployFrequency", "leadTime", "changeFailure", "timeToRestore"])
+        self.assertTrue(all(metric.group == DORA_CARD.name for metric in DORA_METRICS), "DORA has a card of its own, outside the main eight")
+        self.assertFalse({metric.id for metric in DORA_METRICS} & {metric.id for metric in METRICS})
         self.assertEqual(by_card["Safety"], ["skipPermissions", "riskyRules", "secretFiles", "destructiveCommands"])
         self.assertEqual(by_card["Context"], ["overlong", "coldRestarts", "cacheBreaks", "sideWork"])
         self.assertFalse({"messagesPerChat", "clearPrompts", "corrections", "pastedBulk", "planning", "checking", "subagentUse"} & {metric.id for metric in METRICS},

@@ -160,14 +160,14 @@ Safety caps the overall level: **Practicing** needs F1 at none; **Advanced** nee
 
 ## 9. Delivery (DORA)
 
-Read from the git history of the repositories the logs show the person worked in. The first run asks once how the project reaches production: (1) release tags, (2) every merge to main, (3) a GitHub Actions deploy workflow, read with `gh`, or (4) other / skip. Read-only; dates and counts only. 90-day period. Shown for the person (their own git email) and the team, split into Claude-assisted and other changes. Bars follow the DORA bands: Advanced = Elite, Practicing = High, Basic = Medium or Low.
+Not part of the main report: measured by its own command, `/usage-coach:dora`, for each git project on its own (22 Dec). The projects come from the folders of the person's Claude Code chats of the last 90 days. For each one the person answers four questions once: what a production release is (every merge to the production branch, a version tag pattern, a push to a deploy branch, a GitHub release, a GitHub deployment to an environment, or not deployed), which branch is production, what a failure is (a revert or hotfix commit, a hotfix branch merge, their own keywords, or a GitHub issue with an incident label) and when service is restored (the fix committed or incident closed, or the next release). GitHub is read with `gh` only for the GitHub answers; when `gh` can't read it, the project falls back to git and the report says so. Read-only; dates and counts only. 90-day period. One section per project, never totalled. Bars follow the DORA bands: Advanced = Elite, Practicing = High, Basic = Medium or Low.
 
 | # | Parameter | What it measures | Source | Basic | Practicing | Advanced | How Claude helps |
 |---|---|---|---|---|---|---|---|
 | D1 | Deployment frequency | Successful production releases per week: tags, merges to main or deploy runs | Git · E (GitHub · E) | Less than once a week | Once a week to once a day | More than once a day | Smaller changes (C1, C3); release steps as a skill (A2) |
 | D2 | Lead time for changes | Median time from a change's first commit to the release that shipped it (left out: commits written and committed straight on main at once, which don't show when their work began) | Git · E (GitHub · E) | Over 1 week | 1 day to 1 week | Under 1 day | Clear prompts and fewer corrections (Prompting, Steering); smaller changes for faster review |
-| D3 | Change failure rate | Releases followed within 7 days by a revert or a hotfix | Git · E (GitHub · E) | Over 30% | Over 15% to 30% | 15% or less | Checked changes and ended green (C4, C5); a test hook |
-| D4 | Time to restore service | Time from a failing release to the release that fixes it | Git · E (GitHub · E) | Over 1 day | 1 hour to 1 day | Under 1 hour | A team `/incident` skill: read the logs with `@`, list recent releases, propose a rollback |
+| D3 | Change failure rate | Releases followed within 7 days by a failure: a revert or hotfix, a hotfix branch, the person's keywords, or an incident issue | Git · E (GitHub · E) | Over 30% | Over 15% to 30% | 15% or less | Checked changes and ended green (C4, C5); a test hook |
+| D4 | Time to restore service | Time from a failing release to its fix: the fix committed or incident closed, or the next release, as the person chose | Git · E (GitHub · E) | Over 1 day | 1 hour to 1 day | Under 1 hour | A team `/incident` skill: read the logs with `@`, list recent releases, propose a rollback |
 
 ---
 
