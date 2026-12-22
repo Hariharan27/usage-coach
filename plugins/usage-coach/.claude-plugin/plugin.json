@@ -1,6 +1,6 @@
 {
   "name": "usage-coach",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Reads your own Claude Code logs on your computer and shows what to improve, with your own examples and the best Claude feature for each",
   "author": { "name": "Hari" },
   "keywords": ["usage", "coaching", "prompts", "productivity", "insights"]
