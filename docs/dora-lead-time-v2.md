@@ -1,6 +1,6 @@
 # DORA 2 of 4: Lead time for changes, v2 requirement
 
-22 Dec 2026. Status: **built 22 Dec 2026**, not committed. Tests: `LeadTime` and `SquashMerges` in `tests/usage-coach/test_deploy_history.py`. Ascend checked at Level 3: 93 commits in 30 releases, median 71 hours (middle half 24 to 275), with the manual-deploy note.
+22 Dec 2026. Status: **built 22 Dec 2026**, committed in 7eed4e3. Tests: `LeadTime` and `SquashMerges` in `tests/usage-coach/test_deploy_history.py`. Ascend checked at Level 3: 93 commits in 30 releases, median 71 hours (middle half 24 to 275), with the manual-deploy note.
 
 **Depends on D1 v2** ([dora-deployment-frequency-v2.md](dora-deployment-frequency-v2.md)). D2 uses D1's releases,
 evidence levels, environment and new-code rule as they are. Build D2 only after D1 v2 is built, tested and committed.

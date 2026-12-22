@@ -103,7 +103,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | F3 | Secret files touched | E + H | Done (22 Dec) |
 | F4 | Destructive commands | E + H | Done (22 Dec) |
 | D1 | Deployment frequency | E + H | Built with tests (22 Dec); Ascend checked at Level 3 (30, not 92); Level 1 needs a Jenkins token to verify; committed 5a62d02 |
-| D2 | Lead time for changes | E + H | Built with tests (22 Dec); Ascend at Level 3: 71 hours over 93 commits; split needs a Jenkins token to verify; not committed |
+| D2 | Lead time for changes | E + H | Built with tests (22 Dec); Ascend at Level 3: 71 hours over 93 commits; split needs a Jenkins token to verify; committed 7eed4e3 |
 | D3 | Change failure rate | E | v2 spec agreed 22 Dec in [dora-change-failure-rate-v2.md](dora-change-failure-rate-v2.md): blame the release that shipped the broken change, rollbacks and deploy-then-broke from the deploy tool, fix: never counted, 7 days, minimum 5 releases. Build after D2 is committed |
 | D4 | Time to restore service | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |
 
