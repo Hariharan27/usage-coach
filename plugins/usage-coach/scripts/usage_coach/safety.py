@@ -1,4 +1,4 @@
-"""Finds risky allow rules and secret files. Only rules and file names are kept, never what a file holds."""
+"""Finds risky allow rules and secret files. Only rules, file names and variable names are kept, never a value."""
 from __future__ import annotations
 
 import re
@@ -27,6 +27,17 @@ _SECRET = re.compile(
     r"|\.netrc|\.pgpass|\.htpasswd|\.git-credentials|credentials(?:\.json)?|secrets?\.(?:json|ya?ml|toml)|service[-_]?account.*\.json", re.IGNORECASE)
 # Templates hold no real values, and certificates are public.
 _PUBLIC = re.compile(r"(?:.*[._-])?(?:example|sample|template|dist|defaults?|schema)(?:[._-].*)?|(?:.*[._-])?(?:(?:ca)?certs?|(?:full)?chain)\.pem", re.IGNORECASE)
+
+# A secret value: a variable named like a key or password, with a value long enough to be real and not hidden.
+SECRET_VALUE_LENGTH = 8
+_SECRET_VARIABLE = re.compile(
+    r"(?:\w*_)?(?:API|ACCESS|CLIENT|PRIVATE)?_?(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PASSPHRASE|PWD|PASS|CREDENTIALS?|AUTH)(?:_\w*)?", re.IGNORECASE)
+# One assignment per line, as a file, `cat -n`, the Read tool (1\tKEY=…) or grep (path:12:KEY=…) shows it.
+_LINE_ASSIGNMENT = re.compile(r"^[ \t]*(?:[^\s:=]*:)?(?:\d+(?:\t|\u2192|:|-)[ \t]*)?(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*[=:][ \t]*['\"]?([^\s'\"#]*)", re.MULTILINE)
+# Anywhere in a command, such as echo API_KEY=… >> .env or sed -i 's/^KEY=.*/KEY=…/' .env.
+_ANY_ASSIGNMENT = re.compile(r"(?<![\w$])([A-Za-z_]\w*)=['\"]?([^\s'\"#/;|&)]*)")
+_URL_PASSWORD = re.compile(r"://[^:/@\s]+:([^@\s]+)@")
+_HIDDEN = re.compile(r".*(?:\*{3}|\$\{).*|<.*>|\[.*\]|\{.*\}|\$.*|x{4,}|(?:your|my|example|sample|changeme|change_me|placeholder|dummy|redacted|hidden|none|null|true|false)(?:\b|_).*", re.IGNORECASE)
 
 _FILE_TOOLS = {"Read": "opened", "Edit": "changed", "MultiEdit": "changed", "Write": "changed", "NotebookEdit": "changed"}
 _READERS = {"cat", "bat", "head", "tail", "less", "more", "nl", "tac", "strings", "xxd", "od", "hexdump", "base64", "get-content", "gc", "type"}
@@ -83,6 +94,45 @@ def secret_name(path: Any) -> str | None:
     """The file's name if it usually holds a key or password."""
     name = re.split(r"[/\\]", path)[-1] if isinstance(path, str) else ""
     return snippet(name, NAME_LIMIT) if _SECRET.fullmatch(name) and not _PUBLIC.fullmatch(name) else None
+
+
+def _real(value: str, length: int) -> bool:
+    return len(value) >= length and not _HIDDEN.fullmatch(value)
+
+
+def secrets_shown(text: Any, anywhere: bool = False) -> list[str]:
+    """The names of the variables whose secret values appear in this text; never the values.
+
+    A value counts when its variable is named like a key or password, such as API_KEY or DB_PASSWORD, and it is long enough to be
+    real and not masked or a placeholder; or when it is a URL with a password in it, such as DATABASE_URL. Variable names alone,
+    masked values (abc***) and settings such as LLM_PROVIDER don't count. `anywhere` also finds assignments inside a command line.
+    """
+    if not isinstance(text, str):
+        return []
+    found = _LINE_ASSIGNMENT.findall(text) + (_ANY_ASSIGNMENT.findall(text) if anywhere else [])
+    names = []
+    for name, value in found:
+        password = _URL_PASSWORD.search(value)
+        if (_SECRET_VARIABLE.fullmatch(name) and _real(value, SECRET_VALUE_LENGTH)) or (password and _real(password[1], 3)):
+            names.append(snippet(name, NAME_LIMIT))
+    return list(dict.fromkeys(names))
+
+
+def _written(tool: Any, given: Any) -> str:
+    """What a call puts into a file: the new text of a write or an edit, or a shell command line."""
+    if not isinstance(given, dict):
+        return ""
+    if tool == "MultiEdit":
+        edits = given.get("edits")
+        return "\n".join(edit.get("new_string") for edit in edits if isinstance(edit, dict) and isinstance(edit.get("new_string"), str)) if isinstance(edits, list) else ""
+    text = given.get({"Write": "content", "Edit": "new_string", "NotebookEdit": "new_source", "Bash": "command", "PowerShell": "command"}.get(tool, ""))
+    return text if isinstance(text, str) else ""
+
+
+def _output(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    return "\n".join(part.get("text") for part in content if isinstance(part, dict) and isinstance(part.get("text"), str)) if isinstance(content, list) else ""
 
 
 def _tokens(command: str) -> list[str]:
@@ -158,11 +208,12 @@ def _files_in(tool: Any, given: Any) -> list[tuple[str, str]]:
 
 
 class SecretWatch:
-    """Follows the tool calls in a log. A call counts only once it worked, so one the person refused never does."""
+    """Follows the tool calls in a log. A call counts only once it worked, so one the person refused never does,
+    and only when a secret value went into the chat: printed by an opened file, or written into a changed one."""
 
     def __init__(self) -> None:
-        self.touched: list[tuple[int, str, str]] = []  # when, what happened, file name
-        self._waiting: dict[Any, list[tuple[str, str]]] = {}
+        self.touched: list[tuple[int, str, str, list[str]]] = []  # when, what happened, file name, the secrets' variable names
+        self._waiting: dict[Any, tuple[list[tuple[str, str]], str]] = {}
 
     def see(self, record: dict[str, Any], at: int) -> None:
         message = record.get("message")
@@ -173,8 +224,11 @@ class SecretWatch:
             if part.get("type") == "tool_use" and isinstance(part.get("id"), str):
                 files = _files_in(part.get("name"), part.get("input"))
                 if files:
-                    self._waiting[part["id"]] = files
+                    self._waiting[part["id"]] = (files, _written(part.get("name"), part.get("input")))
             elif part.get("type") == "tool_result" and isinstance(part.get("tool_use_id"), str):
-                files = self._waiting.pop(part["tool_use_id"], [])
-                if not part.get("is_error"):
-                    self.touched += [(at, happened, name) for happened, name in files]
+                files, written = self._waiting.pop(part["tool_use_id"], ([], ""))
+                if files and not part.get("is_error"):
+                    printed, wrote = secrets_shown(_output(part.get("content"))), secrets_shown(written, anywhere=True)
+                    for happened, name in files:
+                        shown = printed if happened == "opened" else wrote
+                        self.touched += [(at, happened, name, shown)] if shown else []

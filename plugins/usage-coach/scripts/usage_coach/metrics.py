@@ -122,12 +122,7 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
     def percent(part: float, whole: float) -> float | None:
         return part * 100 / whole if whole else None
 
-    def in_sessions(found: list[Session], why: str) -> tuple[int, float | None, float, str]:
-        return total, percent(len(found), total), len(found) / total if total else 0, f"In {len(found)} of {total} sessions, {why}"
-
-    secret = [session for session in sessions if session.secret_files]
     unchecked = [session for session in sessions if session.unchecked_turns]
-    names = list(dict.fromkeys(found["file"] for session in secret for found in session.secret_files))
 
     wide = _wide_rules(setup, sessions)
 
@@ -136,7 +131,7 @@ def _count(sessions: list[Session], projects: list[dict[str, Any]], setup: Setup
         "coldRestarts": _cold_restarts(sessions, total),
         "cacheBreaks": _cache_breaks(sessions, total),
         "riskyRules": (len(setup.rules), sum(len(rules) for _, rules, _, _ in wide), 1 if wide else 0, _risky_why(wide, setup)),
-        "secretFiles": in_sessions(secret, f"Claude opened or changed a file that usually holds secrets: {_listed(names)}."),
+        "secretFiles": _secret_files(sessions, total),
         "skipPermissions": (total, percent(len(unchecked), total), len(unchecked) / total if total else 0, _skip_why(unchecked, total, setup)),
     }
 
@@ -414,6 +409,41 @@ def _skip_why(unchecked: list[Session], total: int, setup: Setup) -> str:
     if kinds:
         why += f" It also ran {_listed(kinds)} with no check (Destructive commands)."
     return why
+
+
+def _secrets_in(session: Session) -> list[dict[str, Any]]:
+    """F3: the secret files a chat touched that put a secret value into it. A run collected before version 45 has no `shown`, so nothing counts."""
+    return [found for found in session.secret_files if found.get("shown")]
+
+
+def _secret_files(sessions: list[Session], total: int) -> tuple[int, float | None, float, str]:
+    """F3: chats where a key or password from a secret file went into the chat, out of all chats."""
+    found = [session for session in sessions if _secrets_in(session)]
+    if not found:
+        return total, 0.0 if total else None, 0, ""
+    names = list(dict.fromkeys(name for session in found for entry in _secrets_in(session) for name in entry["shown"]))
+    files = list(dict.fromkeys(entry["file"] for session in found for entry in _secrets_in(session)))
+    why = (f"In {len(found)} of {total} sessions, a key or password from a secret file went into the chat: {_listed(names)}, "
+           f"from {_listed(files)}. Once in the chat, it is sent to the model and kept in the chat's log on your computer.")
+    return total, len(found) * 100 / total, len(found) / total, why
+
+
+def _secret_evidence(sessions: list[Session], by_turn: dict[str, Item]) -> list[Evidence]:
+    """F3: one example per chat, most secrets first, on the first message where one went into the chat."""
+    found = []
+    for session in sessions:
+        entries = _secrets_in(session)
+        if not entries:
+            continue
+        shown: dict[tuple[str, str], list[str]] = {}
+        for entry in entries:
+            names = shown.setdefault((entry["happened"], entry["file"]), [])
+            names += [name for name in entry["shown"] if name not in names]
+        parts = [f"{'printed' if happened == 'opened' else 'wrote'} {_listed(names)} {'from' if happened == 'opened' else 'into'} {name}"
+                 for (happened, name), names in shown.items()]
+        count = len({name for names in shown.values() for name in names})
+        found.append(Evidence(by_turn[entries[0]["turn"]], f"Claude {'; '.join(parts)}.", count))
+    return sorted(found, key=lambda evidence: -evidence.cost)
 
 
 def _skip_evidence(sessions: list[Session], by_turn: dict[str, Item]) -> list[Evidence]:
@@ -1127,7 +1157,7 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
 
     def evidence_for(metric: Metric) -> list[Evidence]:
         if metric.id == "secretFiles":
-            return [Evidence(by_turn[found["turn"]], f'Claude {found["happened"]} {found["file"]}.') for session in sessions for found in session.secret_files]
+            return _secret_evidence(sessions, by_turn)
         if metric.id == "skipPermissions":
             return _skip_evidence(sessions, by_turn)
         if metric.id == "riskyRules":

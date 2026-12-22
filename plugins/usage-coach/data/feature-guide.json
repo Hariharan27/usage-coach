@@ -530,11 +530,11 @@
     },
     "secretFiles": {
       "feature": "A deny rule",
-      "how": "Add a Read deny rule for the file",
+      "how": "Add a Read deny rule for the file, and keep shell commands out of it with the sandbox",
       "related": "Sandboxing",
       "docs": "https://code.claude.com/docs/en/permissions",
-      "why": "When Claude reads a .env or key file, the secrets in it go into the chat and its logs on your computer.",
-      "about": "A deny rule in settings.json stops Claude from reading a file, for example Read(./.env). Your app still loads the file as normal; only Claude can't open it.",
+      "why": "When Claude prints a key from a .env file, it goes into the chat, to the model, and into the chat's log on your computer.",
+      "about": "A Read deny rule in settings.json, such as Read(./.env), stops Claude's file tools and simple commands such as cat from opening the file; other shell commands, such as grep, can still read it, so the sandbox's sandbox.filesystem.denyRead covers those. Your app still loads the file as normal. When Claude needs a setting, ask it to look up the variable names only.",
       "pros": [
         "Keys stay out of chats and logs",
         "Works in every chat without remembering",

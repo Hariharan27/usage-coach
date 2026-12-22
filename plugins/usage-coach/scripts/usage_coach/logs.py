@@ -62,7 +62,7 @@ class Session:
     turns: list[Turn] = field(default_factory=list)
     auto_compactions: int = 0
     last_at: int = 0
-    secret_files: list[dict[str, str]] = field(default_factory=list)  # the turn, what happened, and the file's name
+    secret_files: list[dict[str, Any]] = field(default_factory=list)  # the turn, what happened, the file's name, and the secrets shown
     unchecked_turns: list[str] = field(default_factory=list)  # sent while permission checks were off
     cold_restarts: list[str] = field(default_factory=list)  # sent after a long break, when the cache was gone
     cache_breaks: list[dict[str, str]] = field(default_factory=list)  # the turn, and the models before and after
@@ -306,8 +306,11 @@ class _Watches:
         def turns(times: list[int]) -> list[str]:
             return list(dict.fromkeys(_turn_at(session, at) for at in times))
 
-        touched = dict.fromkeys((_turn_at(session, at), happened, name) for at, happened, name in self.secrets.touched)
-        session.secret_files = [{"turn": turn, "happened": happened, "file": name} for turn, happened, name in touched]
+        touched: dict[tuple[str, str, str], list[str]] = {}
+        for at, happened, name, shown in self.secrets.touched:
+            names = touched.setdefault((_turn_at(session, at), happened, name), [])
+            names += [secret for secret in shown if secret not in names]
+        session.secret_files = [{"turn": turn, "happened": happened, "file": name, "shown": shown} for (turn, happened, name), shown in touched.items()]
         session.unchecked_turns = turns(self.unchecked)
         session.cold_restarts = turns([at for at, _, _ in self.cache.cold])
         details: dict[str, dict[str, Any]] = {}

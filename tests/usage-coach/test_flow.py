@@ -120,11 +120,15 @@ class Flow(SandboxCase):
     def test_safety_problems_reach_the_top_of_the_report(self):
         (self.root / "claude" / "settings.json").write_text('{"permissions": {"allow": ["Bash(*)"]}}', encoding="utf-8")
         at = int(time.time() * 1000) - DAY // 2
-        write_log(self.root / "claude" / "projects", "risky", [human(at, "Fix the login", permissionMode="bypassPermissions"), *tool(at + MINUTE, "Bash", command="cat .env"), human(at + 2 * MINUTE, "Thanks")])
+        write_log(self.root / "claude" / "projects", "risky", [human(at, "Fix the login", permissionMode="bypassPermissions"), *tool(at + MINUTE, "Bash", command="cat .env", said=f"API_KEY={SECRET}"),
+                                                         human(at + 2 * MINUTE, "Thanks")])
         self.step("accept")
         _, _, report = self.run_all("--no-insights")
         self.assertEqual(report["top"], ["Skip-permissions mode", "Risky allow rules", "Secret files touched"])
         self.assertEqual({metric["name"]: metric["now"] for metric in report["metrics"]}["Risky allow rules"], "1 rule")
+        page = (self.root / "data" / "reports" / report["report"].rsplit("/", 1)[1]).read_text(encoding="utf-8")
+        self.assertIn("API_KEY", page, "the secret is named")
+        self.assertNotIn(SECRET, page, "but its value is never shown")
 
     def test_running_again_needs_no_new_review(self):
         self.step("accept")

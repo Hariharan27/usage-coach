@@ -169,9 +169,10 @@ class ChatLog:
         self._context += REPLY_TOKENS
         return self
 
-    def read(self, *relative: str, failed: bool = False) -> ChatLog:
+    def read(self, *relative: str, failed: bool = False, shows: str = "(file content)") -> ChatLog:
+        """Claude reads files; `shows` is what the Read tool printed, as numbered lines."""
         for name in relative:
-            self._tool("Read", {"file_path": self.path(name)}, failed, "File does not exist." if failed else "(file content)")
+            self._tool("Read", {"file_path": self.path(name)}, failed, "File does not exist." if failed else shows)
         return self
 
     def edit(self, *relative: str, failed: bool = False) -> ChatLog:

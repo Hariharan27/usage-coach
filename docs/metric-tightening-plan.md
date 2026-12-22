@@ -100,7 +100,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | R2 | Time to result | E | Done (22 Dec) |
 | F1 | Skip-permissions mode | E | Done (22 Dec) |
 | F2 | Risky allow rules | E | Done (22 Dec) |
-| F3 | Secret files touched | E | Not started |
+| F3 | Secret files touched | E + H | Done (22 Dec) |
 | F4 | Destructive commands | E | Not started |
 | D1 | Deployment frequency | E | Not started |
 | D2 | Lead time for changes | E | Not started |
@@ -410,6 +410,25 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### F3 · Secret files touched (agreed 22 Dec 2026)
+
+Judged by kind of user and kept, with its scope (secret files) unchanged. A chat counted whenever Claude opened a file such as `.env`, even when nothing secret appeared: most lookups print variable names only, masked values, or settings such as `LLM_PROVIDER`. So backend developers with `.env` files got false alarms, and the number didn't show real exposure. The advice was also too narrow: a `Read` deny rule covers Claude's file tools and simple commands such as `cat`, but not every shell command (`grep` and scripts can still read the file), and every hit in the real logs came from a shell command.
+
+| Field | Decision |
+|---|---|
+| Source, method | Logs · E + H (was E): the same secret-file check on the file's name, plus what the call actually put into the chat: the tool's output for a file opened, and the text written for a file changed (Write, Edit, MultiEdit, or the shell line) |
+| What counts | A secret value: a variable named like a key or password (`API_KEY`, `TOKEN`, `DB_PASSWORD`, `CREDENTIALS`…, but not `MAX_TOKENS` or `MONKEY`) with a value of 8 or more characters that isn't masked (`abc***`), a placeholder (`your_api_key`, `<…>`, `xxxx`) or a reference (`$VAR`, `${…}`); or a password inside a URL, such as `DATABASE_URL`. Variable names alone, masked values and plain settings don't count, and neither does listing or copying the file (as before) |
+| Privacy | Only the variable's name is kept (`shown`), never the value |
+| Unit, divisor | Unchanged: chats ÷ all chats |
+| Bands, minimum | Unchanged: 0% Advanced, any is Practicing and keeps the report from Advanced; 1 chat |
+| Cost | Which secrets went into the chat: "In 3 of 93 sessions, a key or password from a secret file went into the chat: DATABASE_URL, PIQ_AI_KEY, from .env." |
+| Evidence | **One per chat** (was one per file opened), most secrets first, on the first message where one went in: "Claude printed DATABASE_URL from .env." / "Claude wrote API_KEY into .env." |
+| Advice | A `Read` deny rule for the file tools and simple commands, plus `sandbox.filesystem.denyRead` (a list of paths, such as `["~/.pgpass"]`) for other shell commands; ask Claude to look up variable names only (docs: permissions, settings reference, settings example; checked 22 Dec). Feature guide and SKILL.md updated |
+| Known limits | A file read inside a script can be missed; a grep across several files may print a line from another file, which is counted against the secret file |
+| Collect | `secret_files` entries keep `shown`, the variable names. Needs a new collect, 0 tokens; an older run counts none |
+| Version | Metric version 45; review version stays 4 |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/f3_v45_after.py`). Month: **3 of 93 chats, 3%, Practicing** (was 16 of 91, 18%, Practicing): a local database password in `DATABASE_URL` twice, and one AI key. A docker-compose template (`${DB_PASSWORD:-…}`) was a false hit during the check and is now left out. Saved reviews: 0%, Advanced. Every other metric gives the same result |
 
 ### F2 · Risky allow rules (agreed 22 Dec 2026)
 

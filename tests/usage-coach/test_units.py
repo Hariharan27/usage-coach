@@ -27,7 +27,7 @@ from usage_coach.metrics import SETUP_SHARE, _memory_health, analyse, chosen_fea
 from usage_coach.redact import redact, snippet
 from usage_coach.report import HELPER, REACH, REWRITE, helper_data, next_shown, parse_advice, render_page
 from usage_coach.review import chats_from, pages, parse_reviews, print_page
-from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name
+from usage_coach.safety import files_in_command, is_too_wide, read_rules, secret_name, secrets_shown
 from usage_coach.setup import FEATURES, Setup, model_set_by_org, read_bypass_defaults, read_ci_jobs, read_custom_skills, read_setup, repeated_lines, server_key
 from usage_coach.store import CoachError, Store
 
@@ -208,20 +208,49 @@ class Safety(SandboxCase):
             with self.subTest(command):
                 self.assertEqual(files_in_command(command), [])
 
+    def test_secret_values_are_named_never_kept(self):
+        key = "sk-" + "live-" + "a1B2c3d4"  # built from parts so that secret scanners don't flag this file
+        for text, names in (
+            (f"API_KEY={key}\nLLM_PROVIDER=bedrock-anthropic", ["API_KEY"]), (f"1\tPORT=3000\n2\tDB_PASSWORD='{key}'", ["DB_PASSWORD"]),
+            (f"ai/.env:12:GROQ_API_KEY={key}", ["GROQ_API_KEY"]), (f"     3\u2192AWS_SECRET_ACCESS_KEY={key}", ["AWS_SECRET_ACCESS_KEY"]),
+            (f"export TOKEN={key}", ["TOKEN"]), (f"password: {key}", ["password"]), (f"OPENAI_APIKEY={key}", ["OPENAI_APIKEY"]),
+            ("DATABASE_URL=postgres://shop:" + "pw-1234" + "@db/shop", ["DATABASE_URL"]), (f"API_KEY={key}\nAPI_KEY={key}", ["API_KEY"]),
+            ("API_KEY=\nSECRET_KEY=", []), ("MAIL_PASSWORD=abc***", []), ("API_KEY\nSECRET_KEY", []), ("MAX_TOKENS=4096000000", []),
+            ("MONKEY=bananas-1234", []), ("API_KEY=short", []), ("DATABASE_URL=postgres://localhost/shop", []), ("DB_PASSWORD=${DB_PASSWORD}", []), ("DATABASE_URL: postgresql://${DB_USER:-app}:${DB_PASSWORD:-app-pass}@db/app", []),
+            ("API_KEY=your_api_key_here", []), ("SECRET=<your secret>", []), ("TOKEN=xxxxxxxxxx", []), ("TOKEN=$GITHUB_TOKEN", []), (None, []),
+        ):
+            with self.subTest(text):
+                self.assertEqual(secrets_shown(text), names)
+                self.assertTrue(all(key not in name for name in secrets_shown(text)))
+        for command, names in ((f"echo API_KEY={key} >> .env", ["API_KEY"]), (f"sed -i 's/^API_KEY=.*/API_KEY={key}/' .env", ["API_KEY"]),
+                               ("grep '^API_KEY=' .env", []), ("v=$(grep '^DB_PASSWORD=' .env | cut -d= -f2-)", [])):
+            with self.subTest(command):
+                self.assertEqual(secrets_shown(command, anywhere=True), names)
+
     def test_safety_is_read_from_the_logs(self):
+        key = "sk-" + "live-" + "a1B2c3d4"
         log = write_log(self.root, "a", [
-            human(START - 40 * DAY, "Old", permissionMode="bypassPermissions"), *tool(START - 40 * DAY, "Read", file_path="/w/.env"),
-            human(START, "Set up"), *tool(START + 1, "Read", file_path="/w/.env"), *tool(START + 2, "Bash", command="cat .env"), *tool(START + 3, "Edit", failed=True, file_path="/w/id_rsa"),
-            human(START + MINUTE, "Go on", permissionMode="bypassPermissions"), *tool(START + MINUTE + 1, "Grep", path="/w/b.env", output_mode="content", pattern="x"), *tool(START + MINUTE + 1, "Grep", path="/w/c.env", pattern="x"),
+            human(START - 40 * DAY, "Old", permissionMode="bypassPermissions"), *tool(START - 40 * DAY, "Read", file_path="/w/.env", said=f"1\tAPI_KEY={key}"),
+            human(START, "Set up"), *tool(START + 1, "Read", file_path="/w/.env", said=f"1\tAPI_KEY={key}\n2\tPORT=3000"),
+            *tool(START + 2, "Bash", command="cat .env", said=[{"type": "text", "text": f"API_KEY={key}\nDB_TOKEN={key}"}]),
+            *tool(START + 2, "Bash", command="grep -oE '^[A-Z_]+=' .env", said="API_KEY=\nDB_TOKEN="), *tool(START + 2, "Bash", command="grep PORT .env", said="PORT=3000"),
+            *tool(START + 3, "Edit", failed=True, file_path="/w/id_rsa", new_string=f"KEY={key}"),
+            human(START + MINUTE, "Go on", permissionMode="bypassPermissions"),
+            *tool(START + MINUTE + 1, "Grep", path="/w/b.env", output_mode="content", pattern="x", said=f"2:SECRET={key}"),
+            *tool(START + MINUTE + 1, "Grep", path="/w/c.env", pattern="x", said=f"SECRET={key}"),
+            *tool(START + MINUTE + 1, "Edit", file_path="/w/.env", old_string="API_KEY=old", new_string=f"API_KEY={key}"),
+            *tool(START + MINUTE + 1, "MultiEdit", file_path="/w/.env.local", edits=[{"old_string": "a", "new_string": "PORT=1"}]),
             *tool(START + MINUTE + 2, "Write", file_path=5), *tool(START + MINUTE + 2, "Bash", command=None),
             human(START + 2 * MINUTE, "Thanks", permissionMode="acceptEdits")])
         helper = log.with_suffix("") / "subagents" / "agent-1.jsonl"
         helper.parent.mkdir(parents=True)
-        helper.write_text("\n".join(["{broken", "null", *(json.dumps({**entry, "isSidechain": True}) for entry in tool(START + 5, "Read", file_path="/w/server.key"))]), encoding="utf-8")
+        helper.write_text("\n".join(["{broken", "null", *(json.dumps({**entry, "isSidechain": True}) for entry in tool(START + 5, "Read", file_path="/w/server.key", said=f"PRIVATE_KEY={key}"))]), encoding="utf-8")
         [session] = read_sessions(self.root, START - DAY, START + DAY)[0]
         first, second, _ = session.turns
-        self.assertEqual([(found["turn"], found["happened"], found["file"]) for found in session.secret_files],
-                         [(first.id, "opened", ".env"), (second.id, "opened", "b.env"), (first.id, "opened", "server.key")])
+        self.assertEqual([(found["turn"], found["happened"], found["file"], found["shown"]) for found in session.secret_files],
+                         [(first.id, "opened", ".env", ["API_KEY", "DB_TOKEN"]), (second.id, "opened", "b.env", ["SECRET"]),
+                          (second.id, "changed", ".env", ["API_KEY"]), (first.id, "opened", "server.key", ["PRIVATE_KEY"])])
+        self.assertNotIn(key, json.dumps(session.to_json()))
         self.assertEqual(session.unchecked_turns, [second.id])
         self.assertEqual(Session.from_json(json.loads(json.dumps(session.to_json()))).secret_files, session.secret_files)
 
@@ -785,7 +814,10 @@ class Numbers(unittest.TestCase):
         self.assertEqual([result.metric.id for result in analysis.ranked], ["goalStated", "memoryCoverage", "repeatedInstructions", "overlong"])
 
     def test_safety_comes_first_and_in_a_fixed_order(self):
-        self.sessions[1].secret_files = [{"turn": "s1t1", "happened": "opened", "file": ".env"}, {"turn": "s1t2", "happened": "changed", "file": ".env"}]
+        self.sessions[1].secret_files = [{"turn": "s1t1", "happened": "opened", "file": ".env", "shown": ["API_KEY", "DB_PASSWORD"]},
+                                         {"turn": "s1t2", "happened": "changed", "file": ".env", "shown": ["API_KEY"]},
+                                         {"turn": "s1t2", "happened": "opened", "file": ".env.qa", "shown": ["DATABASE_URL"]}]
+        self.sessions[3].secret_files = [{"turn": "s3t1", "happened": "opened", "file": ".env"}, {"turn": "s3t1", "happened": "opened", "file": ".env.qa", "shown": []}]
         self.sessions[2].unchecked_turns = ["s2t0"]
         rules = [{"rule": "Bash(*)", "file": "settings.json", "where": "all your projects", "tooWide": True}, {"rule": "Bash(npm test)", "file": "settings.local.json", "where": "app", "tooWide": False}]
         analysis, results = self.analyse(*[make_review(goal="no") for s in range(6)], rules=rules)
@@ -793,8 +825,10 @@ class Numbers(unittest.TestCase):
         self.assertEqual([results[name].goal["now"] for name in ("skipPermissions", "riskyRules", "secretFiles")], ["17%", "1 rule", "17%"])
         self.assertEqual([results[name].goal["next"] for name in ("skipPermissions", "riskyRules", "secretFiles")], ["0%", "0 rules", "0%"])
         self.assertTrue(results["riskyRules"].why.startswith("Bash(*) in settings.json in your own settings: Claude ran no commands there this month."))
-        self.assertEqual(results["secretFiles"].why, "In 1 of 6 sessions, Claude opened or changed a file that usually holds secrets: .env.")
-        self.assertEqual({found.happened for found in results["secretFiles"].evidence}, {"Claude opened .env.", "Claude changed .env."})
+        self.assertEqual(results["secretFiles"].why, "In 1 of 6 sessions, a key or password from a secret file went into the chat: API_KEY, DB_PASSWORD, "
+                                                     "DATABASE_URL, from .env, .env.qa. Once in the chat, it is sent to the model and kept in the chat's log on your computer.")
+        self.assertEqual([(found.item.turn.id, found.happened, found.cost) for found in results["secretFiles"].evidence],
+                         [("s1t1", "Claude printed API_KEY, DB_PASSWORD from .env; wrote API_KEY into .env; printed DATABASE_URL from .env.qa.", 3)])
         self.assertEqual([found.item.turn.id for found in results["skipPermissions"].evidence], ["s2t0"])
 
     def test_safe_settings_need_nothing(self):

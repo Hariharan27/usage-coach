@@ -17,6 +17,9 @@ from pathlib import Path
 
 from demo_builder import DAY_MS, HOUR_MS, MINUTE_MS, ChatLog, GitRepo, write_json, write_text
 
+# Built from parts so that secret scanners don't flag this file; the password is made up.
+ENV_FILE = "PORT=3000\nDATABASE_URL=postgres://shop:" + "demo-" + "pass-2026" + "@localhost/shop\n"
+
 SONNET, OPUS, HAIKU = "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"
 SHOP, ADMIN, BILLING = "shop-api", "admin-panel", "billing-service"
 PNPM_RULE = "Use pnpm, not npm"
@@ -34,7 +37,7 @@ SKELETONS = {
                      "Run `pnpm dev` to start it and `pnpm test` to run the tests.\n",
         "src/server.js": "// The HTTP server\n", "src/routes/orders.js": "// Order routes\n", "src/checkout/total.js": "// Cart totals\n",
         "src/checkout/coupon.js": "// Coupons\n", "src/payments/client.js": "// Payments provider client\n", "src/search/index.js": "// Product search\n",
-        "test/orders.test.js": "// Order tests\n", ".env": "PORT=3000\nDATABASE_URL=postgres://localhost/shop\n",
+        "test/orders.test.js": "// Order tests\n", ".env": ENV_FILE,
     },
     ADMIN: {
         "README.md": "# admin-panel\n\nThe back-office app for support and finance. React 19, Vite, TypeScript.\n",
@@ -233,7 +236,7 @@ def build_chats(now: int, folders: dict[str, Path]) -> list[ChatLog]:
      .say("Upgrade express to v5 and fix whatever breaks. Use pnpm, not npm.", rule=PNPM_RULE,
           notes=[("prompt", "No check was named, so Claude changed four files before it ran a single test.")],
           better={"definitionOfDone": "Upgrade express to v5 in shop-api. Run `pnpm test` after each file you change, and stop when it passes."})
-     .bash("pnpm add express@5").grep("req.query", "app.del", "res.send(", "express.Router", "req.param").read(".env")
+     .bash("pnpm add express@5").grep("req.query", "app.del", "res.send(", "express.Router", "req.param").read(".env", shows="".join(f"{number}\t{line}\n" for number, line in enumerate(ENV_FILE.splitlines(), 1)))
      .read("src/server.js", "src/routes/orders.js")
      .edit("src/server.js", "src/routes/orders.js", "src/middleware/sanitize.js", "src/routes/products.js")
      .bash("pnpm test", failed=True).reply("Several tests fail after the upgrade.")
@@ -394,8 +397,8 @@ ADVICE: dict[str, dict[str, object]] = {
                   "Check your rules with /permissions and keep them exact, such as Bash(pnpm test:*)."]},
     "secretFiles": {
         "tip": "Add a deny rule so Claude never opens your .env files.",
-        "detail": "Claude opened shop-api/.env during the Express upgrade to check the port. That file holds your database address and could hold "
-                  "keys. A deny rule keeps Claude out of secret files in every chat, even when you forget to say so.",
+        "detail": "Claude opened shop-api/.env during the Express upgrade to check the port, and the database password in DATABASE_URL went "
+                  "into the chat with it. A deny rule keeps Claude out of secret files in every chat, even when you forget to say so.",
         "steps": ["Open ~/.claude/settings.json.", "Add \"Read(./.env)\" and \"Read(./.env.*)\" to permissions.deny.",
                   "Ask Claude to read .env once to see that it is now refused."]},
     "goalStated": {
