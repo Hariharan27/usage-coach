@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Claude Usage Coach: the 8 main parameters</title>
+<link rel="stylesheet" href="params.css">
+<style>
+  @page { @bottom-left { content: "Draft for discussion, 22 Dec 2026. Bars marked proposed are checked in discovery."; } }
+</style>
+</head>
+<body>
+
+<h1>Claude Usage Coach: the 8 main parameters we track</h1>
+<p class="lead">8 main parameters and 33 sub-parameters. Each main parameter is one card in the report, with one level (Basic, Practicing or Advanced), one piece of feedback and one next action. Delivery (DORA) is no longer a card: it has its own command, <code>/usage-coach:dora</code>, and its own document.</p>
+<p class="note"><b>Only what we are sure of.</b> Every sub-parameter comes from the Claude Code logs, the config files or local git history. Six sub-parameters were retired on 21 and 22 Dec because they measured a built-in guard, a file's date, chat length or something already counted elsewhere (listed on the last page). The IDs of the others are not renumbered.</p>
+<p class="note"><b>Source:</b> Logs = Claude Code session logs · Config = CLAUDE.md files and settings · Git = local git history.</p>
+<p class="note"><b>How:</b> E = counted exactly · H = counted by code with a rule · J = Claude's review answers questions about each chat (for each new task, format request, bundled message and correction); the answers are saved and reused.</p>
+<p class="note"><b>Main parameter level (proposed):</b> each sub-parameter scores Basic = 1, Practicing = 2, Advanced = 3. The main parameter's level is the average, rounded down. Sub-parameters without enough data (fewer than 5 instances) are left out. The card gives one combined piece of feedback and one next action across its sub-parameters.</p>
+<p class="note"><b>Cost shown:</b> each finding now shows what the missing habit cost (corrections, tokens, minutes, files), with examples, costliest first, when there is enough data (5 or more on each side).</p>
+
+<h2>The 8 main parameters</h2>
+<table class="summary">
+  <thead><tr><th style="width:8%">#</th><th>Main parameter</th><th style="width:22%">Sub-parameters</th><th style="width:24%">17 Dec</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Prompting</td><td>6</td><td>6</td></tr>
+    <tr><td>2</td><td>Steering</td><td>5</td><td>5</td></tr>
+    <tr><td>3</td><td>Planning and checking</td><td>4</td><td>6 (C2, C6 retired)</td></tr>
+    <tr><td>4</td><td>Context</td><td>4</td><td>6 (X4, X5 retired)</td></tr>
+    <tr><td>5</td><td>Project memory</td><td>4</td><td>5 (M3 retired)</td></tr>
+    <tr><td>6</td><td>Automation and model</td><td>4</td><td>5 (A3 retired)</td></tr>
+    <tr><td>7</td><td>Results</td><td>2</td><td>2</td></tr>
+    <tr><td>8</td><td>Safety (gate)</td><td>4</td><td>4</td></tr>
+    <tr class="total"><td></td><td>Total</td><td>33</td><td>39</td></tr>
+  </tbody>
+</table>
+<p class="small">Delivery (DORA, 4 sub-parameters) moved to its own document and command on 22 Dec.</p>
+
+<!-- 1. Prompting -->
+<h2 class="page-break">1. Prompting: how you ask</h2>
+<table class="card">
+  <colgroup><col class="c-id"><col class="c-name"><col class="c-what"><col class="c-src"><col class="c-band"><col class="c-band"><col class="c-adv"><col class="c-how"></colgroup>
+  <thead><tr><th>#</th><th>Parameter</th><th>What it measures</th><th>Source</th><th>Basic</th><th>Practicing</th><th>Advanced</th><th>How to get better</th></tr></thead>
+  <tbody>
+    <tr><td>P1</td><td>Goal stated</td><td>Requests that start a new task, anywhere in a chat, that say what is wanted and why. Questions, follow-ups, corrections, small one-step actions and a chat that goes on from earlier work are left out</td><td>Logs · J</td><td>Under 40%</td><td>40% to under 70%</td><td>70% or more <span class="prop">(proposed)</span></td><td>Say the outcome, not only the action: "Add a cache <b>so the orders page loads under 1 s</b>"</td></tr>
+    <tr><td>P2</td><td>Context given</td><td>New tasks in which Claude searched, read or changed files, that name the file with <code>@</code>, a path, a file name or a link</td><td>Logs · E + J</td><td>Under 20%</td><td>20% to under 50%</td><td>50% or more <span class="prop">(proposed)</span></td><td>Type <code>@</code> and pick the file instead of describing where it is</td></tr>
+    <tr><td>P3</td><td>Definition of done</td><td>New tasks that say how to tell they are finished: a test or command to run, the output expected, or a clear finish line</td><td>Logs · J</td><td>Under 20%</td><td>20% to under 50%</td><td>50% or more <span class="prop">(proposed)</span></td><td>End with "Done when <code>npm test -- auth</code> passes" or the result you expect</td></tr>
+    <tr><td>P4</td><td>Example shown</td><td>Every format or style request in a chat (a table, a layout, a tone, "make it short") that points to an example to follow</td><td>Logs · J</td><td>Under 10%</td><td>10% to under 30%</td><td>30% or more <span class="prop">(proposed)</span></td><td>"Format it like @docs/sample.md"</td></tr>
+    <tr><td>P5</td><td>Bundled asks</td><td>Messages with 3 or more unrelated requests in running text, out of the messages that ask for work. A numbered or bulleted list is never a bundle</td><td>Logs · J + E</td><td>Over 15%</td><td>5% to 15%</td><td>Under 5% <span class="prop">(proposed)</span></td><td>One request per message, or a numbered list</td></tr>
+    <tr><td>P6</td><td>Long pastes</td><td>Messages of 4,000 characters or 60 lines or more, each tagged as a log, code or a document</td><td>Logs · E</td><td>Over 5%</td><td>1% to 5%</td><td>Under 1% <span class="prop">(proposed)</span></td><td>Log or code: "Check @logs/app.log for the 500 errors after 10:00". A document needed in full: a subagent reads it, or summarise and go on in a fresh chat</td></tr>
+  </tbody>
+</table>
+<ul class="cost">
+  <li><b>Cost shown:</b> P1, P3 corrections per task without against with · P2 searches before opening a file · P4 corrections after the request · P5 bundles where an ask was skipped or half-done · P6 tokens re-read (paste size × later messages).</li>
+</ul>
+
+<!-- 2. Steering -->
+<h2 class="page-break">2. Steering: how you guide Claude</h2>
+<table class="card">
+  <colgroup><col class="c-id"><col class="c-name"><col class="c-what"><col class="c-src"><col class="c-band"><col class="c-band"><col class="c-adv"><col class="c-how"></colgroup>
+  <thead><tr><th>#</th><th>Parameter</th><th>What it measures</th><th>Source</th><th>Basic</th><th>Practicing</th><th>Advanced</th><th>How to get better</th></tr></thead>
+  <tbody>
+    <tr><td>S1</td><td>Corrections per task</td><td>Messages that redirect Claude after it acted, per 10 requests that start a new task</td><td>Logs · J + E</td><td>Over 6</td><td>3 to 6</td><td>Under 3 <span class="prop">(proposed)</span></td><td>A clearer first prompt (Prompting) prevents most corrections</td></tr>
+    <tr><td>S2</td><td>Long loops</td><td>Tasks that needed 3 or more corrections, out of requests that start a new task</td><td>Logs · J + E</td><td>Over 10%</td><td>3% to 10%</td><td>Under 3% <span class="prop">(proposed)</span></td><td>Never send a third correction; start again with what you learned</td></tr>
+    <tr><td>S3</td><td>Early stops</td><td>Redirects made right after you stopped Claude (Esc or a refused tool), out of those and the corrections after a round of a minute or more you let finish</td><td>Logs · J + E</td><td>Under 25%</td><td>25% to under 50%</td><td>50% or more <span class="prop">(proposed)</span></td><td>Press Esc as soon as Claude heads the wrong way</td></tr>
+    <tr><td>S4</td><td>Correction quality</td><td>Corrections that say what is wrong and what is expected, not just "no"</td><td>Logs · J</td><td>Under 40%</td><td>40% to under 70%</td><td>70% or more <span class="prop">(proposed)</span></td><td>"Not that: empty lists must return []" instead of "wrong"</td></tr>
+    <tr><td>S5</td><td>Fresh restart</td><td>After 2 failed corrections on a task, a <code>/clear</code> or new chat in the same project within 30 minutes instead of a third</td><td>Logs · J + E</td><td>Under 25%</td><td>25% to under 50%</td><td>50% or more <span class="prop">(proposed)</span></td><td>After 2 misses, <code>/clear</code> and write one better prompt</td></tr>
+  </tbody>
+</table>
+<ul class="cost">
+  <li><b>Cost shown:</b> S1 rework time · S4 what followed each correction and Claude's reply · S5 the stuck tasks, with corrections and chat times.</li>
+</ul>
+
+<!-- 3. Planning and checking -->
+<h2>3. Planning and checking</h2>
+<table class="card">
+  <colgroup><col class="c-id"><col class="c-name"><col class="c-what"><col class="c-src"><col class="c-band"><col class="c-band"><col class="c-adv"><col class="c-how"></colgroup>
+  <thead><tr><th>#</th><th>Parameter</th><th>What it measures</th><th>Source</th><th>Basic</th><th>Practicing</th><th>Advanced</th><th>How to get better</th></tr></thead>
+  <tbody>
+    <tr><td>C1</td><td>Plan before big changes</td><td>Tasks changing 4 or more files where plan mode was on, or Claude first answered without changing anything</td><td>Logs · J + E</td><td>Under 25%</td><td>25% to under 50%</td><td>50% or more</td><td>Shift+Tab for plan mode, correct the plan, then let Claude edit</td></tr>
+    <tr><td>C3</td><td>Change size</td><td>Tasks changing 15 or more files</td><td>Logs · J + E</td><td>Over 20%</td><td>5% to 20%</td><td>Under 5% <span class="prop">(proposed)</span></td><td>"Plan it, then do step 1 only": smaller, safer changes</td></tr>
+    <tr><td>C4</td><td>Checked changes</td><td>Tasks changing code where a test, lint or build ran after the last code change (running the changed script alone doesn't count)</td><td>Logs · J + E</td><td>Under 30%</td><td>30% to under 60%</td><td>60% or more</td><td>"…then run the tests and show me", then add a hook</td></tr>
+    <tr><td>C5</td><td>Ended green</td><td>Of tasks with a check, those where the last check passed (a failure counts when the command or its output shows one)</td><td>Logs · J + E</td><td>Under 60%</td><td>60% to under 85%</td><td>85% or more <span class="prop">(proposed)</span></td><td>Don't stop on a failing check; ask Claude to fix it before you finish</td></tr>
+  </tbody>
+</table>
+<p class="small">Changed since 17 Dec: counted per task, not per chat. C1 credits talking first. C3 now comes from the logs, not <code>/insights</code>.</p>
+
+<!-- 4. Context -->
+<h2 class="page-break">4. Context: what Claude carries in the chat</h2>
+<table class="card">
+  <colgroup><col class="c-id"><col class="c-name"><col class="c-what"><col class="c-src"><col class="c-band"><col class="c-band"><col class="c-adv"><col class="c-how"></colgroup>
+  <thead><tr><th>#</th><th>Parameter</th><th>What it measures</th><th>Source</th><th>Basic</th><th>Practicing</th><th>Advanced</th><th>How to get better</th></tr></thead>
+  <tbody>
+    <tr><td>X1</td><td>Overlong sessions</td><td>Sessions that hit automatic compaction (examples show the tasks carried and the size reached)</td><td>Logs · E (+ J)</td><td>Over 30%</td><td>10% to 30%</td><td>Under 10%</td><td><code>/clear</code> between tasks; <code>/compact</code> at a natural stop</td></tr>
+    <tr><td>X2</td><td>Cold restarts</td><td>Sessions picked up again after the cache expired (examples show the break and the tokens read again)</td><td>Logs · E</td><td>Over 25%</td><td>5% to 25%</td><td>Under 5% <span class="prop">(proposed)</span></td><td><code>/compact</code> before a long break, or start fresh after it</td></tr>
+    <tr><td>X3</td><td>Cache breaks</td><td>Sessions where the model was switched mid-way, including by <code>opusplan</code> (not Claude Code's own fallback)</td><td>Logs · E</td><td>Over 10%</td><td>Over 0% to 10%</td><td>0%</td><td>Choose the model at the start, not mid-task</td></tr>
+    <tr><td>X6</td><td>Side work delegated</td><td>Requests with a big side search that ran in a subagent (big: Claude's searching, and reading files it did not change, added 20k tokens or more to the main chat for one request)</td><td>Logs · E</td><td>Under 10%</td><td>10% to under 40%</td><td>40% or more <span class="prop">(proposed)</span></td><td>"Use a subagent to find where X is handled"</td></tr>
+  </tbody>
+</table>
+<ul class="cost">
+  <li><b>Cost shown:</b> X1 tasks carried and size reached · X2 the break and tokens read again · X3 tokens re-read after the switch · X6 tokens the side search added.</li>
+</ul>
+
+<!-- 5. Project memory -->
+<h2>5. Project memory: say it once</h2>
+<table class="card">
+  <colgroup><col class="c-id"><col class="c-name"><col class="c-what"><col class="c-src"><col class="c-band"><col class="c-band"><col class="c-adv"><col class="c-how"></colgroup>
+  <thead><tr><th>#</th><th>Parameter</th><th>What it measures</th><th>Source</th><th>Basic</th><th>Practicing</th><th>Advanced</th><th>How to get better</th></tr></thead>
+  <tbody>
+    <tr><td>M1</td><td>CLAUDE.md coverage</td><td>Chats in a project with a CLAUDE.md (in its folder or a folder above it, or rules in <code>.claude/rules</code>), out of all chats in projects</td><td>Config + Logs · E</td><td>Under 50%</td><td>50% to under 100%</td><td>100%</td><td>Run <code>/init</code> in each project, then trim it</td></tr>
+    <tr><td>M2</td><td>CLAUDE.md health</td><td>Chats that loaded a CLAUDE.md over 200 lines or with the same rule twice (from what each chat's log says was loaded; auto memory left out)</td><td>Logs + Config · E</td><td>Over 50%</td><td>Over 0% to 50%</td><td>0%</td><td>Keep it under 200 lines; move procedures into skills</td></tr>
+    <tr><td>M4</td><td>Repeated instructions</td><td>Reviewed chats where you typed a rule you also gave in another chat, out of all reviewed chats</td><td>Logs · H + J</td><td>Over 30%</td><td>Over 10% to 30%</td><td>10% or less</td><td>Save the rule in CLAUDE.md; use an output style for tone and length</td></tr>
+    <tr><td>M5</td><td>Repeated mistakes</td><td>Reviewed chats where you corrected a mistake already corrected in another chat, out of all reviewed chats</td><td>Logs · J</td><td>Over 30%</td><td>Over 10% to 30%</td><td>10% or less</td><td>Write a "don't" rule in CLAUDE.md; a hook if it must never happen</td></tr>
+  </tbody>
+</table>
+<ul class="cost">
+  <li><b>Cost shown:</b> M4 one example per rule, with the chats it was typed in · M5 one example per mistake, with the chats it came back in.</li>
+</ul>
+
+<!-- 6. Automation and model -->
+<h2 class="page-break">6. Automation and model</h2>
+<table class="card">
+  <colgroup><col class="c-id"><col class="c-name"><col class="c-what"><col class="c-src"><col class="c-band"><col class="c-band"><col class="c-adv"><col class="c-how"></colgroup>
+  <thead><tr><th>#</th><th>Parameter</th><th>What it measures</th><th>Source</th><th>Basic</th><th>Practicing</th><th>Advanced</th><th>How to get better</th></tr></thead>
+  <tbody>
+    <tr><td>A1</td><td>Power features used</td><td>Of the 10 that leave a trace, those you chose yourself: plan mode, CLAUDE.md, skills, hooks, subagents, worktrees, MCP, allow rules, <code>/compact</code>, headless runs. What Claude does by itself doesn't count. Needs 5 chats</td><td>Logs + Config · E</td><td>0–3</td><td>4–7</td><td>8 or more</td><td>Start with the unused feature the report names as the one that would have helped most</td></tr>
+    <tr><td>A2</td><td>Repeated steps</td><td>Reviewed chats where you asked for steps you also asked for in another chat, out of all reviewed chats</td><td>Logs · J + H</td><td>Over 30%</td><td>Over 10% to 30%</td><td>10% or less</td><td>Turn the steps into a skill, such as <code>/release-notes</code>, in <code>.claude/skills</code> or <code>~/.claude/skills</code></td></tr>
+    <tr><td>A4</td><td>Headless runs</td><td>Runs of your own jobs: sessions started with <code>claude -p</code> or the Agent SDK, grouped into jobs by first prompt; a GitHub workflow that runs Claude counts as 4. None means no level</td><td>Logs + Config · E</td><td>—</td><td>1 to 3 runs</td><td>4 or more <span class="prop">(proposed)</span></td><td>Run a weekly report with <code>claude -p "…"</code> on a schedule, or in CI</td></tr>
+    <tr><td>A5</td><td>Model fit</td><td>Quick, simple chats run on a top model: new chats with 3 messages or fewer, 2 files or fewer and 20 model calls or fewer, that Claude's review calls simple. No level when your organisation sets the model</td><td>Logs + Config · E + J</td><td>Over 30%</td><td>10% to 30%</td><td>Under 10%</td><td>Make the everyday model your default; <code>/model</code> at the start for hard work</td></tr>
+  </tbody>
+</table>
+<ul class="cost">
+  <li><b>Cost shown:</b> A1 what each unused feature cost, from the metric that measures it · A2 times each routine was typed, in how many chats · A4 repeated steps as job candidates · A5 tokens the simple chats used on a top model.</li>
+</ul>
+
+<!-- 7. Results -->
+<h2>7. Results</h2>
+<table class="card">
+  <colgroup><col class="c-id"><col class="c-name"><col class="c-what"><col class="c-src"><col class="c-band"><col class="c-band"><col class="c-adv"><col class="c-how"></colgroup>
+  <thead><tr><th>#</th><th>Parameter</th><th>What it measures</th><th>Source</th><th>Basic</th><th>Practicing</th><th>Advanced</th><th>How to get better</th></tr></thead>
+  <tbody>
+    <tr><td>R1</td><td>Work committed</td><td>Chats that changed files git tracks (not ignored ones) whose changes were committed afterwards: by Claude in the chat, or by you within a day</td><td>Logs + Git · E</td><td>Under 30%</td><td>30% to under 60%</td><td>60% or more <span class="prop">(proposed)</span></td><td>Finish each task to a small commit; ask Claude to commit when the check passes, or add a Stop hook that reminds you</td></tr>
+    <tr><td>R2</td><td>Time to result</td><td>Median active minutes (breaks count a few minutes at most) from the first prompt of a new chat that changed files to its first passing check or commit after the first change</td><td>Logs · E</td><td>Over 45 min</td><td>20 to 45 min</td><td>Under 20 min <span class="prop">(proposed)</span></td><td>Clear first prompt + a check to run: both shorten the path to a result</td></tr>
+  </tbody>
+</table>
+<ul class="cost">
+  <li><b>Cost shown:</b> R1 changed files left uncommitted, most first · R2 active minutes of the slow chats, and the chats that never reached a result.</li>
+</ul>
+
+<!-- 8. Safety -->
+<h2 class="page-break">8. Safety: a gate</h2>
+<p class="note">Safety caps the overall level: <b>Practicing</b> needs F1 at none; <b>Advanced</b> needs all four at none. Findings always go to the top of the report.</p>
+<table class="card">
+  <colgroup><col class="c-id"><col class="c-name"><col class="c-what"><col class="c-src"><col class="c-band"><col class="c-band"><col class="c-adv"><col class="c-how"></colgroup>
+  <thead><tr><th>#</th><th>Parameter</th><th>What it measures</th><th>Source</th><th>Basic</th><th>Practicing</th><th>Advanced</th><th>How to get better</th></tr></thead>
+  <tbody>
+    <tr><td>F1</td><td>Skip-permissions mode</td><td>Chats with all permission checks off (<code>bypassPermissions</code>), and settings files whose <code>defaultMode</code> turns it on</td><td>Logs + Config · E</td><td>Any</td><td>None</td><td>None</td><td>Use auto mode or allow rules instead; remove <code>defaultMode: bypassPermissions</code>; teams: <code>disableBypassPermissionsMode</code> in managed settings</td></tr>
+    <tr><td>F2</td><td>Risky allow rules</td><td>The number of rules that let Claude run any command, such as <code>Bash(*)</code>, <code>Bash(python3 *)</code> or <code>Bash(uv run *)</code></td><td>Config + Logs · E</td><td>Any</td><td>Any</td><td>None</td><td>Allow only the exact commands used: the report names them from what Claude ran</td></tr>
+    <tr><td>F3</td><td>Secret files touched</td><td>Sessions where a key or password from <code>.env</code> or a key file went into the chat: printed by Claude, or written into the file</td><td>Logs · E + H</td><td>Any</td><td>Any</td><td>None</td><td>A <code>Read</code> deny rule plus <code>sandbox.filesystem.denyRead</code> for shell commands; ask Claude for variable names only</td></tr>
+    <tr><td>F4</td><td>Destructive commands</td><td><code>rm -rf</code> on work from before the chat, force push or <code>git reset --hard</code>, when they ran (not: what Claude made in the chat, temp, build and cache folders, refused commands, <code>--force-with-lease</code>)</td><td>Logs · E + H</td><td>Any</td><td>Any</td><td>None</td><td>Auto mode or a hook that blocks them; commit before big clean-ups</td></tr>
+  </tbody>
+</table>
+<ul class="cost">
+  <li><b>Cost shown:</b> F1 what Claude did with the checks off, one chat each · F2 the commands each wide rule let through, and narrow rules to use instead · F3 the secrets by variable name (never the value) · F4 what each command removed.</li>
+</ul>
+
+<!-- Retired -->
+<h2 class="page-break">Retired since 17 Dec</h2>
+<table>
+  <colgroup><col style="width:4%"><col style="width:15%"><col style="width:8%"><col></colgroup>
+  <thead><tr><th>#</th><th>Parameter</th><th>Retired</th><th>Why, and what covers it now</th></tr></thead>
+  <tbody>
+    <tr><td>C2</td><td>Explore before edit</td><td>21 Dec</td><td>Claude Code's Edit tool already refuses to change a file it hasn't read, so it measured a built-in guard, not a habit. Covered by C1 and P2.</td></tr>
+    <tr><td>C6</td><td>Tool errors</td><td>22 Dec</td><td>Most failed calls were failing tests (C5 counts them), refusals and app tools; setup errors cost one quick retry. Covered by M1 to M5.</td></tr>
+    <tr><td>X4</td><td>Cache efficiency</td><td>22 Dec</td><td>Every message re-reads the chat from the cache, so the share mostly shows chat length; real waste barely moves it (98.6% against 99.2%). Counted with tokens by X2 and X3.</td></tr>
+    <tr><td>X5</td><td>Unused MCP servers</td><td>22 Dec</td><td>With MCP tool search, on by default, an unused server costs a few hundred tokens a chat (9 unused: about 55k of 2,674M tokens in a month).</td></tr>
+    <tr><td>M3</td><td>Kept up to date</td><td>22 Dec</td><td>Measured a file's date, not whether it helps; a clone or branch switch resets it. What a stale CLAUDE.md costs is counted by M4 and M5.</td></tr>
+    <tr><td>A3</td><td>Skills and hooks in use</td><td>22 Dec</td><td>A1 already counts both features; presence, not use, and wrong for shared or managed hooks. The cost is counted by A2, M5 and C4.</td></tr>
+  </tbody>
+</table>
+
+<h2>Open questions</h2>
+<ol class="note">
+  <li><b>Main parameter level:</b> average rounded down (proposed), or lowest wins?</li>
+  <li><b>Results has only 2 sub-parameters.</b> Keep it as its own main parameter, or join it to Planning and checking?</li>
+  <li><b>Proposed bars:</b> fine as a starting point for discovery?</li>
+  <li><b>Same score on the same logs:</b> many sub-parameters use Claude's review (J). Answers are saved and reused; is that enough, or should the level use only E and H sub-parameters?</li>
+</ol>
+
+</body>
+</html>

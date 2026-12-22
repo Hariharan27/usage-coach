@@ -14,8 +14,8 @@
 | 1 | Prompting | 6 |
 | 2 | Steering | 5 |
 | 3 | Planning and checking | 4 |
-| 4 | Context | 6 |
-| 5 | Project memory | 5 |
+| 4 | Context | 4 |
+| 5 | Project memory | 4 |
 | 6 | Automation and model | 4 |
 | 7 | Results | 2 |
 | 8 | Safety (gate) | 4 |
