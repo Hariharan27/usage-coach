@@ -1,6 +1,6 @@
 # DORA 3 of 4: Change failure rate, v2 requirement
 
-22 Dec 2026. Status: **built 22 Dec 2026**, not committed. Tests: `ChangeFailures` and `FailureSides` in `tests/usage-coach/test_delivery.py`, `ChangeFailure` in `tests/usage-coach/test_deploy_history.py`. Ascend checked at Level 3 (90 days up to 22 Dec): 30 releases, the default rule matched nothing, so "No failure found by your rule" with the fix: hint (20 commits); with `keywords: fix:`, 8 of 30 (27%).
+22 Dec 2026. Status: **built 22 Dec 2026**, committed in 1b95e4c. Tests: `ChangeFailures` and `FailureSides` in `tests/usage-coach/test_delivery.py`, `ChangeFailure` in `tests/usage-coach/test_deploy_history.py`. Ascend checked at Level 3 (90 days up to 22 Dec): 30 releases, the default rule matched nothing, so "No failure found by your rule" with the fix: hint (20 commits); with `keywords: fix:`, 8 of 30 (27%).
 
 **Depends on D1 v2** ([dora-deployment-frequency-v2.md](dora-deployment-frequency-v2.md)). D3 uses D1's releases,
 evidence levels, environment and new-code rule as they are, and the commits each release carries (as D2 does,
