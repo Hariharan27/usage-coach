@@ -1,6 +1,6 @@
 # DORA 4 of 4: Time to restore service, v2 requirement
 
-22 Dec 2026. Status: **built 22 Dec 2026**. Tests: `TimeToRestore`, `RestoreSides` and the restore cases in
+22 Dec 2026. Status: **built 22 Dec 2026**, committed in 7423b81. Tests: `TimeToRestore`, `RestoreSides` and the restore cases in
 `ChangeFailures` and `Failures` in `tests/usage-coach/test_delivery.py`; `TimeToRestore` in
 `tests/usage-coach/test_deploy_history.py`; the split and the dropped answer in `tests/usage-coach/test_dora.py`.
 Ascend checked at Level 3 (90 days up to 22 Dec): the default rule found nothing, so "no restore time to show"; with

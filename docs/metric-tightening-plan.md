@@ -105,7 +105,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | D1 | Deployment frequency | E + H | Built with tests (22 Dec); Ascend checked at Level 3 (30, not 92); Level 1 needs a Jenkins token to verify; committed 5a62d02 |
 | D2 | Lead time for changes | E + H | Built with tests (22 Dec); Ascend at Level 3: 71 hours over 93 commits; split needs a Jenkins token to verify; committed 7eed4e3 |
 | D3 | Change failure rate | E + H | Built with tests (22 Dec) to [dora-change-failure-rate-v2.md](dora-change-failure-rate-v2.md); Ascend at Level 3: no failure found by the default rule (fix: hint, 20 commits), 8 of 30 with `keywords: fix:`; rollbacks need a Jenkins token to verify; committed 1b95e4c |
-| D4 | Time to restore service | E + H | Built with tests (22 Dec) to [dora-time-to-restore-v2.md](dora-time-to-restore-v2.md); Ascend at Level 3: nothing to restore by the default rule; with `keywords: fix:` 24 hours over 8 restores, two checked by hand; rollbacks and incidents need a Jenkins token or GitHub to verify |
+| D4 | Time to restore service | E + H | Built with tests (22 Dec) to [dora-time-to-restore-v2.md](dora-time-to-restore-v2.md); Ascend at Level 3: nothing to restore by the default rule; with `keywords: fix:` 24 hours over 8 restores, two checked by hand; rollbacks and incidents need a Jenkins token or GitHub to verify; committed 7423b81 |
 
 ## Agreed specs
 
