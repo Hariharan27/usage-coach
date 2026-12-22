@@ -16,14 +16,14 @@ It works for coding, emails, research and any other work you do in Claude Code. 
 
 You need Claude Code, signed in, and Python 3.9 or later. There are no Python packages to install. The [GitHub CLI](https://cli.github.com) (`gh`) is optional, and only used for DORA metrics read from GitHub.
 
-In Claude Code:
+In your terminal:
 
-```text
-/plugin marketplace add Hariharan27/usage-coach
-/plugin install usage-coach@usage-coach-marketplace
+```bash
+claude plugin marketplace add Hariharan27/usage-coach
+claude plugin install usage-coach@usage-coach-marketplace
 ```
 
-If the commands below don't appear, restart Claude Code.
+Then start Claude Code, or restart it if it is already open, and type the commands below in the chat.
 
 ## Use it
 
