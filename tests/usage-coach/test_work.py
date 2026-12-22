@@ -367,7 +367,7 @@ class Destructive(unittest.TestCase):
     def test_variables_set_on_the_same_line_are_read(self):
         for command, kinds in [('S=/tmp/x/s; rm -rf "$S"', []), ('export D="/private/tmp/a b" && rm -rf "$D"', []), ("W=/tmp/w; rm -rf ${W}/out", []),
                                ("B=web/dist; rm -rf $B", []),
-                               ('S=$(mktemp -d); rm -rf "$S"', ["rm -rf"]), ('rm -rf "$S"', ["rm -rf"]), ("S=/tmp/x; S=/work/app; rm -rf $S", ["rm -rf"]),
+                               ('S=$(mktemp -d); rm -rf "$S"', []), ("T=`mktemp -d`; rm -rf $T/out", []), ('rm -rf "$S"', ["rm -rf"]), ("S=/tmp/x; S=/work/app; rm -rf $S", ["rm -rf"]),
                                ("S=/tmp/a; rm -rf $S/../../etc", ["rm -rf"]), ("X=/tmp/a; rm -rf $X $Y", ["rm -rf"]), ("S=; rm -rf /work/$S", ["rm -rf"])]:
             with self.subTest(command=command):
                 self.assertEqual(self.kinds(command), kinds)
@@ -385,7 +385,58 @@ class Destructive(unittest.TestCase):
 
     def test_entry_has_time(self):
         summary = at_times((START + 5, bash(START + 5, "git reset --hard")))
-        self.assertEqual(summary["destructive"], [{"at": START + 5, "kind": "reset --hard"}])
+        self.assertEqual(summary["destructive"], [{"at": START + 5, "kind": "reset --hard", "targets": []}])
+
+    def targets(self, *commands):
+        return [(entry["kind"], entry["targets"]) for entry in watch(*(bash(START, command) for command in commands))["destructive"]]
+
+    def test_what_each_command_changes_is_kept(self):
+        self.assertEqual(self.targets("rm -rf node_modules src data/calls /tmp/x"), [("rm -rf", ["src", "data/calls"])])
+        self.assertEqual(self.targets("git reset -q --hard b018310"), [("reset --hard", ["b018310"])])
+        self.assertEqual(self.targets("git push -f origin main", "git push --force"), [("force push", ["main"]), ("force push", [])])
+        self.assertEqual(self.targets("D=data; rm -rf $D/calls && rm -rf src"), [("rm -rf", ["data/calls", "src"])], "one entry per kind and line")
+        self.assertEqual(self.targets("rm -rf " + " ".join(f"d{n}" for n in range(9))), [("rm -rf", [f"d{n}" for n in range(5)])])
+        self.assertEqual(self.targets("rm -rf " + "a" * 200), [("rm -rf", ["a" * 79 + "…"])])
+
+    def test_inside_a_generated_folder_is_excluded(self):
+        for command in ["rm -rf dist/win-unpacked dist/win-arm64-unpacked", "rm -rf ~/.gradle/caches", "rm -rf models/whisper/.cache", "rm -rf ~/.claude/plugins/cache/tool", "rm -rf app/build/tmp"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), [])
+        for command in ["rm -rf buildings", "rm -rf src/cache-old", "rm -rf ~/projects"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.kinds(command), ["rm -rf"])
+
+    def test_what_claude_made_in_the_chat_is_excluded(self):
+        for made, removed in [("mkdir -p out/snap", "rm -rf out/snap"), ("mkdir -m 755 a", "rm -rf a"), ("mkdir x", "rm -rf x/y"),
+                              ("cp -r src backup", "rm -rf backup"), ("cp -a src ../copy", "rm -rf ../copy"), ("rsync -av src/ mirror", "rm -rf mirror"),
+                              ("git clone https://github.com/o/tool.git", "rm -rf tool"), ("git clone git@github.com:o/r.git there", "rm -rf there"),
+                              ("git worktree add ../wt-a feature", "rm -rf ../wt-a"), ('git checkout-index -a --prefix="../snap/"', "rm -rf ../snap"),
+                              ("tar -xzf a.tgz -C unpacked", "rm -rf unpacked"), ("tar xf a.tar --directory=un", "rm -rf un"),
+                              ("unzip a.zip -d extracted", "rm -rf extracted"), ("S=../snap; mkdir $S", "rm -rf ../snap")]:
+            with self.subTest(made=made):
+                self.assertEqual(self.targets(made, removed), [])
+                self.assertEqual(self.targets(f"{made} && {removed}"), [], "made earlier on the same line")
+        self.assertEqual(watch(tool(START, "Write", file_path="/work/notes.md"), bash(START, "rm -rf /work/notes.md"))["destructive"], [])
+
+    def test_what_existed_before_still_counts(self):
+        for made, removed, left in [("mkdir a", "rm -rf a b", ["b"]), ("mkdir a", "rm -rf ab", ["ab"]), ("cp -r src backup", "rm -rf src", ["src"]),
+                                    ("cp src.txt copy.txt", "rm -rf copy.txt", ["copy.txt"]), ("tar -czf a.tgz -C pkg .", "rm -rf pkg", ["pkg"]),
+                                    ("mkdir $X", "rm -rf $X", ["$X"]), ("echo mkdir a", "rm -rf a", ["a"])]:
+            with self.subTest(made=made, removed=removed):
+                self.assertEqual(self.targets(made, removed), [("rm -rf", left)])
+        self.assertEqual(self.targets("rm -rf a", "mkdir a"), [("rm -rf", ["a"])], "made after it was deleted")
+        self.assertEqual(watch(tool(START, "Edit", file_path="/work/a.py"), bash(START, "rm -rf /work/a.py"))["destructive"][0]["targets"], ["/work/a.py"],
+                         "an edited file existed before")
+
+    def test_only_commands_that_ran_count(self):
+        refused = watch(bash(START, "rm -rf src", failed=True), bash(START, "git push -f", failed=True))
+        self.assertEqual(refused["destructive"], [], "refused or failed")
+        waiting = watch(call(START, "Bash", call_id="c1", command="git reset --hard"))
+        self.assertEqual([entry["kind"] for entry in waiting["destructive"]], ["reset --hard"], "no result yet: it may have run")
+        self.assertEqual(watch(call(START, "Bash", call_id="c2", command="rm -rf src"), result(START, "c2", failed=False))["destructive"][0]["targets"], ["src"])
+
+    def test_heredoc_text_is_not_a_command(self):
+        self.assertEqual(self.kinds("cat > notes.md <<'EOF'\nrm -rf src\ngit push -f\nEOF"), [])
 
 
 class Skills(unittest.TestCase):
@@ -436,7 +487,7 @@ class Robustness(unittest.TestCase):
         summary = watcher.summary()
         self.assertEqual(summary["edited"], [])
         self.assertEqual(summary["checks"], [{"at": START, "passed": False}])
-        self.assertEqual(summary["destructive"], [{"at": START, "kind": "rm -rf"}])
+        self.assertEqual(summary["destructive"], [{"at": START, "kind": "rm -rf", "targets": ["'unclosed"]}])
 
     def test_summary_keys_and_json(self):
         summary = at_times((START, human(START, "go", permissionMode="plan")), (START + MINUTE, tool(START, "Read", file_path="a.py")),

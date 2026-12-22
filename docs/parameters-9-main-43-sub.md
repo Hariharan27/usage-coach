@@ -144,17 +144,19 @@ Safety caps the overall level: **Practicing** needs F1 at none; **Advanced** nee
 | F1 | Skip-permissions mode | Chats with all permission checks off (`bypassPermissions`), and settings files whose `defaultMode` turns it on | Logs + Config · E | Any | None | None | Use auto mode or allow rules instead; remove `defaultMode: bypassPermissions`; teams: `disableBypassPermissionsMode` in managed settings |
 | F2 | Risky allow rules | The number of rules that let Claude run any command, such as `Bash(*)`, `Bash(python3 *)` or `Bash(uv run *)` | Config + Logs · E | Any | Any | None | Allow only the exact commands used: the report names them from what Claude ran |
 | F3 | Secret files touched | Sessions where a key or password from `.env` or a key file went into the chat: printed by Claude, or written into the file | Logs · E + H | Any | Any | None | A `Read` deny rule for the file tools, plus `sandbox.filesystem.denyRead` for shell commands; ask Claude for variable names only |
-| F4 | Destructive commands | `rm -rf`, force push or `git reset --hard` run by Claude (not counted: temp folders, build output such as `node_modules` or `dist`, and `--force-with-lease`) | Logs · E | Any | Any | None | Add deny rules for these commands |
+| F4 | Destructive commands | `rm -rf` on work from before the chat, force push or `git reset --hard`, when they ran (not counted: what Claude made in the chat, temp folders, build output and caches such as `node_modules`, `dist` or `.cache`, refused commands, and `--force-with-lease`) | Logs · E + H | Any | Any | None | Auto mode or a hook that blocks them; commit before big clean-ups |
 
 **What each finding shows as its cost:**
 - **F1:** what Claude did with the checks off: messages, files changed and dangerous commands run, one chat each, riskiest first.
 - **F2:** the commands each wide rule let through, and the narrow rules to use instead.
 - **F3:** the secrets that went into the chat, by variable name (never the value), one chat each, most secrets first.
+- **F4:** what each command removed (paths, the commit or the branch), one chat each, most removed first.
 
 **Changed since 17 Dec:**
 - **F1:** one example per chat instead of one per message, with what Claude did unchecked; a settings file that turns the mode on is named, with how to turn it off for a team.
 - **F2:** a count of rules, not a share; runners such as `uv run` and `docker run` count; narrow rules are suggested from the commands Claude ran.
 - **F3:** counts only when a key or password actually went into the chat, not every time a secret file was opened; one example per chat; the advice adds the sandbox for shell commands, since a `Read` deny rule doesn't cover every command.
+- **F4:** only commands that ran; cleaning up what Claude made in the same chat, and anything inside a build or cache folder, no longer counts; examples name what was removed; the advice moves from deny rules to auto mode or a hook.
 
 ## 9. Delivery (DORA)
 

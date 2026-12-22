@@ -546,20 +546,20 @@
       }
     },
     "destructiveCommands": {
-      "feature": "Deny rules for destructive commands",
-      "how": "Add a deny rule for each exact destructive command you want blocked",
-      "related": "Permission rules, hooks",
-      "docs": "https://code.claude.com/docs/en/permissions",
-      "why": "Commands such as rm -rf, a force push or git reset --hard can remove work that can't be recovered.",
-      "about": "A deny rule in settings.json stops Claude from running a command, for example Bash(rm -rf:*) or Bash(git push --force:*). Claude then has to ask you, and you can run it yourself if it is really needed.",
+      "feature": "Auto mode or a hook that blocks destructive commands",
+      "how": "Use auto mode, or add a PreToolUse hook that blocks rm -rf, and commit before big clean-ups",
+      "related": "Permission modes, hooks, deny rules",
+      "docs": "https://code.claude.com/docs/en/permission-modes",
+      "why": "rm -rf on earlier work, a force push or git reset --hard can remove work for good: /rewind doesn't bring back what a shell command removed.",
+      "about": "Auto mode's safety check blocks these by default: destroying files that existed before the chat, force pushes, and git reset --hard. A PreToolUse hook can block rm -rf in every mode. A deny rule such as Bash(rm -rf *) is a first line only: it misses forms like /bin/rm -rf or bash -c '…'. Committing first means git can bring the work back.",
       "pros": [
-        "Work can't be wiped by mistake",
-        "Applies in every chat",
-        "You stay in control of the risky step"
+        "Work from before the chat can't be wiped by mistake",
+        "Claude can still clean up what it made itself",
+        "Applies in every chat"
       ],
       "example": {
-        "before": "Claude runs git reset --hard to clean up a branch",
-        "after": "A deny rule of Bash(git reset --hard:*), and Claude asks you before resetting"
+        "before": "Claude runs rm -rf data/calls to start a test run again",
+        "after": "Auto mode stops it and asks, and the data was committed first"
       }
     },
     "deployFrequency": {

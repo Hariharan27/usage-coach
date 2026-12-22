@@ -1839,6 +1839,42 @@ class RiskyRules(SandboxCase):
                          "heredoc text and shell words such as for and if are no commands")
 
 
+class DestructiveCommands(SandboxCase):
+    """F4 Destructive commands: commands that ran on work from before the chat, one example per chat naming what each removed."""
+
+    def result(self, destructive):
+        sessions = [make_session(f"s{i}", [f"s{i}t0", f"s{i}t1"]) for i in range(5)]
+        for session in sessions:
+            for step, turn in enumerate(session.turns):
+                turn.at = START + step * 10 * MINUTE
+        for index, entries in destructive.items():
+            sessions[index].work = work_summary(destructive=entries)
+        chats = chats_from(sessions)
+        analysis = analyse(chats, reviews_for(chats, [make_review()] * len(chats)), [], None, Setup())
+        return {result.metric.id: result for result in analysis.results}["destructiveCommands"]
+
+    def test_one_example_per_chat_naming_what_was_removed(self):
+        result = self.result({
+            1: [{"at": START + MINUTE, "kind": "rm -rf", "targets": ["data/calls", "data/tone_profiles"]},
+                {"at": START + 11 * MINUTE, "kind": "reset --hard", "targets": ["b018310"]}],
+            3: [{"at": START + MINUTE, "kind": "force push", "targets": ["main"]}, {"at": START + 2 * MINUTE, "kind": "rm -rf"}]})
+        self.assertEqual((result.goal["now"], result.level["name"]), ("40%", "Practicing"))
+        self.assertEqual(result.why, "In 2 of 5 sessions, Claude ran rm -rf, git reset --hard or a force push on work that was there before the chat. "
+                                     "That can't be undone: /rewind doesn't bring back what a shell command removed.")
+        self.assertEqual([(found.item.turn.id, found.happened, found.cost) for found in result.evidence], [
+            ("s1t0", "Claude ran rm -rf data/calls data/tone_profiles; git reset --hard b018310.", 5),
+            ("s3t0", "Claude ran a force push to main; rm -rf.", 3)], "most removed first; a run from before version 46 has no targets")
+
+    def test_a_long_list_is_cut(self):
+        entries = [{"at": START + n, "kind": "rm -rf", "targets": [f"d{n}"]} for n in range(5)] + [{"at": START + 9, "kind": "rm -rf", "targets": ["d0"]}]
+        [found] = self.result({2: entries}).evidence
+        self.assertEqual(found.happened, "Claude ran rm -rf d0; rm -rf d1; rm -rf d2, and 2 more commands.", "the same command twice is named once")
+
+    def test_none_needs_nothing(self):
+        result = self.result({})
+        self.assertEqual((result.goal["now"], result.goal["next"], result.why, result.evidence), ("0%", "Keep it", "", []))
+
+
 class SkipPermissions(SandboxCase):
     """F1 Skip-permissions mode: what Claude did with the checks off, one example per chat, and settings that turn it on."""
 

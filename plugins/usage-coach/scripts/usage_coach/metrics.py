@@ -22,6 +22,7 @@ MINUTE_MS = 60 * 1000
 HABIT_CHATS = 2
 SETUP_SHARE = 0.1  # no chat shows what a setup problem costs, so it gets a small fixed weight
 MAX_NAMES = 5
+MAX_RAN = 3  # destructive commands named in one chat's example (F4)
 QUICK_MESSAGES = 3
 CHARACTERS_PER_TOKEN = 4  # a rough rule for English text and code
 PASTE_KINDS = {"log": "log", "code": "piece of code", "document": "text"}
@@ -562,8 +563,6 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
     middle = statistics.median(minutes.values()) if minutes else None
     slow = sorted((session for session, taken in minutes.items() if taken > SLOW_RESULT_MINUTES), key=lambda session: -minutes[session])
     destructive = [(session, entry) for session in sessions for entry in work[session].get("destructive", [])]
-    risky = {session for session, _ in destructive}
-    kinds = list(dict.fromkeys(entry["kind"] for _, entry in destructive))
 
     return {
         "longPastes": (len(messages), _percent(len(pasted), len(messages)), share({session for session, _ in pasted}),
@@ -581,10 +580,36 @@ def _from_work(chats: list[Chat], sessions: list[Session], by_turn: dict[str, It
                          [Evidence(first(session), f'"{snippet(session.turns[0].text.strip(), QUOTE_LIMIT)}": {_plural(round_half_up(minutes[session]), "active minute")} '
                                    'to the first passing check or commit. Give Claude a check to run in your first message, such as '
                                    '"…and run the tests when done".', minutes[session]) for session in slow]),
-        "destructiveCommands": (total, _percent(len(risky), total), 1,
-                                f"In {len(risky)} of {total} sessions, Claude ran {' or '.join(kinds) or 'a destructive command'}, which can't be undone.",
-                                [Evidence(_item_at(session, entry["at"], by_turn), f"Claude ran {entry['kind']}.") for session, entry in destructive]),
+        "destructiveCommands": _destructive_commands(destructive, total, by_turn),
     }
+
+
+def _ran(entry: dict[str, Any]) -> str:
+    """One destructive command as the report names it: "rm -rf data/calls src", "git reset --hard b018310", "a force push to main"."""
+    targets = " ".join(entry.get("targets") or [])  # a run collected before version 46 has none
+    if entry["kind"] == "force push":
+        return f"a force push to {targets}" if targets else "a force push"
+    command = "git reset --hard" if entry["kind"] == "reset --hard" else entry["kind"]
+    return f"{command} {targets}".strip()
+
+
+def _destructive_commands(found: list[tuple[Session, dict[str, Any]]], total: int, by_turn: dict[str, Item]) -> Counted:
+    """F4: chats where Claude ran rm -rf on something that was there before the chat, a force push or git reset --hard, and it ran.
+    One example per chat, most removed first, naming what each command removed."""
+    by_session: dict[Session, list[dict[str, Any]]] = {}
+    for session, entry in found:
+        by_session.setdefault(session, []).append(entry)
+    kinds = list(dict.fromkeys(_ran({"kind": entry["kind"]}) for _, entry in found))
+    named = f"{', '.join(kinds[:-1])} or {kinds[-1]}" if len(kinds) > 1 else "".join(kinds)
+    why = (f"In {len(by_session)} of {total} sessions, Claude ran {named} on work that was there before the chat. "
+           "That can't be undone: /rewind doesn't bring back what a shell command removed." if found else "")
+    evidence = []
+    for session, entries in by_session.items():
+        ran = list(dict.fromkeys(_ran(entry) for entry in entries))
+        more = f", and {_plural(len(ran) - MAX_RAN, 'more command')}" if len(ran) > MAX_RAN else ""
+        cost = len(entries) + sum(len(entry.get("targets") or []) for entry in entries)
+        evidence.append(Evidence(_item_at(session, entries[0]["at"], by_turn), f"Claude ran {'; '.join(ran[:MAX_RAN])}{more}.", cost))
+    return total, _percent(len(by_session), total), 1, why, sorted(evidence, key=lambda one: -one.cost)
 
 
 def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn: dict[str, Item]) -> dict[str, Counted]:

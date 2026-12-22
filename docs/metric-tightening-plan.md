@@ -101,7 +101,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | F1 | Skip-permissions mode | E | Done (22 Dec) |
 | F2 | Risky allow rules | E | Done (22 Dec) |
 | F3 | Secret files touched | E + H | Done (22 Dec) |
-| F4 | Destructive commands | E | Not started |
+| F4 | Destructive commands | E + H | Done (22 Dec) |
 | D1 | Deployment frequency | E | Not started |
 | D2 | Lead time for changes | E | Not started |
 | D3 | Change failure rate | E | Not started |
@@ -410,6 +410,25 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | Version | Metric version 25; review version stays 4 |
 | Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5, X1 and X2 give the same results). **0 of 89 chats, 0%, Advanced**, so no examples to show. The rubric is checked case by case with test logs instead (`test_the_rubric_for_a_model_change`) |
 | Today (22 Dec, code only) | Month: 0 of 89 chats, 0%, Advanced; every chat used Opus 5.5. `requestedModel` is on every reply in the logs. The one /model use (VoiceBase, 10 Dec: Haiku, then straight back to Opus, with no reply between) cost nothing and is rightly not counted. Of every whole-chat reload over 20k tokens: 92 after a break of more than an hour (15.6M, X2), 17 right after a compaction (1.1M, expected), 0 from a model change, 1 with no clear cause |
+
+### F4 · Destructive commands (agreed 22 Dec 2026)
+
+Judged by kind of user and kept. Most hits were Claude cleaning up what it had made itself in the same chat (a scratch copy, a `mktemp` folder), which loses nothing; commands that were refused or failed still counted; a cache or build folder counted when deleted below its top (`dist/win-unpacked`, `~/.gradle/caches`); and the finding didn't say what was removed. The advice, a deny rule per command, is "not a security boundary" by the docs: `Bash(rm *)` misses `/bin/rm -rf` and `bash -c '…'`.
+
+| Field | Decision |
+|---|---|
+| Source, method | Logs · E + H (was E): the same command check, plus whether it ran and what it removed |
+| What counts | `rm -rf` on something that was there before the chat, a plain force push (`--force-with-lease` still left out), `git reset --hard`, **only when the command ran**: a refused or failed call doesn't count; one with no result in the log (the chat stopped) does, since it may have run |
+| Not counted for `rm -rf` | A temporary folder (as before); a generated folder **or anything inside one**: `node_modules`, `dist`, `build`, `.venv`, `target`… plus `.cache`, `cache`, `caches`; and what **Claude made earlier in the same chat or the same line**: `mkdir`, a variable set from `mktemp`, a recursive `cp`/`rsync`/`ditto` target, `git clone`, `git worktree add`, `git checkout-index --prefix`, `tar -x -C`, `unzip -d`, a file written with Write. Paths are compared in full from the chat's folder; an unknown variable still counts. Heredoc text is not a command |
+| Unit, divisor | Unchanged: chats ÷ all chats |
+| Bands, minimum | Unchanged: 0% Advanced, any is Practicing and keeps the report from Advanced; 1 chat |
+| Cost | What each command removed: "Claude ran rm -rf data/tone_profiles data/calls; git reset --hard b018310." Up to 5 paths a command, 80 characters each |
+| Evidence | **One per chat** (was one per command), most removed first, on the message of its first destructive command; up to 3 commands named, then "and N more commands" |
+| Advice | Auto mode, which blocks "irreversibly destroying files that existed before the session", force pushes and `git reset --hard` by default; or a PreToolUse hook that blocks `rm -rf` in every mode; commit before big clean-ups, since `/rewind` doesn't bring back what a shell command removed; a deny rule is a first line only (docs: permission modes, permissions, hooks guide, checkpointing; checked 22 Dec). Feature guide and demo advice updated |
+| Known limits | Folders made by a script Claude ran, or in an earlier chat, can't be seen, so deleting them still counts; whether a deleted path existed at all can't be known |
+| Collect | Each `destructive` entry keeps `targets` (paths, a commit or a branch; no other command text). Needs a new collect, 0 tokens; an older run's entries count as before, with no paths |
+| Version | Metric version 46; review version stays 4 |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/f4_v46_after.py`). Month: **10 of 93 chats, 11%, Practicing** (was 15 of 91, 16%). Real ones named: `data/transcripts`, `data/tone_profiles data/calls`, `ref`, `.data`; the rest are scratch folders made by scripts or in earlier chats. Saved reviews: 11%, Practicing, as before. Every other metric gives the same result |
 
 ### F3 · Secret files touched (agreed 22 Dec 2026)
 

@@ -11,6 +11,7 @@ from functools import lru_cache
 from typing import Any
 
 from .activity import COACH, TypedSkills
+from .redact import snippet
 from .safety import without_heredocs
 
 _CHANGES = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
@@ -149,17 +150,19 @@ _ASSIGNMENT = re.compile(r"""(?<![\w$/.-])([A-Za-z_]\w*)=("[^"$`]*"|'[^']*'|[^\s
 _VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 
 
-# Folders a build or install makes again, so deleting one loses nothing.
+# Folders a build, an install or a tool makes again, so deleting one, or anything inside one, loses nothing.
 GENERATED = {"node_modules", "dist", "build", "out", ".next", ".nuxt", ".turbo", ".parcel-cache", ".venv", "venv", "__pycache__", ".pytest_cache",
-             ".mypy_cache", ".ruff_cache", ".tox", "coverage", "htmlcov", ".coverage", "target", ".gradle", ".dart_tool"}
+             ".mypy_cache", ".ruff_cache", ".tox", "coverage", "htmlcov", ".coverage", "target", ".gradle", ".dart_tool", ".cache", "cache", "caches"}
+TARGET_LIMIT = 80  # characters of a deleted path kept for the report
+MAX_TARGETS = 5  # deleted paths kept per command
 
 
 def _is_generated(path: str) -> bool:
-    """A plain path whose last part is a generated folder, such as dist or app/node_modules. Variables, wildcards and
-    paths that climb with .. are unknown."""
-    if not path or any(mark in path for mark in "$`*?[~") or ".." in path.replace("\\", "/").split("/"):
+    """A plain path inside a generated folder or naming one, such as dist, dist/win-unpacked or app/node_modules. A `~` path counts
+    (~/.gradle/caches). Variables, wildcards and paths that climb with .. are unknown."""
+    if not path or any(mark in path for mark in "$`*?[") or ".." in path.replace("\\", "/").split("/"):
         return False
-    return os.path.basename(os.path.normpath(path)) in GENERATED
+    return any(part in GENERATED for part in os.path.normpath(path).replace("\\", "/").split("/"))
 
 
 def _assignments(command: str) -> dict[str, str]:
@@ -178,16 +181,58 @@ def _expand(path: str, known: dict[str, str]) -> str:
     return _VARIABLE.sub(lambda match: known.get(match[1] or match[2], match[0]), path)
 
 
-def _destructive(words: list[str], known: dict[str, str] | None = None) -> list[str]:
-    """The kinds of risky change one simple command makes. `known` holds the variables the same shell line set."""
+_MAKES_TEMP = re.compile(r"""(?<![\w$])([A-Za-z_]\w*)=["']?(?:\$\(|`)\s*mktemp\b""")
+_RECURSIVE_COPY = re.compile(r"-[a-zA-Z]*[rRa][a-zA-Z]*|--recursive|--archive")
+
+
+def _temp_variables(command: str) -> set[str]:
+    """Variables a shell line sets to a new folder or file from mktemp, such as T=$(mktemp -d)."""
+    return {match[1] for match in _MAKES_TEMP.finditer(command)}
+
+
+def _made_by(words: list[str]) -> list[str]:
+    """The paths one simple command creates: mkdir, a recursive copy's target, a clone, a new worktree, and the folder an archive
+    or `git checkout-index --prefix` writes into. Each is new, so deleting it later in the chat loses nothing that came before."""
+    if not words:
+        return []
+    program, args = words[0], [word for word in words[1:] if not word.startswith("-")]
+    if program == "mkdir":
+        values = {words[index + 1] for index, word in enumerate(words[:-1]) if word in {"-m", "--mode"}}
+        return [word for word in args if word not in values]
+    if program in {"cp", "rsync", "ditto"} and (program == "ditto" or any(_RECURSIVE_COPY.fullmatch(word) for word in words[1:])) and len(args) >= 2:
+        return [args[-1]]
+    if program == "unzip":
+        return [words[index + 1] for index, word in enumerate(words[:-1]) if word == "-d"]
+    first = words[1] if len(words) > 1 else ""  # tar's old style: `tar xzf a.tgz` has no dash
+    extracting = "--extract" in words or any(word.startswith("-") and not word.startswith("--") and "x" in word for word in words[1:]) \
+        or bool(re.fullmatch(r"[a-zA-Z]*x[a-zA-Z]*", first))
+    if program == "tar" and extracting:
+        return [words[index + 1] for index, word in enumerate(words[:-1]) if word in {"-C", "--directory"}] + \
+               [word.split("=", 1)[1] for word in words if word.startswith("--directory=")]
     sub, rest = _git(words)
+    positional = [word for word in rest if not word.startswith("-")]
+    if sub == "clone" and positional:
+        return [positional[1]] if len(positional) > 1 else [re.sub(r"\.git$", "", re.split(r"[/:]", positional[0].rstrip("/"))[-1])]
+    if sub == "worktree" and len(positional) >= 2 and positional[0] == "add":
+        return [positional[1]]
+    if sub == "checkout-index":
+        return [word.split("=", 1)[1] for word in rest if word.startswith("--prefix=") and len(word) > len("--prefix=")]
+    return []
+
+
+def _destructive(words: list[str], known: dict[str, str] | None = None) -> list[tuple[str, list[str]]]:
+    """The kinds of risky change one simple command makes, each with what it changes: the paths for rm -rf (temporary and generated
+    ones left out), the commit for reset --hard, the branch for a force push. `known` holds the variables the same shell line set."""
+    known = known or {}
+    sub, rest = _git(words)
+    named = [word for word in rest if not word.startswith("-")]
     # --force-with-lease is left out: it refuses to push over work someone else pushed, so only a plain force can lose it.
     # A "+" before a branch name (git push origin +main) is a plain force too.
     if sub == "push" and any(word in {"--force", "-f"} or re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", word) or (word.startswith("+") and len(word) > 1)
                              for word in rest):
-        return ["force push"]
+        return [("force push", named[1:] or named)]
     if sub == "reset" and "--hard" in rest:
-        return ["reset --hard"]
+        return [("reset --hard", named)]
     if not words or words[0] != "rm":
         return []
     recursive = force = ended = False
@@ -203,8 +248,10 @@ def _destructive(words: list[str], known: dict[str, str] | None = None) -> list[
         else:
             recursive |= "r" in word or "R" in word
             force |= "f" in word
-    if recursive and force and not all(_is_temporary(_expand(path, known or {})) or _is_generated(_expand(path, known or {})) for path in paths):
-        return ["rm -rf"]
+    kept = [_expand(path, known) for path in paths]
+    kept = [path for path in kept if not (_is_temporary(path) or _is_generated(path))]
+    if recursive and force and (kept or not paths):
+        return [("rm -rf", kept)]
     return []
 
 
@@ -312,7 +359,9 @@ class WorkWatch:
         # What Claude did for the person's latest message: whether it touched files, and how many searches it ran before
         # it first opened or changed one. Shared with that message's Turn, so it fills in as the log is read.
         self.request: dict[str, Any] = new_request()
-        self.destructive: list[dict[str, Any]] = []
+        self.destructive: list[dict[str, Any]] = []  # F4: commands that ran, with what they removed
+        self._destroying: dict[str, list[dict[str, Any]]] = {}  # tool call id -> the destructive commands waiting for its result
+        self._made: set[str] = set()  # paths Claude created in this chat: deleting one loses nothing that came before
         self.command_names: Counter[str] = Counter()  # how often Claude ran each program (F2's narrow rules)
         self._commits: list[list[Any]] = []  # [when, passed], in call order
         self._cwd = ""  # the folder the chat runs in, for relative paths in shell commands
@@ -394,6 +443,8 @@ class WorkWatch:
         elif name == "Read" and isinstance(given.get("file_path"), str):
             self._read(call, [os.path.normpath(given["file_path"])])
         elif name in _CHANGES and isinstance(given.get(_CHANGES[name]), str):
+            if name == "Write":
+                self._made.add(self._path(given[_CHANGES[name]]))
             self._changed(given[_CHANGES[name]], at)
         elif name == "Bash" and isinstance(given.get("command"), str):
             self._bash(given["command"], call if isinstance(call, str) else None, at)
@@ -447,9 +498,37 @@ class WorkWatch:
         self.request["reads"] += len(viewed)
         if viewed and not searched:  # a search's output is already counted with the search
             self._looked(call, viewed[0] if len(viewed) == 1 else "")
-        known = _assignments(command)
-        kinds = [kind for words in segments for kind in _destructive(words, known)]
-        self.destructive.extend({"at": at, "kind": kind} for kind in dict.fromkeys(kinds))
+        self._destroy(command, call, at)
+
+    def _destroy(self, command: str, call: str | None, at: int) -> None:
+        """F4: the destructive commands in a shell line, without what it deletes that Claude made earlier in the chat or on the
+        same line. They wait for the call's result: a command that was refused or failed didn't run."""
+        known, temporary = _assignments(command), _temp_variables(command)
+        found: dict[str, list[str]] = {}
+        for words in _segments(without_heredocs(command)):  # text written to a file by a heredoc is not a command
+            self._made.update(self._path(_expand(path, known)) for path in _made_by(words) if "$" not in _expand(path, known))
+            for kind, targets in _destructive(words, known):
+                if kind == "rm -rf":
+                    targets = [path for path in targets if not self._was_made(path, temporary)]
+                    if not targets:
+                        continue
+                kept = found.setdefault(kind, [])
+                kept += [snippet(path, TARGET_LIMIT) for path in targets if snippet(path, TARGET_LIMIT) not in kept]
+        entries = [{"at": at, "kind": kind, "targets": targets[:MAX_TARGETS]} for kind, targets in found.items()]
+        if call:
+            self._destroying.setdefault(call, []).extend(entries)
+        else:
+            self.destructive.extend(entries)
+
+    def _was_made(self, path: str, temporary: set[str]) -> bool:
+        """Whether a path is one Claude made in this chat, or inside one: a folder from mkdir, a copy or clone, a file it wrote, or a
+        variable set from mktemp on the same line."""
+        if any(f"${name}" in path or f"${{{name}}}" in path for name in temporary):
+            return True
+        if any(mark in path for mark in "$`*?[") or not path:
+            return False
+        full = self._path(path)
+        return any(full == made or full.startswith(made.rstrip("/") + "/") for made in self._made)
 
     def _result(self, part: dict[str, Any]) -> None:
         failed = part.get("is_error") is True
@@ -469,6 +548,9 @@ class WorkWatch:
         commit = self._waiting.pop(f"commit:{call}", None)
         if isinstance(commit, list):
             commit[1] = not failed
+        destroyed = self._destroying.pop(call, [])
+        if not failed:
+            self.destructive.extend(destroyed)
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -479,7 +561,9 @@ class WorkWatch:
             "checks": [dict(check) for check in self.checks],
             "commits": [when for when, passed in self._commits if passed],
             "searches": self.searches,
-            "destructive": [dict(entry) for entry in self.destructive],
+            # A command whose result never came (the chat stopped) may have run, so it counts.
+            "destructive": sorted(({**entry, "targets": list(entry["targets"])} for entry in
+                                   [*self.destructive, *(entry for waiting in self._destroying.values() for entry in waiting)]), key=lambda entry: entry["at"]),
             "commandNames": dict(self.command_names),
             "skillsRun": self.skills_run,
             "skillsUsed": list(self.skills_used),

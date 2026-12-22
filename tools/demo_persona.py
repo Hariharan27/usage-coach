@@ -556,9 +556,11 @@ ADVICE: dict[str, dict[str, object]] = {
         "detail": "A rule such as Bash(*) lets Claude run any command without asking.",
         "steps": ["Open /permissions.", "Replace the wide rule with the exact commands you use."]},
     "destructiveCommands": {
-        "tip": "Add deny rules for commands that can't be undone.",
-        "detail": "Claude ran a command that can't be undone.",
-        "steps": ["Add deny rules for rm -rf, git push --force and git reset --hard.", "Use --force-with-lease when you must force push."]},
+        "tip": "Let auto mode or a hook stop commands that can't be undone.",
+        "detail": "Claude ran a command that removed work from before the chat, and /rewind can't bring back what a shell command removed.",
+        "steps": ["Use auto mode, which blocks rm -rf on earlier work, force pushes and git reset --hard by default.",
+                  "Or add a PreToolUse hook that blocks rm -rf; a deny rule alone misses forms like /bin/rm -rf.",
+                  "Commit before a big clean-up, and use --force-with-lease when you must force push."]},
     "deployFrequency": {
         "tip": "Ship smaller changes more often.",
         "detail": "Your typical repository releases between once a week and once a day. Smaller changes, planned in steps, are faster to review and "
