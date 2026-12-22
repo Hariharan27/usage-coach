@@ -3,6 +3,8 @@
 21 Dec 2026. The working plan for tightening every sub-parameter in
 [parameters-9-main-43-sub.md](parameters-9-main-43-sub.md), one at a time, before and while refactoring the `usage-coach` skill.
 
+> **About the examples:** the numbers in the checks below come from real logs. The quoted messages, chat topics and project names are made-up stand-ins, because the originals are private.
+
 ## Goal
 
 Every sub-parameter must be **measurable, explainable and backed by the person's own history**:
@@ -46,7 +48,7 @@ Review-guide changes that need every chat read again. They wait until all the ju
 - **S4 (21 Dec):** give every message sent right after a stop (Esc or a refused tool) a `correction` line, `clear` or `vague`. Today such a message often has none, so S3 counts it as a redirect but S4 can't judge how clear it was.
 - **S5 (21 Dec):** drop the chat-level `restart: yes|no|none` line. S5 is now worked out from the correction lines and the chat times, so the line is read but not used.
 - **S1/S2 task grouping (21 Dec):** each `correction` line names the task it belongs to, e.g. `correction 9: clear, task 1`. Today code gives a correction to the latest task started before it, so going back to an earlier task ("the login from before is still broken") charges the wrong task. Also count corrections in a continued chat that come before its first counted task, which are dropped today. Affects S1, S2, S3, S5 and P1's impact line (all use `_corrections_per_task`). **Verify at the end:** on the real-log sample, compare per-task corrections and loops before and after, and spot-check that each correction's task is right.
-- **A2 (22 Dec):** don't mark a `routine` on a short yes to Claude's own offer ("Yes, push and update" after Claude asked whether to push). The person typed no steps, so it is not a routine they repeat. Today one of the 4 messages behind "Commit, push and open or update the PR" is such a yes; the routine still shows in 2 chats without it.
+- **A2 (22 Dec):** don't mark a `routine` on a short yes to Claude's own offer ("Yes, go ahead and push it" after Claude asked whether to push). The person typed no steps, so it is not a routine they repeat. Today one of the 4 messages behind "Commit, push and open or update the PR" is such a yes; the routine still shows in 2 chats without it.
 
 ## Later (lowest priority, after the review raise)
 
@@ -228,7 +230,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Impact link | Corrections per task (each correction belongs to the latest task before it), with a finish line against without; shown only with 5 or more tasks on each side and a real gap |
 | Evidence | The request with no finish line, with the corrections that task needed; the report adds a rewrite ending in "Done when…" |
 | Versions | Metric version raised. Review version stays 4 (no real run has used it yet), per the cost rules |
-| Real-log check (21 Dec) | 5-page sample (9 chats, about 89k tokens), saved in `verify-data/` beside the repo so later metrics can reuse it. 32 task lines, 28 counted: **2 with a finish line, 7%, Basic**. P1 on the same sample 39%, P2 10%. Too few tasks with a finish line for a cost line. Borderline: a format and scope ("a table as a PDF, split into AI and non-AI") was counted as a finish line; a problem report without what correct looks like is `done no` |
+| Real-log check (21 Dec) | 5-page sample (9 chats, about 89k tokens), saved in `verify-data/` beside the repo so later metrics can reuse it. 32 task lines, 28 counted: **2 with a finish line, 7%, Basic**. P1 on the same sample 39%, P2 10%. Too few tasks with a finish line for a cost line. Borderline: a format and scope ("a table as a PDF, split by region") was counted as a finish line; a problem report without what correct looks like is `done no` |
 
 ### P4 · Example shown (agreed 21 Dec 2026)
 
@@ -289,7 +291,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Evidence | One example for each task that needed a correction, the costliest in rework first: the request that started the task, with its corrections quoted and their rework minutes. The report adds a rewrite of that request with the missing detail (`better` lines). Was: every correction in chats with 2 or more, all with "One of several corrections in this chat." |
 | Name | "Corrections per session" becomes "Corrections per task". The metric id stays `correctionsPerSession`, so saved results and the guide still match |
 | Versions | Metric version raised to 12; review version stays 4 |
-| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **7 corrections over 33 tasks: 2.1 per 10 tasks, Advanced** (was 0.78 per chat over 9 chats, also Advanced). About **22 minutes** of rework in all. Costliest example: "share that as an insight and then email the team…", corrected twice ("its [name]", "but it is not showing that now"), about 5 minutes. The examples follow the usual order: one from every chat first, the costliest first |
+| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **7 corrections over 33 tasks: 2.1 per 10 tasks, Advanced** (was 0.78 per chat over 9 chats, also Advanced). About **22 minutes** of rework in all. Costliest example: "turn this into a summary and then send it to the sales team…", corrected twice ("it goes to Sam", "but it still looks wrong"), about 5 minutes. The examples follow the usual order: one from every chat first, the costliest first |
 | Tests | Per-task rate and its bands on both sides of each edge; corrections tied to the right task; corrections before any counted task left out; continued chats' first message not a task; too few tasks shows not enough data; rework minutes in the finding and each example; examples costliest first; one example per corrected task |
 
 ### S2 · Long loops (agreed 21 Dec 2026)
@@ -327,7 +329,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Evidence | Each correction after a round let finish, the longest round first, with its minutes. The advice stays under S1 (S3 supports it) |
 | Wrong-turn notes | `steering`, `loop` and `plan` notes are still written and used elsewhere; S3 no longer reads them. The "share" kind of metric had no other user, so it is removed |
 | Versions | Metric version raised to 14; review version stays 4 |
-| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **2 of 6 redirects stopped early: 33%, Practicing** (was "Not enough data yet": 3 chats with a stop, and no wrong-turn notes, so the 7 corrections were not seen). Stopped: "i want to do only the ai side…" (Claude: "Config is in. Now the schemas and generator.") and "no i want the game instruction to be preserved…"; neither had a correction line. Left out: the stop before the QMS chat's first message, and 3 corrections after rounds under a minute. Rounds let finish: **27 minutes**; the longest 11 minutes, before "the expectation is collect the stage 1 fields…". Month: 14 stops in 11 of 87 chats |
+| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **2 of 6 redirects stopped early: 33%, Practicing** (was "Not enough data yet": 3 chats with a stop, and no wrong-turn notes, so the 7 corrections were not seen). Stopped: "only change the backend part…" (Claude: "Settings are done. Now the forms and the page.") and "no, keep the delivery instructions as they were…"; neither had a correction line. Left out: the stop before the returns chat's first message, and 3 corrections after rounds under a minute. Rounds let finish: **27 minutes**; the longest 11 minutes, before "the form should ask for the address first…". Month: 14 stops in 11 of 87 chats |
 | Tests | Stopped redirects counted with or without a correction line; first-message stops and stops before a new task left out; corrections after short rounds left out; corrections on a chat's first message have no round; bands; cost line and comparison rules; examples longest first; not enough redirects shows no number |
 
 ### S4 · Correction quality (agreed 21 Dec 2026)
@@ -344,7 +346,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Evidence | Each vague correction, with what Claude had just said, and whether you then had to correct Claude again on that task; those that needed another correction first. The report rewrites it as a clear correction (unchanged) |
 | Left for later | Messages right after a stop that have no correction line are not judged; see "Saved for the one-time review raise" |
 | Versions | Metric version raised to 15; review version stays 4 |
-| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **6 of 7 corrections clear: 86%, Advanced** (unchanged). The one vague correction, "but it is not showing that now", is now shown after Claude's reply ("Yes, it's still playable. Gmail users can click the attachment…"); no correction followed it. With 1 vague correction the cost line doesn't show, so it is checked by the unit tests only |
+| Real-log check (21 Dec) | Code only on the saved sample, 0 tokens. **6 of 7 corrections clear: 86%, Advanced** (unchanged). The one vague correction, "but it still looks wrong", is now shown after Claude's reply ("Yes, the page still loads. Customers can click the link…"); no correction followed it. With 1 vague correction the cost line doesn't show, so it is checked by the unit tests only |
 | Tests | Clear share and bands; follow-up per task; comparison only with enough on each side and a real gap; Claude's reply quoted and left out when there is none; examples with a follow-up first |
 
 ### S5 · Fresh restart (agreed 21 Dec 2026)
@@ -380,7 +382,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Evidence | Each big task that was changed at once: the request, the files it changed and its corrections, most files first. The report rewrites it to ask for a plan first (`better` lines, as before) |
 | Logs | Each message's work now holds `edited` (the files changed in that round) and `plan` (plan mode before the round's first change). Older collected data has neither, so run collect again (no tokens; saved reviews are kept) |
 | Versions | Metric version raised to 17; review version stays 4 |
-| Real-log check (21 Dec) | Sample collected again (no tokens; all 10 saved reviews still match, and S1 to S5 give the same results). **3 of 7 big tasks planned: 43%, Practicing** (was 0% of 28 chats in the month, because only plan mode counted and it was used in 1 chat). All 3 talked first; none used plan mode. Changed at once: "lets create a react package…" (40 files, 1 correction), the word-choice branch (5), "can we do that with sample one" (4), "incorporate the communication game…" (4, 1 correction). Too few for a cost line. The month has 6 messages sent in plan mode |
+| Real-log check (21 Dec) | Sample collected again (no tokens; all 10 saved reviews still match, and S1 to S5 give the same results). **3 of 7 big tasks planned: 43%, Practicing** (was 0% of 28 chats in the month, because only plan mode counted and it was used in 1 chat). All 3 talked first; none used plan mode. Changed at once: "create a shared button package…" (40 files, 1 correction), the search branch (5), "try it with one sample order" (4), "add the gift card page…" (4, 1 correction). Too few for a cost line. The month has 6 messages sent in plan mode |
 | Tests | Files and plan mode recorded per message, including a message typed in plan mode; a task's files counted up to the next task; plan mode or talking first counts as planned; small tasks left out; cost line rules; examples most files first; not enough big tasks |
 
 ### C3 · Change size (agreed 21 Dec 2026)
@@ -397,7 +399,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Evidence | The task's first message: "This task changed 41 files in one go, which is hard to check. You then corrected Claude N times on this task." Most files first (cost = files) |
 | Logs | No new fields: C1 already keeps the files changed by each message. No re-collect needed |
 | Version | Metric version 19; review version stays 4 |
-| Real-log check (21 Dec) | Sample, 0 tokens: **1 of 21 tasks that changed files was large: 4.8%, Advanced** (the proposal's quick count said 1 of 19, 5.3%; the report finds 2 more small tasks). The large one: "lets create a react package…", 40 files, 1 correction. Per chat the same sample was 2 of 8, 25%, Basic. C1 is unchanged at 43% |
+| Real-log check (21 Dec) | Sample, 0 tokens: **1 of 21 tasks that changed files was large: 4.8%, Advanced** (the proposal's quick count said 1 of 19, 5.3%; the report finds 2 more small tasks). The large one: "create a shared button package…", 40 files, 1 correction. Per chat the same sample was 2 of 8, 25%, Basic. C1 is unchanged at 43% |
 | Today (21 Dec, code only) | Month: 7 of 43 chats, 16%, Practicing. The 103-file chat was built "one step at a time" over 62 messages, and the 22-file chat held 13 tasks |
 
 ### C4 · Checked changes (agreed 22 Dec 2026)
@@ -415,7 +417,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Evidence | The task's first message: "Claude changed N code files in this task, and no test, lint or build ran after the last change. You then corrected Claude N times on this task." Most code files first (cost = code files) |
 | Logs | Each message now keeps when its round last changed a code file (`codeChangedAt`) and when checks ran in it (`checkedAt`). Needs a new collect (no tokens) |
 | Version | Metric version 20; review version stays 4 |
-| Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5, C1 and C3 give the same results). **9 of 15 tasks that changed code were checked: 60%, Advanced** (just on the line). The probe said 10 of 17, 59%: it also counted two tasks whose code was in Claude's scratchpad, which the log reader leaves out as not project work (one was "we have 35 right…", which changed `gen_35.py` there). Unchecked, most code files first: the word-choice branch (5), "run the ai service alone with synthetic request…" (3), "check the ballpark game…" (3), "include yes or no as well in self assessment…" (2), "short demo video…" (1), "add the devils advocate…" (1). Too few for a cost line |
+| Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5, C1 and C3 give the same results). **9 of 15 tasks that changed code were checked: 60%, Advanced** (just on the line). The probe said 10 of 17, 59%: it also counted two tasks whose code was in Claude's scratchpad, which the log reader leaves out as not project work (one was "we have 20 products right…", which changed `make_products.py` there). Unchecked, most code files first: the search branch (5), "run the search service alone with made-up requests…" (3), "check the delivery estimate…" (3), "add a yes or no question to the survey…" (2), "make a short product tour…" (1), "add the second reviewer…" (1). Too few for a cost line |
 | Today (22 Dec, code only) | Month: 16 of 43 chats, 37%. 14 of the 27 misses changed only docs, and others ran tests and then changed a doc (one chat ran 162 checks). Code only, per chat: 19 of 26, 73%. Probe per task on the sample: 10 of 17, 59%, Practicing |
 
 ### C5 · Ended green (agreed 22 Dec 2026)
@@ -434,7 +436,7 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Logs | Each check keeps whether it passed and, when it failed, that line (`says`). Each message keeps its checks (`checks`, replacing C4's `checkedAt`). Needs a new collect (no tokens) |
 | Version | Metric version 21; review version stays 4 |
 | Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5, C1, C3 and C4 give the same results). **16 of 16 tasks with a check ended green: 100%, Advanced** (the probe's 17th task was the scratchpad one C4 also leaves out). Month: 212 of 656 checks now read as failed (none did before); per chat 32 of 34 ended green. Side effect: R2 Time to result counts the first *passing* check, so a piped failing check no longer ends the clock early; the month's median moved from 12.8 to 13.3 minutes, same level. R2 is tightened on its own later |
-| Today (22 Dec, code only) | Month: 34 of 34 chats ended green, 100%, because no piped check could fail. Reading the output: 31 of 34 chats, 91% (the ballpark chat ended on "1 warning, 1 error"). Probe per task on the sample: 17 of 17, 100% |
+| Today (22 Dec, code only) | Month: 34 of 34 chats ended green, 100%, because no piped check could fail. Reading the output: 31 of 34 chats, 91% (the delivery estimate chat ended on "1 warning, 1 error"). Probe per task on the sample: 17 of 17, 100% |
 
 ### X1 · Overlong sessions (agreed 22 Dec 2026)
 
@@ -448,8 +450,8 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Logs | Each automatic shortening keeps when it happened (`at`), the size before (`before`, preTokens) and the tokens dropped (`dropped`, preTokens minus postTokens). Needs a new collect (no tokens) |
 | Source | Logs (E); the task count comes from Claude's review (J) |
 | Version | Metric version 23; review version stays 4 |
-| Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5 and C1 to C5 give the same results). **2 of 9 reviewed chats shortened, 4 times in all: 22%, Practicing**; 1 carried 6 or more tasks. The QA chat ("can we create a branch and the use actual QA API…") held 12 tasks and was shortened 2 times at about 386k tokens, dropping about 362k each time, the first during task 2 ("can we do that with sample one for now"). The QMS chat held 5 tasks and was shortened 2 times at about 370k tokens |
-| Today (22 Dec, code only) | Month: 16 of 89 chats, 18%, Practicing. Each shortening came at about 370k tokens (one at 967k). The QA chat ("can we create a branch and the use actual QA API…") held 13 tasks and was shortened 3 times; the Project B chat was shortened 5 times in 62 messages |
+| Real-log check (22 Dec) | Sample collected again (no tokens; S1 to S5 and C1 to C5 give the same results). **2 of 9 reviewed chats shortened, 4 times in all: 22%, Practicing**; 1 carried 6 or more tasks. The test API chat ("make a branch and use the real test API…") held 12 tasks and was shortened 2 times at about 386k tokens, dropping about 362k each time, the first during task 2 ("try it with one sample order for now"). The returns chat held 5 tasks and was shortened 2 times at about 370k tokens |
+| Today (22 Dec, code only) | Month: 16 of 89 chats, 18%, Practicing. Each shortening came at about 370k tokens (one at 967k). The test API chat ("make a branch and use the real test API…") held 13 tasks and was shortened 3 times; the Project B chat was shortened 5 times in 62 messages |
 
 ### X2 · Cold restarts (agreed 22 Dec 2026)
 
@@ -462,8 +464,8 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Size floor | None. Ignoring restarts under 100k tokens only moved the month from 35% to 29%, still Basic, since nearly all restarts were on big chats |
 | Logs | Each cold restart keeps its message (`turn`), the break (`gap`, ms) and the tokens written to the cache again (`tokens`), in `Session.cold_details`. Needs a new collect (no tokens) |
 | Version | Metric version 24; review version stays 4 |
-| Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5 and X1 give the same results). **31 of 89 chats, 35%, Basic; 68 restarts, about 12.2M tokens read again.** Costliest: "the rebased branch is pushed right" (back after 10 hours, 708k), "can you create a new branch from the Project C stage 1…" (16 hours, 666k), "can you up the Project C locally" (18 hours, 657k) |
-| Today (22 Dec, code only) | Month: 31 of 89 chats, 35%, Basic; 68 restarts. Raw logs: about 169k tokens read again per restart, 14.9M in all; most breaks overnight (13 to 20 hours). Costliest: "the rebased branch is pushed right" after 9.7 hours, 708k tokens |
+| Real-log check (22 Dec) | Month collected again (no tokens; S1 to S5, C1 to C5 and X1 give the same results). **31 of 89 chats, 35%, Basic; 68 restarts, about 12.2M tokens read again.** Costliest: "is the updated branch pushed" (back after 10 hours, 708k), "make a new branch from the checkout work…" (16 hours, 666k), "start the shop on my computer" (18 hours, 657k) |
+| Today (22 Dec, code only) | Month: 31 of 89 chats, 35%, Basic; 68 restarts. Raw logs: about 169k tokens read again per restart, 14.9M in all; most breaks overnight (13 to 20 hours). Costliest: "is the updated branch pushed" after 9.7 hours, 708k tokens |
 
 ### X3 · Cache breaks (agreed 22 Dec 2026)
 
@@ -498,7 +500,7 @@ Judged by kind of user and kept. Most hits were Claude cleaning up what it had m
 | Known limits | Folders made by a script Claude ran, or in an earlier chat, can't be seen, so deleting them still counts; whether a deleted path existed at all can't be known |
 | Collect | Each `destructive` entry keeps `targets` (paths, a commit or a branch; no other command text). Needs a new collect, 0 tokens; an older run's entries count as before, with no paths |
 | Version | Metric version 46; review version stays 4 |
-| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/f4_v46_after.py`). Month: **10 of 93 chats, 11%, Practicing** (was 15 of 91, 16%). Real ones named: `data/transcripts`, `data/tone_profiles data/calls`, `ref`, `.data`; the rest are scratch folders made by scripts or in earlier chats. Saved reviews: 11%, Practicing, as before. Every other metric gives the same result |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/f4_v46_after.py`). Month: **10 of 93 chats, 11%, Practicing** (was 15 of 91, 16%). Real ones named: folders of project data and reference files; the rest are scratch folders made by scripts or in earlier chats. Saved reviews: 11%, Practicing, as before. Every other metric gives the same result |
 
 ### F3 · Secret files touched (agreed 22 Dec 2026)
 
@@ -565,7 +567,7 @@ Judged by kind of user and kept: a short path from a request to a checked result
 | Time | **Active minutes** from the first message to that result: the time between log entries, each gap capped at 5 minutes (`IDLE_CAP_MS`), so a break counts a few minutes at most (was wall clock) |
 | Value, bands, minimum | Unchanged: the middle chat; PDF's bands, under 20 minutes Advanced, 20 to 45 Practicing, over 45 Basic; 5 chats |
 | Cost | Chats over 45 active minutes, with their minutes, and the chats that changed files and never reached a result: "16 more chats changed files and never reached a passing check or a commit: Checked changes shows where no check was run." |
-| Evidence | One per slow chat, longest first, quoting its first message: ""the next thing i want is the agent…": 119 active minutes to the first passing check or commit. Give Claude a check to run in your first message, such as "…and run the tests when done"." |
+| Evidence | One per slow chat, longest first, quoting its first message: ""next, build the order tracker…": 119 active minutes to the first passing check or commit. Give Claude a check to run in your first message, such as "…and run the tests when done"." |
 | Per chat, not per task | Only a chat's first result is timed: timing each task needs the review's task split (J), and R2 stays code only |
 | Known gap | Commits made by hand outside Claude have no time in the chat's log, so they don't end the clock (R1 sees them, a day at a time) |
 | Collect | No change: the times are already kept |
@@ -584,11 +586,11 @@ Judged by kind of user and kept: committing in small steps protects everyone's w
 | Not counted | Chats that changed only ignored files or files outside git; repositories git can't read (the folder is gone, or git is missing) |
 | Bands, minimum | PDF's, unchanged: under 30% Basic, 30% to under 60% Practicing, 60% or more Advanced; 5 chats |
 | Cost | Changed files left uncommitted: "3 of your 5 chats that changed files in a git project left 16 changed files uncommitted. If something breaks, there's no saved point to go back to." |
-| Evidence | One per uncommitted chat, most files first, on its last change, quoting its first message: ""i have got the access to the auditor side…": 39 files changed and never committed. Ask Claude to commit once the check passes." |
+| Evidence | One per uncommitted chat, most files first, on its last change, quoting its first message: ""I now have access to the supplier pages…": 39 files changed and never committed. Ask Claude to commit once the check passes." |
 | Advice | Ask Claude to commit when the check passes, or add a Stop hook that reminds you of uncommitted changes (feature guide updated) |
 | Collect | Each changed file's last change is kept (`editedAt`, replacing `editedInGit`); collect asks git and keeps `Session.git_work` (files, last change, who committed). Needs a new collect, 0 tokens |
 | Version | Metric version 41; review version stays 4 |
-| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/r1_v41_after.py`). Month, 91 chats: 25 changed tracked files (was 28 "in git"): 17 committed by Claude, 3 by you within a day, 5 not committed: **80%, Advanced** (was 43%, Practicing). Not committed: Project C "i have got the access to the auditor side…" (39 files), usage-coach "the ask after a meeting with mam…" (4), Project A "hi" (2; committed later, but after more than a day), Project A "can you check the ballpark…" (1), usage-coach "the ask after last meeting with mam…" (1). Reviewed chats: **86%, Advanced** (was 29%, Basic). Every other metric gives the same result as before |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/r1_v41_after.py`). Month, 91 chats: 25 changed tracked files (was 28 "in git"): 17 committed by Claude, 3 by you within a day, 5 not committed: **80%, Advanced** (was 43%, Practicing). Not committed: Project C "I now have access to the supplier pages…" (39 files), usage-coach "changes after the first review meeting…" (4), Project A "hi" (2; committed later, but after more than a day), Project A "check the delivery estimate…" (1), usage-coach "changes after the last review meeting…" (1). Reviewed chats: **86%, Advanced** (was 29%, Basic). Every other metric gives the same result as before |
 
 ### A5 · Model fit (agreed 22 Dec 2026)
 
@@ -602,11 +604,11 @@ Judged by kind of user and kept: a smaller model for routine work saves everyone
 | Bands, minimum | PDF's, unchanged: under 10% Advanced, 10% to 30% Practicing, over 30% Basic; 5 quick chats |
 | Organisation sets the model | Managed settings (`/Library/Application Support/ClaudeCode/`, `/etc/claude-code/`, `C:/Program Files/ClaudeCode/` `managed-settings.json`) with `model` or `availableModels`: **no level**, "Set by your organisation" |
 | Cost | Tokens of the simple chats on a top model (input, cache reads and writes, output, main chat, in the period): "In 2 of your 6 quick chats, the work was simple, but a top model did it: about 3.0M tokens on Opus 5.5 and Fable 5.2. The everyday model costs less per token and counts less against your plan's limits." No prices: they differ by plan |
-| Evidence | One per chat, most tokens first, on its first message, with a readable model name: ""can you up the application": quick and simple, done on Opus 5.5 with about 400k tokens. Start a chat like this on the everyday model: /model sonnet before your first message." |
+| Evidence | One per chat, most tokens first, on its first message, with a readable model name: ""start the app": quick and simple, done on Opus 5.5 with about 400k tokens. Start a chat like this on the everyday model: /model sonnet before your first message." |
 | Advice | Make the everyday model your default (`"model": "sonnet"` in `~/.claude/settings.json`) and switch up with /model for hard work, at the start of a chat, not partway (X3) |
 | Collect | Each chat keeps its tokens (`Session.tokens`); setup reads whether managed settings set the model. Needs a new collect, 0 tokens |
 | Version | Metric version 40; review version stays 4 |
-| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/a5_v40_after.py`). Month, 91 chats, all on Opus 5.5: quick by the old test 33 (42.9M tokens), by the new test 29 (24.3M tokens). Left out: "Yes, continue" (52 calls, 9.8M), "i want to test the end to end report…" (41 calls, 4.3M), "can you check the docs in the usage coach…" (21 calls, 2.7M), and the continued "we have 35 right…" (1.8M in the period; 30.7M in its whole log). No managed settings. **Reviewed chats: not enough data** (1 quick reviewed chat). The month's level needs the 29 quick chats reviewed (token cost to be given first). Every other metric gives the same result as before |
+| Real-log check (22 Dec) | Re-collected, 0 tokens (`verify-data/scripts/a5_v40_after.py`). Month, 91 chats, all on Opus 5.5: quick by the old test 33 (42.9M tokens), by the new test 29 (24.3M tokens). Left out: "Yes, continue" (52 calls, 9.8M), "test the whole report from start to end…" (41 calls, 4.3M), "check the setup docs…" (21 calls, 2.7M), and the continued "we have 20 products right…" (1.8M in the period; 30.7M in its whole log). No managed settings. **Reviewed chats: not enough data** (1 quick reviewed chat). The month's level needs the 29 quick chats reviewed (token cost to be given first). Every other metric gives the same result as before |
 
 ### A4 · Headless runs (agreed 22 Dec 2026)
 
@@ -655,7 +657,7 @@ Judged for all users: a raw count of chats grows with how much someone uses Clau
 | Left out | Matching a routine to a skill the person already has (a skill's name is no reliable match); headless runs (code can't tell a routine needs no decisions). A yes to Claude's offer counted as a routine waits for the review raise (see "Saved for the one-time review raise") |
 | Version | Metric version 37; review version stays 4. No new collect or review |
 | Real-log check (22 Dec) | Saved reviews, 0 tokens (`verify-data/scripts/a2_v37_after.py`). **2 of 9 chats, 22%, Practicing** (was "In 2 of 9 chats", Practicing), next month 16% or less. 1 example instead of 4, the one above. Every other metric gives the same result as before the change (compared against the A1 commit's code) |
-| Today (22 Dec, code only) | 10 reviewed chats in 9 sessions; 4 routine notes, all "Commit, push and open or update the PR" (Project A 3, Project E 1); one of them is "Yes, push and update", a yes to Claude's offer |
+| Today (22 Dec, code only) | 10 reviewed chats in 9 sessions; 4 routine notes, all "Commit, push and open or update the PR" (Project A 3, Project E 1); one of them is "Yes, go ahead and push it", a yes to Claude's offer |
 
 ### A1 · Power features used (agreed 22 Dec 2026)
 
@@ -679,7 +681,7 @@ Kept as the parameters PDF defines it: 10 features, bands by count. An earlier r
 
 | Field | Decision |
 |---|---|
-| A repeat | Unchanged: the review notes each mistake of Claude's the person had to correct that could happen again in other chats, in the same words for the same mistake; a mistake noted in 2 or more chats is repeated. The review guide stays as it is (review version 4), so a correction typed as a wish ("remove co author line") can still land in M4 as a rule |
+| A repeat | Unchanged: the review notes each mistake of Claude's the person had to correct that could happen again in other chats, in the same words for the same mistake; a mistake noted in 2 or more chats is repeated. The review guide stays as it is (review version 4), so a correction typed as a wish ("leave out the co-author tag") can still land in M4 as a rule |
 | Value | A share (was a raw count of chats): reviewed chats with a repeated mistake ÷ all reviewed chats |
 | Bands, minimum | Advanced 10% or less, Practicing over 10% to 30%, Basic over 30% (was 1 chat or fewer / 2 / 3 or more); 5 reviewed chats |
 | Why | "Claude made 2 mistakes again in later chats, and you corrected them 5 times in all: "Used npm instead of pnpm" (3 chats), … Fix each once and you won't correct it again." |
@@ -699,8 +701,8 @@ Kept as the parameters PDF defines it: 10 features, bands by count. An earlier r
 | Why | "You typed 3 rules again in later chats, 12 times in all: "Keep it short" (4 chats), "Don't add a co-author tag" (3 chats), "Explain in simple words for the end user" (2 chats). Save each once and you won't type it again." |
 | Evidence | One per rule (was one per message), most chats first (cost = chats), on its shortest message: "Keep it short: you asked for this in 4 chats in Project A and Project E, 6 times, such as "make it short". Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project." For a rule seen in one project only: "… Add it to Project A's CLAUDE.md, or to your personal one if it fits every project." (The CLAUDE.md draft still collects every repeated rule for the personal file) |
 | Version | Metric version 32; review version stays 4. No new collect: the reviews are reused |
-| Real-log check (22 Dec) | Saved reviews, no tokens (S1 to S5, C1 to C5, X1, X2, X6, M1 and M2 give the same results). The 10 reviewed chats come from 9 sessions, and the report counts sessions as chats: **4 of 9, 44%, Basic**. Why: "You typed 3 rules again in later chats, 12 times in all: …". Examples: "Keep it short: you asked for this in 4 chats in Project A and Project E, 6 times, such as "make it short". Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project."; "Don't add a co-author tag: … in 3 chats in Project A, 4 times, such as "remove co author line". Add it to Project A's CLAUDE.md, or to your personal one if it fits every project." |
-| Today (22 Dec, code only) | 10 reviewed chats, 13 rule notes. Repeated: "Keep it short" 4 chats, 6 times (Project A, Project E); "Don't add a co-author tag" 3 chats, 4 times (Project A); "Explain in simple words for the end user" 2 chats (Project A, Project E; one in Tamil). None was in a CLAUDE.md the chat loaded. 4 of 10 chats: "In 4 of 10 chats", Basic |
+| Real-log check (22 Dec) | Saved reviews, no tokens (S1 to S5, C1 to C5, X1, X2, X6, M1 and M2 give the same results). The 10 reviewed chats come from 9 sessions, and the report counts sessions as chats: **4 of 9, 44%, Basic**. Why: "You typed 3 rules again in later chats, 12 times in all: …". Examples: "Keep it short: you asked for this in 4 chats in Project A and Project E, 6 times, such as "make it short". Add it once to your personal ~/.claude/CLAUDE.md, since it fits every project."; "Don't add a co-author tag: … in 3 chats in Project A, 4 times, such as "leave out the co-author tag". Add it to Project A's CLAUDE.md, or to your personal one if it fits every project." |
+| Today (22 Dec, code only) | 10 reviewed chats, 13 rule notes. Repeated: "Keep it short" 4 chats, 6 times (Project A, Project E); "Don't add a co-author tag" 3 chats, 4 times (Project A); "Explain in simple words for the end user" 2 chats (Project A, Project E; one not in English). None was in a CLAUDE.md the chat loaded. 4 of 10 chats: "In 4 of 10 chats", Basic |
 
 ### M3 · Kept up to date (retired 22 Dec 2026)
 
