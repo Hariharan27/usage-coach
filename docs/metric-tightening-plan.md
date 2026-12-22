@@ -105,7 +105,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | D1 | Deployment frequency | E + H | Built with tests (22 Dec); Ascend checked at Level 3 (30, not 92); Level 1 needs a Jenkins token to verify; committed 5a62d02 |
 | D2 | Lead time for changes | E + H | Built with tests (22 Dec); Ascend at Level 3: 71 hours over 93 commits; split needs a Jenkins token to verify; committed 7eed4e3 |
 | D3 | Change failure rate | E + H | Built with tests (22 Dec) to [dora-change-failure-rate-v2.md](dora-change-failure-rate-v2.md); Ascend at Level 3: no failure found by the default rule (fix: hint, 20 commits), 8 of 30 with `keywords: fix:`; rollbacks need a Jenkins token to verify; committed 1b95e4c |
-| D4 | Time to restore service | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |
+| D4 | Time to restore service | E + H | Built with tests (22 Dec) to [dora-time-to-restore-v2.md](dora-time-to-restore-v2.md); Ascend at Level 3: nothing to restore by the default rule; with `keywords: fix:` 24 hours over 8 restores, two checked by hand; rollbacks and incidents need a Jenkins token or GitHub to verify |
 
 ## Agreed specs
 
@@ -143,6 +143,24 @@ Full requirement: [dora-lead-time-v2.md](dora-lead-time-v2.md). Builds on D1's r
 | Minimum data | 3 commits |
 | With/without Claude | Per commit: yours with Claude when `Attribution.assisted` marks it |
 | Evidence | D1's evidence line; manual pipelines note that real lead time is probably longer; squash fallback note |
+
+### D4 · Time to restore service: ends at the deploy that restored service (agreed 22 Dec 2026)
+
+Full requirement: [dora-time-to-restore-v2.md](dora-time-to-restore-v2.md). Builds on D1's releases, D2's commit → release mapping and D3's failures and signals; reads nothing new.
+
+| Field | Decision |
+|---|---|
+| Source | D1 v2 releases and run history, D2 v2 first release that shipped each commit, D3 v2 failures and their signals, incident issues (all already read) |
+| Method | E for rollbacks, deploy-then-broke, linked reverts and incidents; H for the unlinked fix rule |
+| Unit | One failed release from D3 v2 that has been restored |
+| Rule | Start: the failed release's deploy. End by signal: rollback → the rollback deploy; deploy-then-broke → the next good deploy; revert or fix rule → the release that first shipped it; incident → issue closed. Earliest end when several signals; never below 0. The `restore` setup question is removed; old answers ignored with a note |
+| Value | Median hours over restored failures |
+| Bands | Kept: Advanced under 1 hour, Practicing 1–24, Basic over 24 |
+| Minimum data | Times from 1 restore; median and band need 3 |
+| Still broken | Not in the median; shown with how long open, and a note when longer than the median |
+| With/without Claude | By the fix's side (the revert or fix commit that shipped the restore); restores with no fix commit left out with a count; 3 per side |
+| Evidence | D1's level and source, environment, restores by signal, open failures |
+| Version | `DORA_VERSION` 5 |
 
 ### D1–D4 · Delivery split: team, you with Claude, you without Claude (agreed 22 Dec 2026)
 

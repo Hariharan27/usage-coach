@@ -29,7 +29,7 @@ TOKEN = "tok-0123456789-secret"
 ENV = {jenkins.ENV_USER: "ci-reader", jenkins.ENV_TOKEN: TOKEN}
 GUIDE = json.loads((PLUGIN / "data" / "feature-guide.json").read_text(encoding="utf-8"))
 JENKINS = {"release": "jenkins", "jenkinsUrl": "https://ci.example.com", "jenkinsJob": "shop-deploy", "branch": "main",
-           "environment": "production", "failure": "revert", "restore": "fix"}
+           "environment": "production", "failure": "revert"}
 
 
 def iso(at):
@@ -232,7 +232,7 @@ class Answers(unittest.TestCase):
         setup = validate({"release": "jenkins", "jenkinsUrl": "http://192.168.10.55:8080/", "jenkinsJob": "job/team/job/ascend-deploy",
                           "environment": "dev"}, "main")
         self.assertEqual(setup, {"release": "jenkins", "branch": "main", "jenkinsUrl": "http://192.168.10.55:8080",
-                                 "jenkinsJob": "team/ascend-deploy", "environment": "dev", "failure": "revert", "restore": "fix"})
+                                 "jenkinsJob": "team/ascend-deploy", "environment": "dev", "failure": "revert"})
         self.assertIn("successful builds of the Jenkins job team/ascend-deploy, deploying to dev", describe(setup))
         self.assertEqual(validate({"release": "jenkins", "jenkinsUrl": "https://ci.example.com", "jenkinsJob": "shop"}, "main")["environment"],
                          "production")
@@ -251,7 +251,7 @@ class Answers(unittest.TestCase):
     def test_github_actions(self):
         setup = validate({"release": "githubActions", "workflow": ".github/workflows/deploy.yml"}, "main")
         self.assertEqual(setup, {"release": "githubActions", "branch": "main", "workflow": "deploy.yml", "environment": "production",
-                                 "failure": "revert", "restore": "fix"})
+                                 "failure": "revert"})
         self.assertEqual(validate({"release": "githubActions", "workflow": "12345"}, "main")["workflow"], "12345")
         for bad in ("", "deploy", "../deploy.yml", "-x.yml", "a b.yml"):
             with self.assertRaises(CoachError):
@@ -303,7 +303,7 @@ class Repository(unittest.TestCase):
         return jenkins.Jenkins(FakeJenkins({"/job/shop-deploy/api/json": (200, body)}), ENV)
 
     def measure(self, setup, runner=run, hub=None, reader=None, work=None):
-        result = measure_project(self.repo, {"failure": "revert", "restore": "fix", **setup}, UNTIL, runner, hub, work, reader)
+        result = measure_project(self.repo, {"failure": "revert", **setup}, UNTIL, runner, hub, work, reader)
         json.dumps(result)
         return result
 
@@ -521,8 +521,8 @@ class LeadTime(Repository):
         self.assertEqual(result["you"]["withoutClaude"]["releases"], 0, "the release itself counts as with Claude")
 
     def test_fewer_than_three_commits_is_not_enough(self):
-        part = dora.section(self.repo, "shop", {"name": "shop", "used": {"release": "merge", "branch": "main", "failure": "revert",
-                                                                        "restore": "fix"}, "releases": 2, "perWeek": 0.16,
+        part = dora.section(self.repo, "shop", {"name": "shop", "used": {"release": "merge", "branch": "main", "failure": "revert"},
+                                                "releases": 2, "perWeek": 0.16,
                                                 "leadHours": [5.0, 6.0], "leadReleases": 2, "failed": 0, "restoreHours": []}, GUIDE, [])
         lead = next(metric for metric in part["metrics"] if metric["id"] == "leadTime")
         self.assertEqual(lead["now"], "Not enough data yet")
@@ -597,6 +597,41 @@ class SquashMerges(Repository):
         self.assertEqual(result["leadHours"], [96.0, 24.0], "the first from its PR; the second, over the cap, from its own time")
         self.assertEqual(sum(1 for call in calls if any(arg.endswith("/pulls") for arg in call)), 1)
         self.assertIn("Squash-merged changes may read shorter than they were", " ".join(result["evidence"]["notes"]))
+
+
+class TimeToRestore(Repository):
+    """Time to restore v2 on real git history: the clock stops at the deploy that brought service back."""
+
+    def test_a_deploy_still_broken_is_told_apart(self):
+        base = self.commit("Base", NOW - 100 * DAY)
+        one = self.commit("One", NOW - 6 * DAY)
+        with mock.patch.object(jenkins.Jenkins, "unstable", return_value=jenkins.DEPLOYED_THEN_BROKE):
+            result = self.measure(JENKINS, reader=self.jenkins((NOW - 95 * DAY, "SUCCESS", base), (NOW - 5 * DAY, "UNSTABLE", one)))
+        self.assertEqual((result["failed"], result["restoreHours"], result["openHours"], result["openSince"]),
+                         (1, [], [120.0], [NOW - 5 * DAY]), "no good deploy after it: not restored, and not in the middle time")
+        why = project_metrics(result)["timeToRestore"][2]
+        self.assertEqual(why, "1 release failed, and none is restored yet. 1 failure is still not restored after 5 days "
+                              "(release of 26 Nov).")
+
+    def test_a_fix_committed_but_not_deployed_restores_nothing(self):
+        base = self.commit("Base", NOW - 100 * DAY)
+        login = self.commit("Login", NOW - 10 * DAY, path="login.py", text="v1")
+        self.git("revert", "--no-edit", login, when=NOW - 9 * DAY)
+        result = self.measure(JENKINS, reader=self.jenkins((NOW - 95 * DAY, "SUCCESS", base), (NOW - 10 * DAY + HOUR, "SUCCESS", login)))
+        self.assertEqual((result["failed"], result["restoreHours"]), (0, []),
+                         "the revert isn't deployed, so nothing names the failure yet, and nothing is restored")
+
+    def test_a_rollback_is_restored_by_that_deploy_with_no_fix_side(self):
+        self.git("config", "user.email", "test@example.com")
+        base = self.commit("Base", NOW - 100 * DAY)
+        one = self.commit("One", NOW - 40 * DAY)
+        two = self.commit("Two", NOW - 30 * DAY)
+        result = self.measure(JENKINS, reader=self.jenkins(
+            (NOW - 95 * DAY, "SUCCESS", base), (NOW - 39 * DAY, "SUCCESS", one), (NOW - 29 * DAY, "SUCCESS", two),
+            (NOW - 29 * DAY + 5 * HOUR, "SUCCESS", one)))
+        self.assertEqual((result["restoreHours"], result["restoredBy"]), ([5.0], {"rollback": 1}))
+        self.assertEqual((result["you"]["withClaude"]["restoreHours"], result["you"]["withoutClaude"]["restoreHours"],
+                          result["you"]["restoreNoFix"]), ([], [], 1), "no fix commit made it, so it's in neither column")
 
 
 class ChangeFailure(Repository):
@@ -692,9 +727,12 @@ class ChangeFailure(Repository):
         after = self.measure(JENKINS, reader=self.jenkins(*rows, (NOW - 25 * DAY, "SUCCESS", reverted)), work=work)
         helped, alone = after["you"]["withClaude"], after["you"]["withoutClaude"]
         self.assertEqual((after["failed"], after["failedBy"], after["you"]["mixed"]), (1, {"revert": 1}, 0))
-        self.assertEqual((helped["failureReleases"], helped["failed"], helped["restoreHours"]), (1, 1, [24.0]),
+        self.assertEqual((helped["failureReleases"], helped["failed"]), (1, 1),
                          "the reverted commit was Claude's, so the mixed release's failure is on the Claude side")
         self.assertEqual((alone["failureReleases"], alone["failed"]), (1, 0), "the revert's own release, by hand")
+        self.assertEqual((helped["restoreHours"], alone["restoreHours"]), ([], [48.0]),
+                         "the restore goes to whoever made the fix (by hand, without Claude), and ends when the revert was "
+                         "deployed two days on, not when it was committed a day on")
         self.assertEqual(helped["releases"], 1, "deploys still count the release as with Claude (D1)")
 
     def test_a_revert_more_than_7_days_later_blames_nothing(self):

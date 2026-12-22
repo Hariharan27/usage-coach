@@ -1,4 +1,5 @@
-"""Each git project's answers to the DORA questions: what a release is, what a failure is, and when service is restored.
+"""Each git project's answers to the DORA questions: what a release is and what a failure is. When service is restored
+is not asked: it comes from the evidence (see delivery.change_failures).
 
 The answers arrive as plain "key: value" lines and are checked here, so nothing unexpected reaches git or gh.
 """
@@ -15,9 +16,11 @@ RELEASES = ("merge", "tag", "branch", "githubRelease", "githubDeployment", "gith
 # Answers read from a deploy tool's history. Each also needs a branch: the one measured when the tool can't be read.
 DEPLOY_TOOLS = ("githubDeployment", "githubActions", "jenkins")
 FAILURES = ("revert", "hotfixBranch", "keywords", "incidentLabel")
-RESTORES = ("fix", "nextRelease")
 KEYS = ("release", "branch", "tagPattern", "environment", "workflow", "jenkinsUrl", "jenkinsJob", "failure", "hotfixPrefix", "keywords",
-        "incidentLabel", "restore")
+        "incidentLabel")
+# Answers earlier versions asked for and no longer use: still accepted, so an older saved setup or a repeated answer
+# isn't an error, and dropped.
+RETIRED = ("restore",)
 MAX_KEYWORDS = 10
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
 _PATTERN = re.compile(r"[A-Za-z0-9._/*?-]{1,100}")
@@ -28,8 +31,7 @@ _WORKFLOW = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml|[0-9]{1,15}")
 # One Jenkins job name; a job in a folder is "folder/job".
 _JOB_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,99}")
 MAX_JOB_PARTS = 10
-DEFAULTS = {"tagPattern": "v*", "environment": "production", "hotfixPrefix": "hotfix/", "incidentLabel": "incident", "restore": "fix",
-            "failure": "revert"}
+DEFAULTS = {"tagPattern": "v*", "environment": "production", "hotfixPrefix": "hotfix/", "incidentLabel": "incident", "failure": "revert"}
 
 
 def _one_of(key: str, value: str, allowed: tuple[str, ...]) -> str:
@@ -48,7 +50,7 @@ def validate(answers: dict[str, Any], main: str | None = None) -> dict[str, Any]
     """A complete, checked setup from the answers, with defaults for what the question did not need.
 
     `main` is the project's main branch, used when the release answer needs a branch and none was given."""
-    unknown = sorted(set(answers) - set(KEYS))
+    unknown = sorted(set(answers) - set(KEYS) - set(RETIRED))
     if unknown:
         raise CoachError(f'Unknown answer: {", ".join(unknown)}. Use: {", ".join(KEYS)}.')
     release = _one_of("release", str(answers.get("release", "")).strip(), RELEASES)
@@ -94,7 +96,6 @@ def validate(answers: dict[str, Any], main: str | None = None) -> dict[str, Any]
     if failure == "incidentLabel":
         setup["incidentLabel"] = _matching("incidentLabel", str(answers.get("incidentLabel") or DEFAULTS["incidentLabel"]).strip(), _LABEL,
                                            "a label name")
-    setup["restore"] = _one_of("restore", str(answers.get("restore") or DEFAULTS["restore"]).strip(), RESTORES)
     return setup
 
 
@@ -146,15 +147,15 @@ def describe(setup: dict[str, Any]) -> str:
     """The setup in one plain sentence, for the person to check."""
     if setup.get("release") == "none":
         return "Not deployed, so it is not measured."
-    restored = "when the fix is committed or the incident closed" if setup.get("restore") == "fix" else "when the next release ships"
     return (f"A release is one of the {releases_phrase(setup)}. A release fails when, within 7 days, a revert names a commit "
             f"it shipped, a deploy rolls it back or breaks after it went out, or it is followed by {failures_phrase(setup)}. "
-            f"Service counts as restored {restored}.")
+            "Service counts as restored when the rollback, the next good deploy or the release with the fix goes out, or "
+            "the incident issue closes.")
 
 
 def suggest(main: str | None, recent_tags: list[str]) -> dict[str, Any]:
     """A first guess to offer the person: version tags when the project tags its releases, otherwise merges to main."""
     if len(recent_tags) >= 2:
         pattern = "v*" if sum(tag.lower().startswith("v") for tag in recent_tags) * 2 > len(recent_tags) else "*"
-        return {"release": "tag", "tagPattern": pattern, "failure": "revert", "restore": "fix"}
-    return {"release": "merge", "branch": main or "main", "failure": "revert", "restore": "fix"}
+        return {"release": "tag", "tagPattern": pattern, "failure": "revert"}
+    return {"release": "merge", "branch": main or "main", "failure": "revert"}

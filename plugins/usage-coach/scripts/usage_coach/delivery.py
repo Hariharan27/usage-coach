@@ -12,10 +12,11 @@ import re
 import statistics
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from typing import Any, Callable, Sequence
 
 from . import github, pipeline
-from .goals import number_text
+from .goals import RESTORE_MINIMUM, number_text
 from .insights import Runner, run
 from .jenkins import DEPLOYED_THEN_BROKE, MAX_STAGE_CALLS, Jenkins
 
@@ -91,8 +92,9 @@ class Release:
     recovered_at: int | None = None  # for a broken release, when the next good deploy finished
     fix_only: bool = False  # every commit it brought to the branch was a fix by the rule: it shipped no new work
     shas: frozenset[str] = frozenset()  # every commit it carried, merges included: which release shipped a commit
-    revert_commits: tuple[tuple[str, int], ...] = ()  # commits it was the first to ship whose subject says "revert": (commit, committed)
-    reverts: tuple[tuple[str, int], ...] = ()  # the commits those reverts name, with when the revert was committed (see link_reverts)
+    revert_commits: tuple[str, ...] = ()  # commits it was the first to ship whose subject says "revert"
+    reverts: tuple[tuple[str, str], ...] = ()  # (the commit a revert names, the revert itself), see link_reverts
+    fix_commits: tuple[str, ...] = ()  # commits it was the first to ship that are fixes by the rule, merges left out: who fixed
     rolled_back_at: int | None = None  # when a later deploy put an older commit back, undoing this release
     yours: tuple[tuple[str, bool], ...] = ()  # your commits it was the first to ship, merges left out: (commit, Claude helped)
     fixes_named: int = 0  # commits it was the first to ship whose subject starts with "fix:": only for the setup hint
@@ -284,13 +286,16 @@ class _Firsts:
     """What a release was the first to ship, for change failure rate: see the Release fields of the same names."""
     yours: tuple[tuple[str, bool], ...] = ()
     fixes_named: int = 0
-    revert_commits: tuple[tuple[str, int], ...] = ()
+    revert_commits: tuple[str, ...] = ()
+    fix_commits: tuple[str, ...] = ()
 
     def fields(self) -> dict[str, Any]:
-        return {"yours": self.yours, "fixes_named": self.fixes_named, "revert_commits": self.revert_commits}
+        return {"yours": self.yours, "fixes_named": self.fixes_named, "revert_commits": self.revert_commits,
+                "fix_commits": self.fix_commits}
 
 
-def _firsts(commits: Sequence[Commit], seen: set[str], attribution: Attribution | None) -> _Firsts:
+def _firsts(commits: Sequence[Commit], seen: set[str], attribution: Attribution | None,
+            is_a_fix: Callable[[str], bool] = lambda subject: False) -> _Firsts:
     """The commits in `commits` no earlier release shipped (call it before `_shipped` adds them to `seen`). Merges carry
     no work of their own, so only a merge's subject can make it a revert (GitHub's "revert-12-login" branch is a plain
     merge, and the revert commit inside it names the commit)."""
@@ -298,8 +303,9 @@ def _firsts(commits: Sequence[Commit], seen: set[str], attribution: Attribution 
     work = [commit for commit in new if len(commit.parents) < 2]
     yours = tuple((commit.sha, attribution.assisted(commit)) for commit in work if attribution and attribution.yours(commit))
     named = sum(1 for commit in work if _CONVENTIONAL_FIX.match(commit.subject.lstrip()))
-    reverts = tuple((commit.sha, commit.committed) for commit in work if _is_revert(commit.subject))
-    return _Firsts(yours, named, reverts)
+    reverts = tuple(commit.sha for commit in work if _is_revert(commit.subject))
+    fixes = tuple(commit.sha for commit in work if is_a_fix(commit.subject))
+    return _Firsts(yours, named, reverts, fixes)
 
 
 def _all_fixes(commits: Sequence[Commit], is_a_fix: Callable[[str], bool]) -> bool:
@@ -396,7 +402,7 @@ def branch_releases(repo: str, ref: str, since: int, until: int, is_a_fix: Calla
             if len(commit.parents) >= 2:
                 shipped += [(item, at) for item in _log(repo, runner, *commit.parents[1:], f"^{commit.parents[0]}", first_parent=False)]
         fixed = at if any(is_a_fix(commit.subject) for commit in event) else None
-        firsts = _firsts([commit for commit, _ in shipped], seen, attribution)
+        firsts = _firsts([commit for commit, _ in shipped], seen, attribution, is_a_fix)
         changes, mine, helped = _shipped(shipped, attribution, starts, False, seen)
         releases.append(Release(at, fixed, changes, mine, helped, fix_only=_all_fixes(event, is_a_fix),
                                 shas=frozenset(commit.sha for commit, _ in shipped), **firsts.fields()))
@@ -454,7 +460,7 @@ def ranged_releases(repo: str, points: Sequence[Point], since: int, until: int, 
             made[index] = len(releases)
             releases.append(Release(at, at if _first_fix(shipped, is_a_fix) is not None else None, (), *_marked(attribution, shipped),
                                     broken=broken, fix_only=_all_fixes(shipped, is_a_fix), shas=frozenset(commit.sha for commit in shipped),
-                                    **_firsts(shipped, seen, attribution).fields()))
+                                    **_firsts(shipped, seen, attribution, is_a_fix).fields()))
             continue
         mainline = _log(repo, runner, sha, f"^{previous}")
         if not mainline:  # nothing new reached production: the commit is older than the one deployed before it
@@ -465,7 +471,7 @@ def ranged_releases(repo: str, points: Sequence[Point], since: int, until: int, 
         every = _log(repo, runner, sha, f"^{previous}", first_parent=False)
         landed = _landings(repo, runner, mainline)
         fixed = _first_fix(mainline, is_a_fix)
-        firsts = _firsts(every, seen, attribution)
+        firsts = _firsts(every, seen, attribution, is_a_fix)
         changes, mine, helped = _shipped([(commit, min(landed.get(commit.sha, commit.committed), at)) for commit in reversed(every)],
                                          attribution, starts, True, seen)
         made[index] = len(releases)
@@ -509,11 +515,19 @@ def has_commit(repo: str, sha: str, runner: Runner) -> bool:
 
 @dataclass(frozen=True)
 class Failure:
-    """A release that caused a failure: the seconds to its restore (None while it has none yet), the signal that found it
-    (one of SIGNALS), and, for a revert, the commit it named."""
+    """A release that caused a failure (D3) and its restore (D4). Times in seconds.
+
+    `signal` is the strongest signal that found it (one of SIGNALS), and `commit`, for a revert, the commit it named.
+    `restore` is the seconds from the failed release's deploy to the deploy (or incident close) that brought service
+    back, the earliest among its signals, or None while it is still broken. `restored_by` is the signal that ended it.
+    `fixed_in` is the index of the release that shipped the revert or fix that restored it, and `fixers` those commits;
+    both are empty when a rollback, a good re-deploy or an incident close restored it, since no fix commit did."""
     restore: int | None
     signal: str
     commit: str | None = None
+    restored_by: str | None = None
+    fixed_in: int | None = None
+    fixers: tuple[str, ...] = ()
 
 
 def link_reverts(repo: str, releases: Sequence[Release], runner: Runner) -> list[Release]:
@@ -524,14 +538,14 @@ def link_reverts(repo: str, releases: Sequence[Release], runner: Runner) -> list
     reads = 0
     linked = []
     for release in releases:
-        named: list[tuple[str, int]] = []
-        for sha, committed in release.revert_commits:
+        named: list[tuple[str, str]] = []
+        for sha in release.revert_commits:
             if reads >= MAX_REVERT_READS:
                 break
             reads += 1
             ok, body = _git(runner, repo, "show", "-s", "--no-color", "--format=%B", sha)
             if ok:
-                named += [(commit, committed) for commit in dict.fromkeys(_REVERTS.findall(body))]
+                named += [(commit, sha) for commit in dict.fromkeys(_REVERTS.findall(body))]
         linked.append(replace(release, reverts=tuple(named)) if named else release)
     return linked
 
@@ -544,42 +558,61 @@ def _shipped_by(named: str, owner: dict[str, int]) -> tuple[int | None, str | No
     return (owner[matches[0]], matches[0]) if len(matches) == 1 else (None, None)
 
 
-def change_failures(releases: Sequence[Release], restore: str = "fix",
-                    incidents: Sequence[tuple[int, int | None]] | None = None) -> dict[int, Failure]:
-    """Which releases (oldest first) caused a failure, by their index. A release counts once, by the strongest signal:
+def _found(found: dict[int, Failure], index: int, candidate: Failure) -> None:
+    """Adds what one signal says about a failed release. The first signal to find it (the strongest, since signals are
+    added strongest first) names the failure; the restore is the earliest that any of its signals gives."""
+    current = found.get(index)
+    if current is None:
+        found[index] = candidate
+    elif candidate.restore is not None and (current.restore is None or candidate.restore < current.restore):
+        found[index] = replace(current, restore=candidate.restore, restored_by=candidate.restored_by,
+                               fixed_in=candidate.fixed_in, fixers=candidate.fixers)
+
+
+def _restored(signal: str, start: int, end: int | None, fixed_in: int | None = None, fixers: tuple[str, ...] = (),
+              commit: str | None = None) -> Failure:
+    if end is None:
+        return Failure(None, signal, commit)
+    return Failure(max(0, end - start), signal, commit, signal, fixed_in, fixers)
+
+
+def change_failures(releases: Sequence[Release], incidents: Sequence[tuple[int, int | None]] | None = None) -> dict[int, Failure]:
+    """Which releases (oldest first) caused a failure, by their index, and when service was back. A release counts
+    once, named by its strongest signal:
 
     1. deploy: it deployed, then a later step of the same run failed. Restored by the next good deploy.
     2. rollback: a later deploy put older code back. Restored by that deploy.
-    3. revert: a revert names a commit this release was the first to ship. A revert shipped in the same release as the
-       commit it undoes blames nothing: nothing broken went out.
+    3. revert: a revert names a commit this release was the first to ship. Restored by the release that shipped the
+       revert. A revert shipped in the same release as the commit it undoes blames nothing: nothing broken went out.
     4. incident: with `incidents` (the incident-label answer), an issue opened after it (see `incident_releases`).
+       Restored when the issue closed.
     5. rule: without incidents, a fix by the project's rule, in a release whose reverts name nothing, blames the latest
-       earlier release that shipped new work, not only fixes. A release that also ships a fix can still be blamed.
+       earlier release that shipped new work, not only fixes. Restored by the release that shipped the fix. A release
+       that also ships a fix can still be blamed.
 
-    Signals 2 to 5 count only within 7 days of the release they blame. With `restore` "fix" the clock stops when the fix
-    or revert was committed or the incident closed; with "nextRelease", when the release that shipped it went out."""
+    Signals 2 to 5 count only within 7 days of the release they blame. When several signals find one release, its
+    restore is the earliest they give. A fix committed but not yet shipped restores nothing."""
     window = FAILURE_WINDOW_DAYS * DAY_SECONDS
     found: dict[int, Failure] = {}
     for index, release in enumerate(releases):
         if release.broken:
-            found[index] = Failure(max(0, release.recovered_at - release.at) if release.recovered_at is not None else None, "deploy")
+            _found(found, index, _restored("deploy", release.at, release.recovered_at))
     for index, release in enumerate(releases):
         if release.rolled_back_at is not None and 0 <= release.rolled_back_at - release.at <= window:
-            found.setdefault(index, Failure(release.rolled_back_at - release.at, "rollback"))
+            _found(found, index, _restored("rollback", release.at, release.rolled_back_at))
     owner: dict[str, int] = {}
     for index, release in enumerate(releases):
         for sha in release.shas:
             owner.setdefault(sha, index)
     for index, release in enumerate(releases):
-        for named, committed in release.reverts:
+        for named, revert in release.reverts:
             failed, sha = _shipped_by(named, owner)
             if failed is None or failed >= index or release.at - releases[failed].at > window:
                 continue
-            end = committed if restore == "fix" else release.at
-            found.setdefault(failed, Failure(max(0, end - releases[failed].at), "revert", sha))
+            _found(found, failed, _restored("revert", releases[failed].at, release.at, index, (revert,), sha))
     if incidents is not None:
-        for index, seconds in incident_releases(releases, incidents, restore).items():
-            found.setdefault(index, Failure(seconds, "incident"))
+        for index, seconds in incident_releases(releases, incidents).items():
+            _found(found, index, Failure(seconds, "incident", restored_by="incident" if seconds is not None else None))
         return found
     for index, release in enumerate(releases):
         if release.fix_at is None or release.reverts:
@@ -587,24 +620,22 @@ def change_failures(releases: Sequence[Release], restore: str = "fix",
         failed = next((earlier for earlier in range(index - 1, -1, -1) if not releases[earlier].fix_only), None)
         if failed is None or release.at - releases[failed].at > window:
             continue
-        end = release.fix_at if restore == "fix" else release.at
-        found.setdefault(failed, Failure(max(0, end - releases[failed].at), "rule"))
+        _found(found, failed, _restored("rule", releases[failed].at, release.at, index, release.fix_commits))
     return found
 
 
-def failures(releases: Sequence[Release], restore: str = "fix",
-             incidents: Sequence[tuple[int, int | None]] | None = None) -> tuple[int, list[int]]:
+def failures(releases: Sequence[Release], incidents: Sequence[tuple[int, int | None]] | None = None) -> tuple[int, list[int]]:
     """How many releases failed, and the seconds to each restore that is known."""
-    found = change_failures(sorted(releases, key=lambda release: release.at), restore, incidents)
+    found = change_failures(sorted(releases, key=lambda release: release.at), incidents)
     return len(found), [failure.restore for failure in found.values() if failure.restore is not None]
 
 
-def incident_releases(releases: Sequence[Release], incidents: Sequence[tuple[int, int | None]], restore: str = "fix") -> dict[int, int | None]:
+def incident_releases(releases: Sequence[Release], incidents: Sequence[tuple[int, int | None]]) -> dict[int, int | None]:
     """Failures from incidents, by the index of the release that failed (`releases` oldest first), with the seconds to
-    its restore, or None when it has none yet.
+    its restore, or None while the issue is open.
 
-    Each incident opened within 7 days after a release counts that release as failed, once. With `restore` "fix" the clock
-    stops when the incident was closed; with "nextRelease", at the first release after it was opened."""
+    Each incident opened within 7 days after a release counts that release as failed, once. Service is back when the
+    issue closed: the team's own call that it is."""
     failed: dict[int, int | None] = {}
     for opened, closed in sorted(incidents, key=lambda incident: incident[0]):
         before = [index for index, release in enumerate(releases) if release.at <= opened]
@@ -613,17 +644,23 @@ def incident_releases(releases: Sequence[Release], incidents: Sequence[tuple[int
         index = before[-1]
         if index in failed or opened - releases[index].at > FAILURE_WINDOW_DAYS * DAY_SECONDS:
             continue
-        end = closed if restore == "fix" else next((release.at for release in releases if release.at > opened), None)
-        failed[index] = max(0, end - releases[index].at) if end is not None else None
+        failed[index] = max(0, closed - releases[index].at) if closed is not None else None
     return failed
 
 
-def incident_failures(releases: Sequence[Release], incidents: Sequence[tuple[int, int | None]], restore: str = "fix") -> tuple[int, list[int]]:
+def incident_failures(releases: Sequence[Release], incidents: Sequence[tuple[int, int | None]]) -> tuple[int, list[int]]:
     """How many releases incidents failed, and the seconds to each restore that is known."""
-    return failures(releases, restore, incidents)
+    return failures(releases, incidents)
 
 
 WITH, WITHOUT = "withClaude", "withoutClaude"
+
+
+def _side(marks: dict[str, bool], shas: Sequence[str] | None = None) -> str | None:
+    """With Claude when every commit of yours among `shas` (all of yours when None) had Claude's help, without when none
+    did; None when there is none of yours, or both kinds."""
+    kinds = set(marks.values()) if shas is None else {marks[sha] for sha in shas if sha in marks}
+    return WITH if kinds == {True} else WITHOUT if kinds == {False} else None
 
 
 def failure_side(release: Release, failure: Failure | None) -> str | None:
@@ -636,8 +673,24 @@ def failure_side(release: Release, failure: Failure | None) -> str | None:
     if failure is not None and failure.commit is not None:
         helped = marks.get(failure.commit)
         return None if helped is None else WITH if helped else WITHOUT
-    kinds = set(marks.values())
-    return WITH if kinds == {True} else WITHOUT if kinds == {False} else None
+    return _side(marks)
+
+
+NO_FIX = "noFix"
+
+
+def restore_side(releases: Sequence[Release], failure: Failure) -> str | None:
+    """Which of your two columns a restore belongs to for time to restore: the side of the fix that brought service back.
+
+    NO_FIX when no fix commit did (a rollback, a good re-deploy or an incident closed). Otherwise the revert or fix
+    commits decide, as in `_side`; a fix found only by a merge's subject (a hotfix branch) is judged by every commit of
+    yours its release was the first to ship. None when the fix isn't yours, or mixes both kinds."""
+    if failure.restore is None:
+        return None
+    if failure.fixed_in is None:
+        return NO_FIX
+    marks = dict(releases[failure.fixed_in].yours)
+    return _side(marks, failure.fixers or None)
 
 
 # ---------- One project ----------
@@ -690,7 +743,10 @@ def measure_project(path: str, setup: dict[str, Any], until: int, runner: Runner
     hub = hub or github.GitHub(runner)
     email = your_email(path, runner)
     attribution = Attribution(path, email, work or ClaudeWork(), runner) if email else None
-    used, note, jenkins_note, target, left_out = dict(setup), None, None, None, 0
+    # The old "restore" answer is no longer used: service is back when the deploy (or incident close) that undid the
+    # failure happened, which the evidence shows.
+    used = {key: value for key, value in setup.items() if key != "restore"}
+    note, jenkins_note, target, left_out = None, None, None, 0
     if github.needs_github(setup):
         target, problem = hub.target(path)
         if target is None:
@@ -720,9 +776,13 @@ def measure_project(path: str, setup: dict[str, Any], until: int, runner: Runner
     except GitFailed as failure:
         return {"name": name, "skipped": str(failure)}
     releases = link_reverts(path, sorted(releases, key=lambda release: release.at), runner)
-    found = change_failures(releases, used.get("restore", "fix"), incidents)
+    found = change_failures(releases, incidents)
     failed = {index: failure.restore for index, failure in found.items()}
     proof = evidence(path, setup, used, runner, left_out)
+    if "restore" in setup:
+        proof["notes"].append(f"Restore time now ends when the fix reached {used.get('environment') or 'production'}; your earlier "
+                              "answer to when service is restored is no longer used.")
+    still_broken = sorted(releases[index].at for index, failure in found.items() if failure.restore is None)
     if starts.unresolved:
         proof["notes"].append("Squash-merged changes may read shorter than they were, since their PR's first commit wasn't read "
                               "from GitHub.")
@@ -733,14 +793,19 @@ def measure_project(path: str, setup: dict[str, Any], until: int, runner: Runner
     return {"name": name, "used": used, "githubNote": note, "jenkinsNote": jenkins_note, "evidence": proof,
             **_group(releases, failed, lambda release: True, lambda change: True, split),
             "failedBy": {signal: count for signal in SIGNALS if (count := sum(failure.signal == signal for failure in found.values()))},
+            "restoredBy": {signal: count for signal in SIGNALS
+                           if (count := sum(failure.restored_by == signal for failure in found.values()))},
+            "openHours": _hours([max(0, until_seconds - at) for at in still_broken]), "openSince": still_broken,
             "ruleMatched": matched, "fixesNamed": sum(release.fixes_named for release in releases),
             "you": you, "youNote": None if attribution else NO_EMAIL}
 
 
 def _your_columns(releases: Sequence[Release], found: dict[int, Failure], split: bool) -> dict[str, Any]:
     """Your releases with and without Claude. Deploys and lead time follow D1 and D2: a release is with Claude when any of
-    your commits in it had Claude's help, and each commit counts on its own side. Change failure rate and restores follow
-    `failure_side`, so "failureReleases" and "failed" may count other releases than "releases"."""
+    your commits in it had Claude's help, and each commit counts on its own side. Change failure rate follows
+    `failure_side`, so "failureReleases" and "failed" may count other releases than "releases". Time to restore follows
+    `restore_side`, the side of the fix that brought service back; "restoreNoFix" counts the restores no fix commit made
+    (rollbacks, good re-deploys, incidents closed), which are in neither column."""
     failed = {index: failure.restore for index, failure in found.items()}
     columns = {WITH: _group(releases, failed, lambda release: release.with_claude, lambda change: change.assisted, split),
                WITHOUT: _group(releases, failed, lambda release: release.mine and not release.with_claude,
@@ -750,7 +815,10 @@ def _your_columns(releases: Sequence[Release], found: dict[int, Failure], split:
         picked = [index for index, side in enumerate(sides) if side == group]
         column["failureReleases"] = len(picked)
         column["failed"] = sum(index in found for index in picked)
-        column["restoreHours"] = _hours([seconds for index in picked if (seconds := failed.get(index)) is not None])
+    restores = [(restore_side(releases, failure), failure.restore) for failure in found.values() if failure.restore is not None]
+    for group, column in columns.items():
+        column["restoreHours"] = _hours([seconds for side, seconds in restores if side == group])
+    columns["restoreNoFix"] = sum(1 for side, _ in restores if side == NO_FIX)
     columns["mixed"] = sum(1 for index, (release, side) in enumerate(zip(releases, sides))
                            if side is None and len(set(dict(release.yours).values())) == 2)
     return columns
@@ -1007,14 +1075,58 @@ def project_metrics(reading: dict[str, Any]) -> dict[str, tuple[int, float | Non
     judged = _count(reading.get("failureReleases")) if "failureReleases" in reading else releases
     failure, failure_why = change_failure(reading, setup, judged, failed)
 
-    restore = statistics.median(restores) if restores else None
-    restore_why = (f"After a failed release, service was typically restored {number_text(restore, 'hours')} later "
-                   f"(the middle of {_plural(len(restores), 'failure')} in {period})." if restore is not None
-                   else f"No release failed in {period}, so there was nothing to restore." if not failed
-                   else f"{_plural(failed, 'release')} failed, and none has a restore time yet.")
+    restore, restore_why = time_to_restore(reading, setup, restores, failed)
 
     return {"deployFrequency": (releases, frequency, frequency_why), "leadTime": (len(leads), lead, lead_why),
             "changeFailure": (judged, failure, failure_why), "timeToRestore": (len(restores), restore, restore_why)}
+
+
+_RESTORE_WORDS = {"deploy": ("next good deploy", "next good deploys"), "rollback": ("rollback", "rollbacks"),
+                  "revert": ("revert shipped", "reverts shipped"), "incident": ("incident closed", "incidents closed"),
+                  "rule": ("fix shipped", "fixes shipped")}
+
+
+def _span(hours: float) -> str:
+    """How long, as a person would say it: hours under two days, days after."""
+    return number_text(hours, "hours") if hours < 48 else number_text(hours / 24, "days")
+
+
+def _day(seconds: int) -> str:
+    when = datetime.fromtimestamp(seconds, timezone.utc)
+    return f"{when.day} {when.strftime('%b')}"
+
+
+def time_to_restore(reading: dict[str, Any], setup: dict[str, Any], restores: Sequence[float], failed: int) -> tuple[float | None, str]:
+    """Time to restore service in hours, and why. The middle time needs RESTORE_MINIMUM restores; with fewer, each time
+    is told and there is no value, so no level. Failures still broken are never in the middle: they are told on their
+    own, with a warning when the oldest has already lasted longer than the middle time."""
+    period = f"the last {DELIVERY_DAYS} days"
+    restore = statistics.median(restores) if len(restores) >= RESTORE_MINIMUM else None
+    if restore is not None:
+        counts = reading.get("restoredBy") if isinstance(reading.get("restoredBy"), dict) else {}
+        found = [f"{count} {_RESTORE_WORDS[signal][0 if count == 1 else 1]}" for signal in SIGNALS
+                 if isinstance(count := counts.get(signal), int) and not isinstance(count, bool) and count > 0]
+        why = (f"After a failed release, service was typically back in {number_text(restore, 'hours')} (the middle of "
+               f"{_plural(len(restores), 'restore')} in {period})." + (f" Restored by: {', '.join(found)}." if found else ""))
+    elif restores:
+        times = [number_text(value, "hours") for value in sorted(restores)]
+        listed = times[0] if len(times) == 1 else f"{', '.join(times[:-1])} and {times[-1]}"
+        why = f"Restored in {listed}. Not enough failures yet for a typical time (needs {RESTORE_MINIMUM})."
+    elif failed:
+        why = f"{_plural(failed, 'release')} failed, and none is restored yet."
+    elif reading.get("ruleMatched") is False:
+        why = f"Your rule ({failures_phrase(setup)}) found no failures in {period}, so there is no restore time to show."
+    else:
+        why = f"No release failed in {period}, so there was nothing to restore."
+    open_hours, since = _numbers(reading.get("openHours")), _numbers(reading.get("openSince"))
+    if open_hours:
+        oldest = max(open_hours)
+        released = f" (release of {_day(int(min(since)))})" if since else ""
+        why += (f" 1 failure is still not restored after {_span(oldest)}{released}." if len(open_hours) == 1 else
+                f" {_plural(len(open_hours), 'failure')} are still not restored, the oldest after {_span(oldest)}{released}.")
+        if restore is not None and oldest > restore:
+            why += " That is longer than your typical restore, so the middle time looks better than it is."
+    return restore, why
 
 
 _SIGNAL_WORDS = {"deploy": ("deploy that broke after it went out", "deploys that broke after they went out"),

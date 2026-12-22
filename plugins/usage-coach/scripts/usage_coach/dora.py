@@ -176,6 +176,11 @@ def section(path: str, name: str, reading: dict[str, Any], guide: dict[str, Any]
     if isinstance(mixed, int) and not isinstance(mixed, bool) and mixed > 0:
         notes.append(f"{mixed} of your releases mixed commits with and without Claude, so "
                      f"{'it is' if mixed == 1 else 'they are'} not in the change failure comparison.")
+    no_fix = (reading.get("you") or {}).get("restoreNoFix")
+    if isinstance(no_fix, int) and not isinstance(no_fix, bool) and no_fix > 0:
+        notes.append(f"{no_fix} restore{' was' if no_fix == 1 else 's were'} made by no fix commit (a rollback, a good re-deploy "
+                     "or an incident closed), so "
+                     f"{'it is' if no_fix == 1 else 'they are'} not in the time to restore comparison.")
     if reading.get("jenkinsNote"):
         notes.append(f"Jenkins was not used ({reading['jenkinsNote']}), so this project was measured from git: {describe(used)}")
     if reading.get("githubNote"):
@@ -210,9 +215,9 @@ WITH, WITHOUT = "withClaude", "withoutClaude"
 
 
 def _shown(metric: Metric, count: int, value: float | None, releases: int) -> str:
-    # Lead time is per commit and change failure rate per judged release, each with its own minimum; the others need
-    # SPLIT_MINIMUM releases.
-    if metric.id not in ("leadTime", "changeFailure") and releases < SPLIT_MINIMUM:
+    # Lead time is per commit, change failure rate per judged release and time to restore per restore, each with its own
+    # minimum; deployment frequency needs SPLIT_MINIMUM releases.
+    if metric.id == "deployFrequency" and releases < SPLIT_MINIMUM:
         return NOT_ENOUGH
     return goal_for(metric, value, count)["now"]
 
@@ -250,7 +255,7 @@ def _compare(metric: Metric, helped: float, alone: float, row: dict[str, str]) -
         return f"Your commits with Claude reached production in {row[WITH]}, without Claude in {row[WITHOUT]}: {verdict}."
     if metric.id == "changeFailure":
         return f"{row[WITH]} of your releases with Claude caused a failure, {row[WITHOUT]} without: {verdict}."
-    return f"Service was restored in {row[WITH]} after your releases with Claude, {row[WITHOUT]} without: {verdict}."
+    return f"Your fixes made with Claude brought service back in {row[WITH]}, without Claude in {row[WITHOUT]}: {verdict}."
 
 
 def report_data(sections: list[dict[str, Any]], created_ms: int | None = None) -> dict[str, Any]:

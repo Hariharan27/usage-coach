@@ -13,7 +13,7 @@ import helpers  # noqa: F401  (puts the plugin on the path)
 
 from usage_coach import github
 from usage_coach.delivery import (DAY_SECONDS, NO_BRANCH, NO_EMAIL, NOT_A_REPO, ClaudeWork, Failure, Release, change_failures,
-                                  failure_side, failures, fix_rule, incident_failures,
+                                  failure_side, failures, fix_rule, incident_failures, restore_side,
                                   is_fix, measure_project, merged_branch, project_metrics, releases_phrase)
 from usage_coach.insights import run
 
@@ -73,11 +73,10 @@ class Failures(unittest.TestCase):
     def test_a_fix_with_no_earlier_good_release_counts_nothing(self):
         self.assertEqual(failures([release(0, fix=0), release(1)]), (0, []))
 
-    def test_restored_when_the_fix_was_committed_or_when_it_shipped(self):
+    def test_restored_when_the_fix_shipped_not_when_it_was_committed(self):
         releases = [release(0), release(2, fix=30)]  # the fix was committed 30 hours before the release that shipped it
-        self.assertEqual(failures(releases, "fix"), (1, [2 * DAY_S - 30 * HOUR]))
-        self.assertEqual(failures(releases, "nextRelease"), (1, [2 * DAY_S]))
-        self.assertEqual(failures([release(1), release(1, fix=48)], "fix"), (1, [0]), "never negative")
+        self.assertEqual(failures(releases), (1, [2 * DAY_S]), "a committed fix restores nothing until it reaches the environment")
+        self.assertEqual(failures([release(1), release(1, fix=48)]), (1, [0]), "never negative")
 
 
 class ChangeFailures(unittest.TestCase):
@@ -85,26 +84,26 @@ class ChangeFailures(unittest.TestCase):
 
     def test_a_revert_blames_the_release_that_shipped_its_commit(self):
         releases = [release(0, shas=frozenset({"a" * 40})), release(1, shas=frozenset({"b" * 40})),
-                    release(2, shas=frozenset({"c" * 40}), reverts=(("a" * 40, NOW - 88 * DAY_S - 2 * HOUR),))]
+                    release(2, shas=frozenset({"c" * 40}), reverts=(("a" * 40, "c" * 40),))]
         found = change_failures(releases)
         self.assertEqual(list(found), [0], "the release that first shipped the reverted commit, not the one just before")
-        self.assertEqual(found[0], Failure(2 * DAY_S - 2 * HOUR, "revert", "a" * 40), "restored when the revert was committed")
-        self.assertEqual(change_failures(releases, "nextRelease")[0].restore, 2 * DAY_S, "or when it shipped")
+        self.assertEqual(found[0], Failure(2 * DAY_S, "revert", "a" * 40, "revert", 2, ("c" * 40,)),
+                         "restored when the release that shipped the revert went out")
 
     def test_an_abbreviated_name_is_found_once(self):
-        releases = [release(0, shas=frozenset({"abc1234" + "0" * 33})), release(1, reverts=(("abc1234", NOW),))]
+        releases = [release(0, shas=frozenset({"abc1234" + "0" * 33})), release(1, reverts=(("abc1234", "r" * 40),))]
         self.assertEqual(list(change_failures(releases)), [0])
-        ambiguous = [release(0, shas=frozenset({"abc1234" + "0" * 33, "abc1234" + "1" * 33})), release(1, reverts=(("abc1234", NOW),))]
+        ambiguous = [release(0, shas=frozenset({"abc1234" + "0" * 33, "abc1234" + "1" * 33})), release(1, reverts=(("abc1234", "r" * 40),))]
         self.assertEqual(change_failures(ambiguous), {}, "two commits fit: nothing is guessed")
 
     def test_a_revert_shipped_with_its_commit_blames_nothing(self):
-        releases = [release(0), release(1, shas=frozenset({"a" * 40, "r" * 40}), reverts=(("a" * 40, NOW),), fix=1)]
+        releases = [release(0), release(1, shas=frozenset({"a" * 40, "r" * 40}), reverts=(("a" * 40, "r" * 40),), fix=1)]
         self.assertEqual(change_failures(releases), {}, "nothing broken went out, and the linked revert isn't judged by the rule")
 
     def test_a_revert_of_older_work_or_too_late_blames_nothing(self):
-        before_the_period = [release(0), release(1, reverts=(("f" * 40, NOW),), fix=1)]
+        before_the_period = [release(0), release(1, reverts=(("f" * 40, "r" * 40),), fix=1)]
         self.assertEqual(change_failures(before_the_period), {}, "the named commit shipped before the period")
-        late = [release(0, shas=frozenset({"a" * 40})), release(8, reverts=(("a" * 40, NOW),))]
+        late = [release(0, shas=frozenset({"a" * 40})), release(8, reverts=(("a" * 40, "r" * 40),))]
         self.assertEqual(change_failures(late), {}, "7 days, as for every signal")
 
     def test_a_release_that_also_ships_a_fix_can_fail(self):
@@ -115,18 +114,53 @@ class ChangeFailures(unittest.TestCase):
     def test_a_rollback_blames_the_release_it_undid(self):
         at = release(3).at
         found = change_failures([release(0), release(2, rolled_back_at=at)])
-        self.assertEqual(found, {1: Failure(DAY_S, "rollback")})
+        self.assertEqual(found, {1: Failure(DAY_S, "rollback", restored_by="rollback")}, "restored by the rollback deploy")
         self.assertEqual(change_failures([release(0, rolled_back_at=release(9).at)]), {}, "more than 7 days later")
 
     def test_each_release_counts_once_by_the_strongest_signal(self):
         broken = release(0, shas=frozenset({"a" * 40}), broken=True, recovered_at=release(0).at + HOUR, rolled_back_at=release(1).at)
-        releases = [broken, release(1, reverts=(("a" * 40, NOW),), fix=1)]
-        self.assertEqual(change_failures(releases), {0: Failure(HOUR, "deploy")})
+        releases = [broken, release(1, reverts=(("a" * 40, "r" * 40),), fix=1)]
+        self.assertEqual(change_failures(releases), {0: Failure(HOUR, "deploy", restored_by="deploy")})
         self.assertEqual(failures(releases), (1, [HOUR]))
 
+    def test_the_earliest_restore_among_the_signals_wins(self):
+        broken = release(0, shas=frozenset({"a" * 40}), broken=True, recovered_at=release(3).at, rolled_back_at=release(2).at)
+        releases = [broken, release(1, reverts=(("a" * 40, "r" * 40),))]
+        self.assertEqual(change_failures(releases), {0: Failure(DAY_S, "deploy", None, "revert", 1, ("r" * 40,))},
+                         "named by the strongest signal, restored by the revert that shipped first")
+        still_broken = release(0, shas=frozenset({"a" * 40}), broken=True)
+        self.assertEqual(change_failures([still_broken, release(2, reverts=(("a" * 40, "r" * 40),))])[0].restore, 2 * DAY_S,
+                         "a deploy with no good one after it is restored by a later signal")
+
+    def test_a_failure_with_no_restore_yet_stays_open(self):
+        self.assertEqual(change_failures([release(0, broken=True)]), {0: Failure(None, "deploy")})
+        self.assertEqual(failures([release(0, broken=True)]), (1, []))
+
     def test_linked_reverts_count_with_incidents_too(self):
-        releases = [release(0, shas=frozenset({"a" * 40})), release(1, reverts=(("a" * 40, release(1).at),))]
+        releases = [release(0, shas=frozenset({"a" * 40})), release(1, reverts=(("a" * 40, "r" * 40),))]
         self.assertEqual(change_failures(releases, incidents=[])[0].signal, "revert")
+
+
+class RestoreSides(unittest.TestCase):
+    """Time to restore splits by who made the fix that brought service back, not by who broke it."""
+
+    def test_the_revert_decides(self):
+        fixer = release(1, yours=(("r", True), ("x", False)))
+        releases = [release(0), fixer]
+        self.assertEqual(restore_side(releases, Failure(HOUR, "revert", "a", "revert", 1, ("r",))), "withClaude")
+        self.assertEqual(restore_side(releases, Failure(HOUR, "revert", "a", "revert", 1, ("x",))), "withoutClaude")
+        self.assertIsNone(restore_side(releases, Failure(HOUR, "revert", "a", "revert", 1, ("t",))), "a teammate's revert")
+
+    def test_a_fix_found_only_by_a_merge_is_judged_by_its_release(self):
+        releases = [release(0), release(1, yours=(("a", True), ("b", True)))]
+        self.assertEqual(restore_side(releases, Failure(HOUR, "rule", None, "rule", 1, ())), "withClaude")
+        mixed = [release(0), release(1, yours=(("a", True), ("b", False)))]
+        self.assertIsNone(restore_side(mixed, Failure(HOUR, "rule", None, "rule", 1, ())), "both kinds")
+
+    def test_no_fix_commit_or_not_restored(self):
+        self.assertEqual(restore_side([release(0)], Failure(HOUR, "rollback", restored_by="rollback")), "noFix")
+        self.assertEqual(restore_side([release(0)], Failure(HOUR, "incident", restored_by="incident")), "noFix")
+        self.assertIsNone(restore_side([release(0)], Failure(None, "deploy")))
 
 
 class FailureSides(unittest.TestCase):
@@ -149,8 +183,7 @@ class Incidents(unittest.TestCase):
         releases = [release(0), release(5), release(6)]
         opened = releases[1].at + 2 * HOUR
         incidents = [(opened, opened + 3 * HOUR), (opened + HOUR, None)]
-        self.assertEqual(incident_failures(releases, incidents, "fix"), (1, [5 * HOUR]))
-        self.assertEqual(incident_failures(releases, incidents, "nextRelease"), (1, [DAY_S]))
+        self.assertEqual(incident_failures(releases, incidents), (1, [5 * HOUR]), "restored when the issue closed")
 
     def test_incidents_too_late_or_before_any_release_count_nothing(self):
         releases = [release(10)]
@@ -159,36 +192,35 @@ class Incidents(unittest.TestCase):
     def test_an_open_incident_is_a_failure_with_no_restore_yet(self):
         releases = [release(0)]
         self.assertEqual(incident_failures(releases, [(releases[0].at + HOUR, None)]), (1, []))
-        self.assertEqual(incident_failures(releases, [(releases[0].at + HOUR, None)], "nextRelease"), (1, []))
 
 
 def reading(releases=0, lead=(), failed=0, restore=(), used=None):
-    return {"name": "x", "used": used or {"release": "merge", "branch": "main", "failure": "revert", "restore": "fix"},
+    return {"name": "x", "used": used or {"release": "merge", "branch": "main", "failure": "revert"},
             "githubNote": None, "releases": releases, "perWeek": round(releases / (90 / 7), 2), "leadHours": list(lead),
             "failed": failed, "restoreHours": list(restore)}
 
 
 class Metrics(unittest.TestCase):
     def test_the_four_numbers_and_why(self):
-        metrics = project_metrics(reading(45, [10, 20, 30], 3, [2, 100]))
+        metrics = project_metrics(reading(45, [10, 20, 30], 3, [2, 100, 4]))
         self.assertEqual(metrics["deployFrequency"][:2], (45, 3.5))
         self.assertEqual(metrics["leadTime"][:2], (3, 20))
         self.assertEqual(metrics["changeFailure"][:2], (45, 3 * 100 / 45))
-        self.assertEqual(metrics["timeToRestore"][:2], (2, 51))
+        self.assertEqual(metrics["timeToRestore"][:2], (3, 4))
         self.assertEqual(metrics["deployFrequency"][2], "45 releases (merges and pushes to main) in the last 90 days: 3.5 times a week.")
         self.assertEqual(metrics["leadTime"][2], "Your changes typically reached production 20 hours after they were written (the middle of 3 commits, "
                                                  "the last 90 days).")
         self.assertIn("(the middle of 3 commits in 2 releases, the last 90 days)", project_metrics({**reading(45, lead=(10, 20, 30)), "leadReleases": 2})["leadTime"][2])
         self.assertEqual(metrics["changeFailure"][2], "3 of 45 releases (6.7%) caused a failure in the last 90 days.")
-        self.assertEqual(metrics["timeToRestore"][2], "After a failed release, service was typically restored 51 hours later (the middle of 2 failures in the last 90 days).")
+        self.assertEqual(metrics["timeToRestore"][2], "After a failed release, service was typically back in 4 hours (the middle of 3 restores in the last 90 days).")
 
     def test_the_rules_are_named_in_the_words(self):
-        used = {"release": "tag", "tagPattern": "v*", "failure": "incidentLabel", "incidentLabel": "sev1", "restore": "fix"}
+        used = {"release": "tag", "tagPattern": "v*", "failure": "incidentLabel", "incidentLabel": "sev1"}
         metrics = project_metrics(reading(4, [5], 1, [], used))
         self.assertIn("tags matching v*", metrics["deployFrequency"][2])
         self.assertEqual(metrics["changeFailure"][2], "1 of 4 releases caused a failure. Not enough releases yet for a rate (needs 5).")
         self.assertIn('a GitHub issue labelled "sev1"', project_metrics(reading(6, [5], 0, [], used))["changeFailure"][2])
-        self.assertEqual(metrics["timeToRestore"][2], "1 release failed, and none has a restore time yet.")
+        self.assertEqual(metrics["timeToRestore"][2], "1 release failed, and none is restored yet.")
 
     def test_nothing_released_is_a_real_answer(self):
         metrics = project_metrics(reading(0))
@@ -220,7 +252,7 @@ class Metrics(unittest.TestCase):
                               "not fit how this project marks fixes. 21 commits start with fix:. If some of them fixed a problem in "
                               "a release, add keywords: fix: in setup.")
         self.assertNotIn("fix:.", project_metrics({**quiet, "fixesNamed": 2})["changeFailure"][2], "too few for the hint")
-        keywords = {"release": "merge", "branch": "main", "failure": "keywords", "keywords": ["fix:"], "restore": "fix"}
+        keywords = {"release": "merge", "branch": "main", "failure": "keywords", "keywords": ["fix:"]}
         self.assertNotIn("add keywords", project_metrics({**quiet, "used": keywords})["changeFailure"][2], "already counted")
         self.assertEqual(project_metrics({**reading(10), "ruleMatched": True})["changeFailure"][1:],
                          (0.0, "No release caused a failure your rule (a revert or a hotfix) could see in the last 90 days."))
@@ -231,9 +263,44 @@ class Metrics(unittest.TestCase):
         self.assertEqual(releases_phrase({"release": "githubDeployment", "environment": "prod"}), "successful GitHub deployments to prod")
 
     def test_times_read_as_the_now_column_does(self):
-        metrics = project_metrics(reading(9, [48.4, 48.4, 48.4], 1, [0.5]))
+        metrics = project_metrics(reading(9, [48.4, 48.4, 48.4], 3, [0.5, 0.5, 0.5]))
         self.assertIn(" 48 hours after", metrics["leadTime"][2], "the same as 'Now', never '2 days'")
-        self.assertIn(" 0.5 hours later", metrics["timeToRestore"][2])
+        self.assertIn(" back in 0.5 hours ", metrics["timeToRestore"][2])
+
+
+class TimeToRestore(unittest.TestCase):
+    """D4 v2: the middle time needs 3 restores, failures still broken are told apart, and the rule's silence is said."""
+
+    def test_under_3_restores_each_time_is_told_with_no_middle(self):
+        count, value, why = project_metrics(reading(9, failed=2, restore=[30, 2]))["timeToRestore"]
+        self.assertEqual((count, value), (2, None))
+        self.assertEqual(why, "Restored in 2 hours and 30 hours. Not enough failures yet for a typical time (needs 3).")
+        self.assertEqual(project_metrics(reading(9, failed=1, restore=[1]))["timeToRestore"][2],
+                         "Restored in 1 hour. Not enough failures yet for a typical time (needs 3).")
+
+    def test_how_service_came_back_is_named(self):
+        why = project_metrics({**reading(9, failed=4, restore=[1, 2, 3, 4]),
+                               "restoredBy": {"rollback": 1, "revert": 2, "incident": 1}})["timeToRestore"][2]
+        self.assertTrue(why.endswith(" Restored by: 1 rollback, 2 reverts shipped, 1 incident closed."), why)
+
+    def test_failures_still_broken_are_told_apart(self):
+        dec_14 = 1797206400  # 14 Dec 2026, 00:00 UTC
+        one = project_metrics({**reading(9, failed=4, restore=[1, 2, 3]), "openHours": [120.0], "openSince": [dec_14]})
+        count, value, why = one["timeToRestore"]
+        self.assertEqual((count, value), (3, 2), "the open failure is not in the middle time")
+        self.assertIn(" 1 failure is still not restored after 5 days (release of 14 Dec).", why)
+        self.assertTrue(why.endswith("That is longer than your typical restore, so the middle time looks better than it is."))
+        two = project_metrics({**reading(9, failed=2), "openHours": [5.0, 30.0], "openSince": [dec_14, dec_14 + 3600]})
+        self.assertEqual(two["timeToRestore"][2], "2 releases failed, and none is restored yet. 2 failures are still not restored, "
+                                                  "the oldest after 30 hours (release of 14 Dec).")
+        short = project_metrics({**reading(9, failed=4, restore=[10, 20, 30]), "openHours": [2.0], "openSince": [dec_14]})
+        self.assertNotIn("looks better", short["timeToRestore"][2], "open for less than the middle time")
+
+    def test_a_rule_that_matched_nothing_has_no_restore(self):
+        value, why = project_metrics({**reading(10), "ruleMatched": False})["timeToRestore"][1:]
+        self.assertIsNone(value)
+        self.assertEqual(why, "Your rule (a revert or a hotfix) found no failures in the last 90 days, so there is no restore "
+                              "time to show.")
 
 
 class Remotes(unittest.TestCase):
@@ -304,7 +371,7 @@ class RealGit(unittest.TestCase):
         self.git("merge", "-q", "--no-ff", branch, "-m", f"Merge branch '{branch}'", when=merged)
 
     def measure(self, setup, runner=run, hub=None, work=None):
-        result = measure_project(self.repo, {"failure": "revert", "restore": "fix", **setup}, UNTIL, runner, hub, work)
+        result = measure_project(self.repo, {"failure": "revert", **setup}, UNTIL, runner, hub, work)
         json.dumps(result)
         return result
 
@@ -339,8 +406,14 @@ class RealGit(unittest.TestCase):
         result = self.measure({"release": "tag", "tagPattern": "v*"})
         self.assertEqual((result["releases"], result["failed"]), (2, 1))
         self.assertEqual(result["leadHours"], [72.0, 24.0], "from when the shipped work was written to the tag")
-        self.assertEqual(result["restoreHours"], [24.0], "the revert was committed a day after v1.1")
-        self.assertEqual(self.measure({"release": "tag", "tagPattern": "v*", "restore": "nextRelease"})["restoreHours"], [48.0])
+        self.assertEqual(result["restoreHours"], [48.0], "the revert shipped in v1.2, two days after v1.1, though committed after one")
+        self.assertEqual(result["restoredBy"], {"rule": 1}, "no \"This reverts commit\" line, so the fix rule found it")
+        old = self.measure({"release": "tag", "tagPattern": "v*", "restore": "fix"})
+        self.assertEqual(old["restoreHours"], [48.0], "an old restore answer is no longer used")
+        self.assertNotIn("restore", old["used"])
+        self.assertIn("Restore time now ends when the fix reached production; your earlier answer to when service is restored is "
+                      "no longer used.", old["evidence"]["notes"])
+        self.assertNotIn("restore", " ".join(result["evidence"]["notes"]), "said only to someone who gave that answer")
 
     def test_failure_answers_on_real_history(self):
         self.commit("Ship pricing", NOW - 10 * DAY_S)
@@ -419,8 +492,10 @@ class RealGit(unittest.TestCase):
         self.commit("Mine", NOW - 10 * DAY_S, authored=NOW - 13 * DAY_S)
         _, result = self.split()
         helped, alone = result["you"]["withClaude"], result["you"]["withoutClaude"]
-        self.assertEqual((helped["releases"], helped["failed"], helped["leadHours"], helped["restoreHours"]), (1, 1, [24.0], [24.0]))
+        self.assertEqual((helped["releases"], helped["failed"], helped["leadHours"], helped["restoreHours"]), (1, 1, [24.0], []))
         self.assertEqual((alone["releases"], alone["failed"], alone["leadHours"]), (2, 0, [72.0]), "the revert itself is yours, without Claude")
+        self.assertEqual(alone["restoreHours"], [24.0], "the restore goes to the side of the fix: you reverted it without Claude")
+        self.assertEqual(result["you"]["restoreNoFix"], 0)
         self.assertEqual((result["releases"], result["failed"]), (3, 1))
 
     def test_tags_are_split_by_what_they_shipped(self):

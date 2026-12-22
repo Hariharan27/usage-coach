@@ -246,7 +246,8 @@ METRICS = (
 # The four DORA metrics, measured for one git project at a time by /usage-coach:dora. What counts as a release, a failure
 # and a restore is the project's own answer to the setup questions, so `counted` says it in general terms.
 # Raise DORA_VERSION when a definition below changes, so months are only compared with the same definitions.
-DORA_VERSION = 4  # 2: deploys of new code only, commits that land together count once. 3: lead time per commit. 4: a failure blames the release that shipped the broken change, rollbacks counted, 5 releases needed
+DORA_VERSION = 5  # 2: deploys of new code only, commits that land together count once. 3: lead time per commit. 4: a failure blames the release that shipped the broken change, rollbacks counted, 5 releases needed. 5: restore ends at the deploy that brought service back, 3 restores needed
+RESTORE_MINIMUM = 3  # restores needed before time to restore has a middle time and a level
 DORA_METRICS = (
     _number("deployFrequency", "Deployment frequency", DELIVERY, "Releases a week",
             "Successful deploys of new code over the last 90 days, a week, to the one environment you chose. The best source "
@@ -271,10 +272,12 @@ DORA_METRICS = (
              "failure, and a failed or aborted run never deployed, so it is not one either. Commits starting with fix: count "
              "only when you add them as a keyword. Needs 5 releases.",
              "Delivery", 15, 30, minimum=5, unseen="No failure found by your rule"),
-    _number("timeToRestore", "Time to restore service", DELIVERY, "Hours from a failed release to its fix",
-            "The middle time from a failed release to its fix, over the last 90 days: when the fix was committed or the incident "
-            "closed, or when the next release shipped, as you chose for the project.",
-            "Delivery", "hours", 1, 24, strict=True, minimum=1),
+    _number("timeToRestore", "Time to restore service", DELIVERY, "Hours from a failed release until service was back",
+            "The middle time, over the last 90 days, from a failed release's deploy until service was back: the rollback deploy, "
+            "the next good deploy, the release that shipped the revert or fix, or the incident issue closing. A fix committed but "
+            "not yet shipped restores nothing. Failures still not restored are not in the middle time; the report tells them "
+            "apart. Needs 3 restores.",
+            "Delivery", "hours", 1, 24, strict=True, minimum=RESTORE_MINIMUM),
 )
 # Note topics in Claude's review. A metric's own topic links its notes as examples; the rest stay useful context.
 TOPICS = ("prompt", "paste", "steering", "loop", "plan", "check")

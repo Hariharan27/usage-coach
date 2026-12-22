@@ -25,15 +25,15 @@ GUIDE = json.loads((PLUGIN / "data" / "feature-guide.json").read_text(encoding="
 
 class Answers(unittest.TestCase):
     def test_each_release_answer_keeps_only_what_it_needs(self):
-        self.assertEqual(validate({"release": "merge"}, "main"), {"release": "merge", "branch": "main", "failure": "revert", "restore": "fix"})
-        self.assertEqual(validate({"release": "tag", "tagPattern": "release-*", "restore": "nextRelease"}),
-                         {"release": "tag", "tagPattern": "release-*", "failure": "revert", "restore": "nextRelease"})
+        self.assertEqual(validate({"release": "merge"}, "main"), {"release": "merge", "branch": "main", "failure": "revert"})
+        self.assertEqual(validate({"release": "tag", "tagPattern": "release-*"}),
+                         {"release": "tag", "tagPattern": "release-*", "failure": "revert"})
         self.assertEqual(validate({"release": "tag"})["tagPattern"], "v*")
         self.assertEqual(validate({"release": "branch", "branch": "origin/production"})["branch"], "production")
         self.assertEqual(validate({"release": "githubDeployment"}, "main"),
-                         {"release": "githubDeployment", "branch": "main", "environment": "production", "failure": "revert", "restore": "fix"})
+                         {"release": "githubDeployment", "branch": "main", "environment": "production", "failure": "revert"})
         self.assertEqual(validate({"release": "githubRelease", "failure": "incidentLabel"}),
-                         {"release": "githubRelease", "failure": "incidentLabel", "incidentLabel": "incident", "restore": "fix"})
+                         {"release": "githubRelease", "failure": "incidentLabel", "incidentLabel": "incident"})
         self.assertEqual(validate({"release": "none", "failure": "keywords"}), {"release": "none"}, "nothing else is asked")
 
     def test_failure_answers(self):
@@ -51,11 +51,16 @@ class Answers(unittest.TestCase):
             ({"release": "tag", "failure": "keywords"}, "Give 1 to 10 keywords"),
             ({"release": "tag", "failure": "keywords", "keywords": ",".join(f"word{n}" for n in range(11))}, "Give 1 to 10 keywords"),
             ({"release": "tag", "failure": "keywords", "keywords": "x"}, "2 to 40 characters"),
-            ({"release": "tag", "restore": "later"}, "restore must be one of"),
             ({"release": "tag", "colour": "blue"}, "Unknown answer: colour"),
         ):
             with self.subTest(answers), self.assertRaisesRegex(CoachError, message):
                 validate(answers)
+
+    def test_when_service_is_restored_is_no_longer_asked(self):
+        for answer in ("fix", "nextRelease", "later"):
+            with self.subTest(answer):
+                self.assertNotIn("restore", validate({"release": "tag", "restore": answer}),
+                                 "an older answer is accepted and dropped: the evidence says when service was back")
 
     def test_answer_lines(self):
         self.assertEqual(parse_answers("release: tag\n\n tagPattern : v*\r\n"), {"release": "tag", "tagPattern": "v*"})
@@ -64,10 +69,11 @@ class Answers(unittest.TestCase):
                 parse_answers(text)
 
     def test_the_setup_reads_as_one_sentence(self):
-        self.assertEqual(describe(validate({"release": "tag", "failure": "hotfixBranch", "restore": "nextRelease"})),
+        self.assertEqual(describe(validate({"release": "tag", "failure": "hotfixBranch"})),
                          "A release is one of the tags matching v*. A release fails when, within 7 days, a revert names a commit it "
                          "shipped, a deploy rolls it back or breaks after it went out, or it is followed by a merge of a hotfix/ branch. "
-                         "Service counts as restored when the next release ships.")
+                         "Service counts as restored when the rollback, the next good deploy or the release with the fix goes out, or "
+                         "the incident issue closes.")
         self.assertEqual(describe({"release": "none"}), "Not deployed, so it is not measured.")
 
     def test_suggestions(self):
@@ -79,14 +85,14 @@ class Answers(unittest.TestCase):
             self.assertEqual(validate(setup, "main"), setup, "a suggestion is always a valid answer")
 
 
-SETUP = {"release": "merge", "branch": "main", "failure": "revert", "restore": "fix"}
+SETUP = {"release": "merge", "branch": "main", "failure": "revert"}
 
 
 def group(releases=0, lead=(), failed=0, restore=()):
     return {"releases": releases, "perWeek": round(releases / (90 / 7), 2), "leadHours": list(lead), "failed": failed, "restoreHours": list(restore)}
 
 
-def reading(releases=20, lead=(30, 30, 30), failed=2, restore=(2, 2), note=None, used=SETUP, you=None, you_note=None):
+def reading(releases=20, lead=(30, 30, 30), failed=3, restore=(2, 2, 2), note=None, used=SETUP, you=None, you_note=None):
     return {"name": "shop", "used": used, "githubNote": note, **group(releases, lead, failed, restore), "you": you, "youNote": you_note}
 
 
@@ -98,7 +104,7 @@ class Section(unittest.TestCase):
         self.assertEqual(by_id["deployFrequency"]["now"], "1.6 a week")
         self.assertEqual(by_id["deployFrequency"]["level"]["name"], "Practicing")
         self.assertEqual(by_id["leadTime"]["level"]["name"], "Practicing")
-        self.assertEqual(by_id["changeFailure"]["now"], "10%")
+        self.assertEqual(by_id["changeFailure"]["now"], "15%")
         self.assertEqual(by_id["timeToRestore"]["level"]["name"], "Practicing")
         self.assertEqual(part["card"]["level"], "Practicing", "(2 + 2 + 3 + 2) // 4")
         self.assertEqual(by_id["leadTime"]["feature"], GUIDE["entries"]["leadTime"]["feature"])
@@ -148,6 +154,23 @@ class Section(unittest.TestCase):
             "11% of your releases with Claude caused a failure, 0% without: better without Claude."])
         self.assertEqual(part["card"]["level"], "Practicing", "levels stay the team's")
         self.assertNotIn("level", part["split"][0])
+
+    def test_restores_split_by_who_made_the_fix(self):
+        you = {"withClaude": group(9, [10, 12, 14], 1, [2, 3, 4]), "withoutClaude": group(6, [40, 50, 60], 0, [5, 6, 7]),
+               "restoreNoFix": 2}
+        part = dora.section("/w/shop", "shop", reading(you=you), GUIDE, [])
+        rows = {row["id"]: row for row in part["split"]}
+        self.assertEqual((rows["timeToRestore"]["withClaude"], rows["timeToRestore"]["withoutClaude"]), ("3 hours", "6 hours"))
+        self.assertIn("Your fixes made with Claude brought service back in 3 hours, without Claude in 6 hours: better with Claude.",
+                      part["compared"])
+        self.assertIn("2 restores were made by no fix commit (a rollback, a good re-deploy or an incident closed), so they are not "
+                      "in the time to restore comparison.", part["notes"])
+        thin = {**you, "withClaude": group(1, [10], 1, [2, 3, 4])}
+        rows = {row["id"]: row for row in dora.section("/w/shop", "shop", reading(you=thin), GUIDE, [])["split"]}
+        self.assertEqual(rows["timeToRestore"]["withClaude"], "3 hours", "3 restores are enough, however few releases the column has")
+        two = {**you, "withClaude": group(9, [10, 12, 14], 1, [2, 3])}
+        rows = {row["id"]: row for row in dora.section("/w/shop", "shop", reading(you=two), GUIDE, [])["split"]}
+        self.assertEqual(rows["timeToRestore"]["withClaude"], "Not enough data yet", "needs 3 restores")
 
     def test_a_thin_column_shows_no_numbers_and_no_comparison(self):
         you = {"withClaude": group(2, [10, 12]), "withoutClaude": group(6, [40, 50, 60])}
@@ -258,7 +281,15 @@ class Command(unittest.TestCase):
         saved = json.loads(self.step("dora-setup", "shop", answer="release: merge\nfailure: revert\nrestore: fix\n"))
         self.assertEqual(saved["setup"], "A release is one of the merges and pushes to main. A release fails when, within 7 days, a revert "
                                          "names a commit it shipped, a deploy rolls it back or breaks after it went out, or it is followed "
-                                         "by a revert or a hotfix. Service counts as restored when the fix is committed or the incident closed.")
+                                         "by a revert or a hotfix. Service counts as restored when the rollback, the next good deploy or "
+                                         "the release with the fix goes out, or the incident issue closes.")
+        # A setup saved by an earlier version still has the restore answer: the report says once that it is no longer used.
+        answers = self.root / "data" / "dora.json"
+        stored = json.loads(answers.read_text(encoding="utf-8"))
+        self.assertNotIn("restore", next(iter(stored["projects"].values()))["setup"], "a new answer isn't saved")
+        for entry in stored["projects"].values():
+            entry["setup"]["restore"] = "nextRelease"
+        answers.write_text(json.dumps(stored), encoding="utf-8")
 
         result = json.loads(self.step("dora-report", "--no-open"))
         self.assertEqual(len(result["projects"]), 1)
@@ -266,7 +297,11 @@ class Command(unittest.TestCase):
         self.assertEqual(part["name"], "shop")
         self.assertEqual([metric["name"] for metric in part["metrics"]], [metric.name for metric in DORA_METRICS])
         self.assertEqual(part["metrics"][0]["now"], "0.2 a week", "3 releases in 90 days")
-        self.assertEqual(part["notes"], ["Only 3 releases in 90 days, so these numbers can move a lot from month to month."])
+        self.assertEqual(part["notes"], ["Restore time now ends when the fix reached production; your earlier answer to when service "
+                                         "is restored is no longer used.",
+                                         "Only 3 releases in 90 days, so these numbers can move a lot from month to month."])
+        stored = json.loads(answers.read_text(encoding="utf-8"))
+        self.assertNotIn("restore", next(iter(stored["projects"].values()))["setup"], "said once, then dropped from the saved answers")
         self.assertEqual(part["withAndWithoutClaude"], "Not enough of your own releases yet to compare.", "1 with Claude, 2 without")
 
         data = self.root / "data"

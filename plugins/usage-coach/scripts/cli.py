@@ -18,7 +18,7 @@ from typing import Any
 
 from usage_coach import dora
 from usage_coach.delivery import DELIVERY_DAYS, ClaudeWork, measure_project
-from usage_coach.dora_config import describe, parse_answers, validate
+from usage_coach.dora_config import RETIRED, describe, parse_answers, validate
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.github import GitHub
 from usage_coach.goals import DORA_VERSION, METRIC_VERSION
@@ -291,6 +291,19 @@ class Coach:
         self.store.write_json("dora.json", {"version": 1, "projects": projects})
         show({"project": project["name"], "setup": describe(setup)})
 
+    def _drop_retired_answers(self) -> None:
+        """Removes answers no longer used (such as "restore") from the saved setups once a report has said so."""
+        saved = self.store.read_json("dora.json", {}) or {}
+        projects = saved.get("projects", {}) if isinstance(saved, dict) else {}
+        changed = False
+        for entry in projects.values():
+            setup = entry.get("setup") if isinstance(entry, dict) else None
+            if isinstance(setup, dict) and any(key in setup for key in RETIRED):
+                entry["setup"] = {key: value for key, value in setup.items() if key not in RETIRED}
+                changed = True
+        if changed:
+            self.store.write_json("dora.json", {**saved, "projects": projects})
+
     def dora_report(self) -> None:
         if not self.dora_accepted:
             raise CoachError("Show the DORA notice and get a yes before reading git.")
@@ -322,6 +335,7 @@ class Coach:
         kept = this_month.get("projects", {}) if this_month.get("version") == DORA_VERSION else {}
         kept.update({project["path"]: part["snapshot"] for project, part in zip(chosen, sections) if "snapshot" in part})
         self.store.write_json(f"{DORA_SNAPSHOTS}/{month}.json", {"month": month, "version": DORA_VERSION, "projects": kept})
+        self._drop_retired_answers()
         self.store.remove_folder(DORA_WORK)
         if not self.options.no_open:
             open_page(path)

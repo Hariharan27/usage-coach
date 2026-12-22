@@ -67,9 +67,8 @@ On a yes, run `dora-accept`. On a no, stop.
    4. A GitHub issue with an incident label: `failure: incidentLabel` (only when `github` is set), then ask for the label (suggest `incident`): `incidentLabel: incident`
 
    Whatever the answer, a revert that names its commit blames the release that shipped that commit, and a deploy tool's rollbacks and deploys that broke after they went out count too. Commits starting with `fix:` are never counted on their own, since most of them fix work not yet released. If the project writes conventional commits (`fix:`, `feat:`), say so, and offer answer 3 with `keywords: fix:` for a team whose fix: commits mostly fix what is already deployed.
-4. **When is service restored?**
-   1. When the fix is committed, or the incident issue closed: `restore: fix`
-   2. When the next release ships: `restore: nextRelease`
+
+Don't ask when service is restored: it is read from the evidence (the rollback, the next good deploy, the release that shipped the revert or fix, or the incident issue closing).
 
 If `gh` is not `ready` and the person picks a GitHub answer, say once that the project will be measured from git until `gh` is signed in (`gh auth login`), and carry on. Jenkins works the same way: without JENKINS_USER and JENKINS_TOKEN, or when Jenkins can't be reached, the project is measured from git, and the report says why.
 
@@ -80,7 +79,6 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/cli.py" dora-setup "<name>" --data "${CLA
 release: tag
 tagPattern: v*
 failure: revert
-restore: fix
 END
 ```
 

@@ -80,7 +80,8 @@ The four DORA metrics for each git project you worked in with Claude Code, over 
 1. **How does the project reach its users?** A Jenkins job, a GitHub Actions workflow or GitHub deployments (each to the environment you name, production suggested), every merge to main, a version tag (such as `v*`), a push to a deploy branch, a GitHub release, or "not deployed" (the project is skipped). A deploy tool is offered first when the project has one, since its deploy history is the best evidence.
 2. **Which branch is production?**
 3. **How do you spot a failed release?** A revert or hotfix commit within 7 days, a merge of a hotfix branch, your own keywords, or a GitHub issue with an incident label. Whatever the answer, a revert blames the release that shipped the commit it names, and a deploy tool's rollbacks and deploys that broke after they went out count too. Commits starting with `fix:` count only if you add them as a keyword. Change failure rate needs 5 releases, and shows no level when your rule matched nothing at all.
-4. **When is service restored?** When the fix is committed (or the incident closed), or when the next release ships.
+
+When service was restored isn't asked: it is read from the evidence. **Time to restore** runs from the failed release's deploy to the deploy that brought service back (the rollback, the next good deploy, or the release that shipped the revert or fix), or to the incident issue closing. A fix committed but not yet shipped restores nothing. Failures still broken aren't in the middle time; the report lists them with how long they have been open. It needs 3 restores for a middle time and a level, and your own column with and without Claude goes by who made the fix.
 
 Releases are counted from the best evidence that can be read, and the report names it:
 
