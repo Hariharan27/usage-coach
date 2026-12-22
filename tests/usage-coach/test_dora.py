@@ -143,7 +143,7 @@ class Section(unittest.TestCase):
         self.assertEqual(rows["timeToRestore"]["withoutClaude"], "Not enough data yet", "no failure, so no restore time")
         self.assertEqual(part["compared"], [
             "You shipped 0.7 a week with Claude and 0.5 a week without: better with Claude.",
-            "Your releases with Claude reached production in 12 hours, without Claude in 50 hours: better with Claude.",
+            "Your commits with Claude reached production in 12 hours, without Claude in 50 hours: better with Claude.",
             "11% of your releases with Claude failed, 0% without: better without Claude."])
         self.assertEqual(part["card"]["level"], "Practicing", "levels stay the team's")
         self.assertNotIn("level", part["split"][0])

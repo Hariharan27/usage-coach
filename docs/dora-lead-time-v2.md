@@ -1,6 +1,6 @@
 # DORA 2 of 4: Lead time for changes, v2 requirement
 
-22 Dec 2026. Status: **agreed 22 Dec 2026, ready to build after D1 v2**. Nothing is built yet.
+22 Dec 2026. Status: **built 22 Dec 2026**, not committed. Tests: `LeadTime` and `SquashMerges` in `tests/usage-coach/test_deploy_history.py`. Ascend checked at Level 3: 93 commits in 30 releases, median 71 hours (middle half 24 to 275), with the manual-deploy note.
 
 **Depends on D1 v2** ([dora-deployment-frequency-v2.md](dora-deployment-frequency-v2.md)). D2 uses D1's releases,
 evidence levels, environment and new-code rule as they are. Build D2 only after D1 v2 is built, tested and committed.
@@ -151,5 +151,11 @@ not shown.
    more than one commit, and it is the only commit from that PR on the branch. A rebase-merged PR lands each of its
    commits with its own author time, so it needs no lookup. Lookups are made only for single-parent commits shipped
    by releases in the window, once per commit, and stop with the fallback note if GitHub limits the calls.
+4. **The squash lookup only runs for projects that already use GitHub** (decided 22 Dec, resolving a clash between
+   decision 2 and the unchanged consent notice). The PR lookup is made only when the project's answers already read
+   GitHub (GitHub releases, deployments, Actions or an incident label) and `gh` can read it. Every other project,
+   Jenkins and merge projects included, uses each commit's own author time and makes no GitHub call, so the consent
+   notice stays true as it is. The fallback note is shown when a commit that could be a squash merge was counted
+   without its PR start.
 3. **No cap on old commits.** Commits written long before they shipped, such as from a long-lived branch or a
    cherry-pick of old work, are kept. The median limits their pull.

@@ -206,7 +206,8 @@ WITH, WITHOUT = "withClaude", "withoutClaude"
 
 
 def _shown(metric: Metric, count: int, value: float | None, releases: int) -> str:
-    if releases < SPLIT_MINIMUM:
+    # Lead time is per commit, and its own minimum of commits applies; the others need SPLIT_MINIMUM releases.
+    if metric.id != "leadTime" and releases < SPLIT_MINIMUM:
         return NOT_ENOUGH
     return goal_for(metric, value, count)["now"]
 
@@ -241,7 +242,7 @@ def _compare(metric: Metric, helped: float, alone: float, row: dict[str, str]) -
     if metric.id == "deployFrequency":
         return f"You shipped {row[WITH]} with Claude and {row[WITHOUT]} without: {verdict}."
     if metric.id == "leadTime":
-        return f"Your releases with Claude reached production in {row[WITH]}, without Claude in {row[WITHOUT]}: {verdict}."
+        return f"Your commits with Claude reached production in {row[WITH]}, without Claude in {row[WITHOUT]}: {verdict}."
     if metric.id == "changeFailure":
         return f"{row[WITH]} of your releases with Claude failed, {row[WITHOUT]} without: {verdict}."
     return f"Service was restored in {row[WITH]} after your releases with Claude, {row[WITHOUT]} without: {verdict}."

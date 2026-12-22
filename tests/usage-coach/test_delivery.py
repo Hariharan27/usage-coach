@@ -22,10 +22,10 @@ HOUR = 60 * 60
 DAY_S = DAY_SECONDS
 
 
-def release(day, fix=None, started=None):
+def release(day, fix=None):
     """A release `day` days into the period; `fix` is how many hours after it the fix was committed, if it shipped one."""
     at = NOW - 90 * DAY_S + int(day * DAY_S)
-    return Release(at, started, at - int(fix * HOUR) if fix is not None else None)
+    return Release(at, at - int(fix * HOUR) if fix is not None else None)
 
 
 class FixDetection(unittest.TestCase):
@@ -110,7 +110,9 @@ class Metrics(unittest.TestCase):
         self.assertEqual(metrics["changeFailure"][:2], (45, 3 * 100 / 45))
         self.assertEqual(metrics["timeToRestore"][:2], (2, 51))
         self.assertEqual(metrics["deployFrequency"][2], "45 releases (merges and pushes to main) in the last 90 days: 3.5 times a week.")
-        self.assertEqual(metrics["leadTime"][2], "The typical release reached production 20 hours after its work began (the middle of 3 releases in the last 90 days).")
+        self.assertEqual(metrics["leadTime"][2], "Your changes typically reached production 20 hours after they were written (the middle of 3 commits, "
+                                                 "the last 90 days).")
+        self.assertIn("(the middle of 3 commits in 2 releases, the last 90 days)", project_metrics({**reading(45, lead=(10, 20, 30)), "leadReleases": 2})["leadTime"][2])
         self.assertEqual(metrics["changeFailure"][2], "3 of 45 releases were followed within 7 days by a revert or a hotfix.")
         self.assertEqual(metrics["timeToRestore"][2], "After a failed release, service was typically restored 51 hours later (the middle of 2 failures in the last 90 days).")
 
@@ -224,7 +226,8 @@ class RealGit(unittest.TestCase):
         self.commit('Revert "Finish checkout"', start + 4 * DAY_S)
         self.commit("Old work", NOW - 100 * DAY_S)  # outside the period, and out of order
         result = self.measure({"release": "merge", "branch": "main"})
-        self.assertEqual((result["releases"], result["leadHours"], result["failed"], result["restoreHours"]), (3, [48.0], 1, [48.0]))
+        self.assertEqual((result["releases"], result["leadHours"], result["failed"], result["restoreHours"]), (3, [48.0, 24.0], 1, [48.0]),
+                         "one reading per commit the merge brought in; the commit made straight on main is left out")
         self.assertIsNone(result["githubNote"])
         self.assertNotIn("checkout", json.dumps(result).lower(), "no commit subject leaves the module")
 

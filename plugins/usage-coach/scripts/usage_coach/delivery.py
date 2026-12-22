@@ -10,6 +10,7 @@ import fnmatch
 import os
 import re
 import statistics
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Sequence
 
@@ -53,14 +54,27 @@ class GitFailed(Exception):
 
 
 @dataclass(frozen=True)
+class Change:
+    """One commit a release shipped, for lead time. Times are in seconds.
+
+    `authored` is when it was written: its author time, which a rebase keeps, or for a squash merge read from GitHub its
+    PR's first commit. `landed` is when it reached the production branch: the commit time of the first-parent commit that
+    brought it in."""
+    authored: int
+    landed: int
+    mine: bool = False  # a commit of yours
+    assisted: bool = False  # a commit of yours that Claude helped with
+
+
+@dataclass(frozen=True)
 class Release:
     """One release to production. Times are in seconds.
 
-    `started` is when the earliest work it shipped was written, or None when that can't be known. `fix_at` is when the
-    first fix it shipped was committed, or None when it shipped no fix."""
+    `fix_at` is when the first fix it shipped was committed, or None when it shipped no fix. `changes` are the commits it
+    was the first to ship, for lead time; merge commits carry no work of their own and are not among them."""
     at: int
-    started: int | None
     fix_at: int | None
+    changes: tuple[Change, ...] = ()
     mine: bool = False  # it shipped a commit of yours
     with_claude: bool = False  # it shipped a commit of yours that Claude helped with
     broken: bool = False  # it deployed, then a later step of the same run failed: a failed deployment
@@ -235,15 +249,78 @@ def _first_fix(commits: Sequence[Commit], is_a_fix: Callable[[str], bool]) -> in
     return min(times) if times else None
 
 
+MAX_SQUASH_LOOKUPS = 200  # GitHub calls are two for each commit looked up
+
+
+class SquashStarts:
+    """When a squash-merged commit's work began: its PR's first commit, read from GitHub. Only made for a project whose
+    answers already read GitHub (so nothing new goes over the network), and at most MAX_SQUASH_LOOKUPS times a run.
+
+    `unresolved` counts commits that may be squash merges and were counted from their own author time."""
+
+    def __init__(self, hub: github.GitHub | None = None, target: github.Target | None = None) -> None:
+        self.hub, self.target = hub, target
+        self.lookups = 0
+        self.stopped = hub is None or target is None
+        self.unresolved = 0
+        self._found: dict[str, int | None] = {}
+
+    def start(self, sha: str) -> int | None:
+        """The earliest author time in the merged PR that brought `sha` in, or None when it can't be read or has none."""
+        if sha in self._found:
+            return self._found[sha]
+        if self.stopped or self.lookups >= MAX_SQUASH_LOOKUPS or self.hub is None or self.target is None:
+            self.stopped = True
+            return None
+        self.lookups += 1
+        ok, found = self.hub.pull_start(self.target, sha)
+        if not ok:
+            self.stopped = True  # GitHub failed or limited the calls: the rest use their own author time
+            return None
+        self._found[sha] = found
+        return found
+
+
+def _shipped(items: Sequence[tuple[Commit, int]], attribution: Attribution | None, starts: SquashStarts | None,
+             keep_at_once: bool, seen: set[str]) -> tuple[tuple[Change, ...], bool, bool]:
+    """The changes in what a release shipped, as (commit, when it landed on the production branch); and whether the
+    release shipped a commit of yours, and one of yours Claude helped with.
+
+    A commit alone in its landing whose author and landing times are within a minute was either written straight on the
+    branch or squash-merged. Its PR's first commit is looked up when `starts` can; otherwise it keeps its own author
+    time when `keep_at_once` (a deploy or tag follows it, so the wait still shows), and is left out when not (it shows
+    nothing about when its work began). A commit already shipped by an earlier release (in `seen`) is not counted again."""
+    marks = {commit.sha: _marked(attribution, [commit]) for commit, _ in items}
+    mine, helped = any(mark[0] for mark in marks.values()), any(mark[1] for mark in marks.values())
+    landings = Counter(landed for commit, landed in items if len(commit.parents) < 2)
+    changes = []
+    for commit, landed in items:
+        if len(commit.parents) >= 2 or commit.sha in seen:
+            continue
+        seen.add(commit.sha)
+        start = commit.authored
+        if landed - commit.authored < SAME_TIME_SECONDS and landings[landed] == 1:
+            found = starts.start(commit.sha) if starts else None
+            if found is not None:
+                start = min(start, found)
+            elif not keep_at_once:
+                continue
+            elif starts is not None:
+                starts.unresolved += 1
+        changes.append(Change(start, landed, *marks[commit.sha]))
+    return tuple(sorted(changes, key=lambda change: (change.landed, change.authored))), mine, helped
+
+
 def branch_releases(repo: str, ref: str, since: int, until: int, is_a_fix: Callable[[str], bool], runner: Runner,
-                    attribution: Attribution | None = None) -> list[Release]:
+                    attribution: Attribution | None = None, starts: SquashStarts | None = None) -> list[Release]:
     """Each merge or push event on `ref` committed in [since, until] is a release, oldest first.
 
     An event is a merge commit, or first-parent commits that share one commit time: GitHub gives every commit of a PR it
     merges by rebase or squash the time of the merge. So a PR of five commits is one release, not five.
 
-    A merge shows when its work began by its branch's first commit, and a squashed or rebased commit by the time it was
-    written. A commit written and committed at once, straight on the branch, doesn't show it: its `started` is None."""
+    Each commit it brought in is a change: a merge's branch commits, or the rebased or squashed commits themselves. A
+    commit written and committed at once, straight on the branch, shows nothing about when its work began, so it is left
+    out unless GitHub gives its PR's first commit (see `_shipped`)."""
     events: list[list[Commit]] = []
     for commit in _log(repo, runner, ref):  # newest first
         if not since <= commit.committed <= until:
@@ -253,21 +330,17 @@ def branch_releases(repo: str, ref: str, since: int, until: int, is_a_fix: Calla
         else:
             events.append([commit])
     releases = []
-    for event in events:
-        shipped: list[Commit] = []
-        starts: list[int] = []
-        for commit in event:
-            shipped.append(commit)
-            if len(commit.parents) >= 2:
-                branch = _log(repo, runner, *commit.parents[1:], f"^{commit.parents[0]}", first_parent=False)
-                shipped += branch
-                starts.append(min(item.authored for item in [commit, *branch]))
-            elif commit.committed - commit.authored >= SAME_TIME_SECONDS:
-                starts.append(commit.authored)
+    seen: set[str] = set()
+    for event in reversed(events):  # oldest first, so a commit counts in the first release that shipped it
         at = event[0].committed
+        shipped: list[tuple[Commit, int]] = []
+        for commit in event:
+            shipped.append((commit, at))
+            if len(commit.parents) >= 2:
+                shipped += [(item, at) for item in _log(repo, runner, *commit.parents[1:], f"^{commit.parents[0]}", first_parent=False)]
         fixed = at if any(is_a_fix(commit.subject) for commit in event) else None
-        releases.append(Release(at, min(starts) if starts else None, fixed, *_marked(attribution, shipped)))
-    releases.reverse()  # git lists newest first
+        changes, mine, helped = _shipped(shipped, attribution, starts, False, seen)
+        releases.append(Release(at, fixed, changes, mine, helped))
     releases.sort(key=lambda release: release.at)  # stable, so equal times keep git's order
     return releases
 
@@ -288,33 +361,46 @@ def _new_code_only(points: Sequence[Point]) -> list[tuple[str, int, bool]]:
     return kept
 
 
+def _landings(repo: str, runner: Runner, mainline: Sequence[Commit]) -> dict[str, int]:
+    """When each commit a range shipped reached the production branch: a first-parent commit when it was committed, and
+    a commit from a merged branch when the earliest merge in the range that brought it in was committed."""
+    landed = {commit.sha: commit.committed for commit in mainline}
+    for merge in sorted((commit for commit in mainline if len(commit.parents) >= 2), key=lambda commit: commit.committed):
+        for commit in _log(repo, runner, *merge.parents[1:], f"^{merge.parents[0]}", first_parent=False):
+            landed.setdefault(commit.sha, merge.committed)
+    return landed
+
+
 def ranged_releases(repo: str, points: Sequence[Point], since: int, until: int, is_a_fix: Callable[[str], bool],
-                    runner: Runner, attribution: Attribution | None = None) -> list[Release]:
+                    runner: Runner, attribution: Attribution | None = None, starts: SquashStarts | None = None) -> list[Release]:
     """Releases that each point at a commit, such as tags, deployments or pipeline runs: (commit, released at[, broken]),
     in any order. Only new code counts: a point whose commit was already released (the same commit again, or an older
     one, as in a rollback) is not a release.
 
-    Each release ships the commits since the release before it. Points before the period still mark where the first
-    release in it begins. The very first release ever shows no start, since everything before it would count."""
+    Each release ships the commits since the release before it, each counted once. Points before the period still mark
+    where the first release in it begins. The very first release ever has no changes, since everything before it would
+    count."""
     ordered = _new_code_only(points)
     releases = []
+    seen: set[str] = set()
     for index, (sha, at, broken) in enumerate(ordered):
         if not since <= at <= until:
             continue
         previous = ordered[index - 1][0] if index else None
         if previous is None:
             shipped = _log(repo, runner, "-n", "1", sha)
-            releases.append(Release(at, None, at if _first_fix(shipped, is_a_fix) is not None else None, *_marked(attribution, shipped),
+            releases.append(Release(at, at if _first_fix(shipped, is_a_fix) is not None else None, (), *_marked(attribution, shipped),
                                     broken=broken))
             continue
         mainline = _log(repo, runner, sha, f"^{previous}")
         if not mainline:  # nothing new reached production
             continue
         every = _log(repo, runner, sha, f"^{previous}", first_parent=False)
-        begun = min((commit.authored for commit in every), default=None)
+        landed = _landings(repo, runner, mainline)
         fixed = _first_fix(mainline, is_a_fix)
-        releases.append(Release(at, min(begun, at) if begun is not None else None, min(fixed, at) if fixed is not None else None,
-                                *_marked(attribution, every), broken=broken))
+        changes, mine, helped = _shipped([(commit, min(landed.get(commit.sha, commit.committed), at)) for commit in reversed(every)],
+                                         attribution, starts, True, seen)
+        releases.append(Release(at, min(fixed, at) if fixed is not None else None, changes, mine, helped, broken=broken))
     return releases
 
 
@@ -465,6 +551,8 @@ def measure_project(path: str, setup: dict[str, Any], until: int, runner: Runner
         target, problem = hub.target(path)
         if target is None:
             used, note = _git_failure(_git_release(used)), problem
+    # Squash merges' PRs are only looked up for a project whose answers already read GitHub.
+    starts = SquashStarts(hub, target)
     incidents = None
     if used.get("failure") == "incidentLabel" and target is not None:
         incidents = hub.incidents(target, str(used.get("incidentLabel") or "incident"), since_seconds, until_seconds)
@@ -474,31 +562,38 @@ def measure_project(path: str, setup: dict[str, Any], until: int, runner: Runner
         releases: list[Release] | None = None
         if used.get("release") == "jenkins":
             reader = jenkins or Jenkins()
-            found = jenkins_releases(path, used, since_seconds, until_seconds, runner, reader, attribution)
+            found = jenkins_releases(path, used, since_seconds, until_seconds, runner, reader, attribution, starts)
             if found is None:
                 used, jenkins_note = _git_release(used), reader.last_problem or "Jenkins could not be read"
             else:
                 releases, left_out = found
         if releases is None:
-            releases = _releases(path, used, since_seconds, until_seconds, runner, hub, target, attribution)
+            releases = _releases(path, used, since_seconds, until_seconds, runner, hub, target, attribution, starts)
         if releases is None:  # GitHub failed while its releases, deployments or runs were read
             used, note = _git_release(used), hub.last_problem or github.FAILED
-            releases = _releases(path, used, since_seconds, until_seconds, runner, hub, None, attribution)
+            starts = SquashStarts()
+            releases = _releases(path, used, since_seconds, until_seconds, runner, hub, None, attribution, starts)
     except GitFailed as failure:
         return {"name": name, "skipped": str(failure)}
     releases = sorted(releases, key=lambda release: release.at)
     restore = used.get("restore", "fix")
     failed = incident_releases(releases, incidents, restore) if incidents is not None else dict(failed_releases(releases, restore))
     failed.update(deploy_failures(releases))
-    you = {"withClaude": _group(releases, failed, lambda release: release.with_claude),
-           "withoutClaude": _group(releases, failed, lambda release: release.mine and not release.with_claude)} if attribution else None
-    return {"name": name, "used": used, "githubNote": note, "jenkinsNote": jenkins_note,
-            "evidence": evidence(path, setup, used, runner, left_out), **_group(releases, failed, lambda release: True),
+    proof = evidence(path, setup, used, runner, left_out)
+    if starts.unresolved:
+        proof["notes"].append("Squash-merged changes may read shorter than they were, since their PR's first commit wasn't read "
+                              "from GitHub.")
+    split = proof["level"] == 1
+    you = {"withClaude": _group(releases, failed, lambda release: release.with_claude, lambda change: change.assisted, split),
+           "withoutClaude": _group(releases, failed, lambda release: release.mine and not release.with_claude,
+                                   lambda change: change.mine and not change.assisted, split)} if attribution else None
+    return {"name": name, "used": used, "githubNote": note, "jenkinsNote": jenkins_note, "evidence": proof,
+            **_group(releases, failed, lambda release: True, lambda change: True, split),
             "you": you, "youNote": None if attribution else NO_EMAIL}
 
 
 def jenkins_releases(path: str, setup: dict[str, Any], since: int, until: int, runner: Runner, reader: Jenkins,
-                     attribution: Attribution | None = None) -> tuple[list[Release], int] | None:
+                     attribution: Attribution | None = None, starts: SquashStarts | None = None) -> tuple[list[Release], int] | None:
     """Releases from a Jenkins job's builds, and how many UNSTABLE builds in the period were left out. None when Jenkins
     can't be read. Raises GitFailed.
 
@@ -537,9 +632,9 @@ def jenkins_releases(path: str, setup: dict[str, Any], since: int, until: int, r
         points.append((commit_of(build.shas), build.finished, broken))
     good = sorted(at for _, at, broken in points if not broken)
     marked = _in_period_and_one_before([point for point in points if point[0] is not None], since, until)
-    releases = ranged_releases(path, marked, since, until, is_a_fix, runner, attribution)
+    releases = ranged_releases(path, marked, since, until, is_a_fix, runner, attribution, starts)
     # A build whose commit isn't in this copy of the repository still deployed: it counts, with no lead time.
-    releases += [Release(at, None, None, broken=broken) for sha, at, broken in points if sha is None and since <= at <= until]
+    releases += [Release(at, None, broken=broken) for sha, at, broken in points if sha is None and since <= at <= until]
     releases = [replace(release, recovered_at=next((at for at in good if at > release.at), None)) if release.broken else release
                 for release in releases]
     return sorted(releases, key=lambda release: release.at), left_out
@@ -580,7 +675,7 @@ def evidence(path: str, setup: dict[str, Any], used: dict[str, Any], runner: Run
             every = "push" if kind == pipeline.PUSH else "PR merge"
             return {"level": 2, "source": f"the pipeline's trigger (it deploys on every {every}) and merges on {branch} in git", "notes": notes}
         if kind == pipeline.MANUAL:
-            notes.append("Deploys are started by hand, so real deploys are probably fewer than this.")
+            notes.append("Deploys are started by hand, so real deploys are probably fewer, and real lead times longer, than shown.")
         elif kind == pipeline.SCHEDULE:
             notes.append("Deploys run on a schedule, so git can't tell when they happened. This counts merges instead.")
     if applied == "tag":
@@ -592,13 +687,24 @@ def evidence(path: str, setup: dict[str, Any], used: dict[str, Any], runner: Run
     return {"level": 3, "source": source, "notes": notes}
 
 
-def _group(releases: Sequence[Release], failed: dict[int, int | None], keep: Callable[[Release], bool]) -> dict[str, Any]:
-    """The readings of the releases `keep` picks. A failed release counts in the group of the release that failed."""
+def _group(releases: Sequence[Release], failed: dict[int, int | None], keep: Callable[[Release], bool],
+           keep_change: Callable[[Change], bool] = lambda change: True, split: bool = False) -> dict[str, Any]:
+    """The readings of the releases `keep` picks, and the lead times of the changes `keep_change` picks in any release.
+    A failed release counts in the group of the release that failed.
+
+    Lead time is per change: from when it was written to the release that first shipped it. With `split` (a real deploy
+    history), it is also told in two parts: written to merged, and merged to deployed."""
     picked = [index for index, release in enumerate(releases) if keep(release)]
-    leads = [max(0, releases[index].at - started) for index in picked if (started := releases[index].started) is not None]
+    changes = [(release.at, change) for release in releases for change in release.changes if keep_change(change)]
     restores = [seconds for index in picked if index in failed and (seconds := failed[index]) is not None]
-    return {"releases": len(picked), "perWeek": round(len(picked) / WEEKS, 2), "leadHours": _hours(leads),
-            "failed": sum(1 for index in picked if index in failed), "restoreHours": _hours(restores)}
+    group = {"releases": len(picked), "perWeek": round(len(picked) / WEEKS, 2),
+             "leadHours": _hours([max(0, at - change.authored) for at, change in changes]),
+             "leadReleases": len({at for at, _ in changes}),
+             "failed": sum(1 for index in picked if index in failed), "restoreHours": _hours(restores)}
+    if split:
+        group["toMergeHours"] = _hours([max(0, change.landed - change.authored) for _, change in changes])
+        group["toDeployHours"] = _hours([max(0, at - change.landed) for at, change in changes])
+    return group
 
 
 def _in_period_and_one_before(points: Sequence[Any], since: int, until: int) -> list[Any]:
@@ -609,45 +715,45 @@ def _in_period_and_one_before(points: Sequence[Any], since: int, until: int) -> 
 
 
 def _releases(path: str, setup: dict[str, Any], since: int, until: int, runner: Runner, hub: github.GitHub | None,
-              target: github.Target | None, attribution: Attribution | None = None) -> list[Release] | None:
+              target: github.Target | None, attribution: Attribution | None = None, starts: SquashStarts | None = None) -> list[Release] | None:
     """The releases by the setup's release answer. None when GitHub was needed and failed. Raises GitFailed."""
     is_a_fix = fix_rule(setup)
     release = setup.get("release")
     if release == "tag":
-        return ranged_releases(path, tag_points(path, str(setup.get("tagPattern") or "*"), runner), since, until, is_a_fix, runner, attribution)
+        return ranged_releases(path, tag_points(path, str(setup.get("tagPattern") or "*"), runner), since, until, is_a_fix, runner, attribution, starts)
     if release == "githubRelease" and hub is not None and target is not None:
         found = hub.releases(target)
         if found is None:
             return None
         resolved = [(tag_commit(path, tag, runner), at) for tag, at in _in_period_and_one_before(found, since, until)]
-        return _with_unknown(ranged_releases(path, [(sha, at) for sha, at in resolved if sha], since, until, is_a_fix, runner, attribution),
+        return _with_unknown(ranged_releases(path, [(sha, at) for sha, at in resolved if sha], since, until, is_a_fix, runner, attribution, starts),
                              [at for sha, at in resolved if not sha and since <= at <= until])
     if release == "githubActions" and hub is not None and target is not None:
         found = hub.workflow_runs(target, str(setup.get("workflow") or ""), since, until)
         if found is None:
             return None
         resolved = [(sha if has_commit(path, sha, runner) else None, at) for sha, at in _in_period_and_one_before(found, since, until)]
-        return _with_unknown(ranged_releases(path, [(sha, at) for sha, at in resolved if sha], since, until, is_a_fix, runner, attribution),
+        return _with_unknown(ranged_releases(path, [(sha, at) for sha, at in resolved if sha], since, until, is_a_fix, runner, attribution, starts),
                              [at for sha, at in resolved if not sha and since <= at <= until])
     if release == "githubDeployment" and hub is not None and target is not None:
         found = hub.deployments(target, str(setup.get("environment") or "production"), since, until)
         if found is None:
             return None
         resolved = [(sha if has_commit(path, sha, runner) else None, at) for sha, at in _in_period_and_one_before(found, since, until)]
-        return _with_unknown(ranged_releases(path, [(sha, at) for sha, at in resolved if sha], since, until, is_a_fix, runner, attribution),
+        return _with_unknown(ranged_releases(path, [(sha, at) for sha, at in resolved if sha], since, until, is_a_fix, runner, attribution, starts),
                              [at for sha, at in resolved if not sha and since <= at <= until])
     # "merge" and "branch": every first-parent commit on the production branch is a release.
     wanted = str(setup.get("branch") or "").strip()
     ref = branch_ref(path, wanted, runner) if wanted else main_branch(path, runner)
     if ref is None:
         raise GitFailed(NO_BRANCH if wanted else NO_MAIN)
-    return branch_releases(path, ref, since, until, is_a_fix, runner, attribution)
+    return branch_releases(path, ref, since, until, is_a_fix, runner, attribution, starts)
 
 
 def _with_unknown(releases: list[Release], unknown: Sequence[int]) -> list[Release]:
     """A release whose commit isn't in this copy of the repository still reached production: it counts, with no lead
     time and no fixes. Fetching the repository makes it complete."""
-    return sorted([*releases, *(Release(at, None, None) for at in unknown)], key=lambda release: release.at)
+    return sorted([*releases, *(Release(at, None) for at in unknown)], key=lambda release: release.at)
 
 
 # ---------- Turning the readings into the four metrics ----------
@@ -719,9 +825,18 @@ def project_metrics(reading: dict[str, Any]) -> dict[str, tuple[int, float | Non
     frequency_why = f"{_plural(releases, 'release')} ({what}) in {period}: {_plural(frequency, 'time')} a week."
 
     lead = statistics.median(leads) if leads else None
-    lead_why = (f"The typical release reached production {number_text(lead, 'hours')} after its work began "
-                f"(the middle of {_plural(len(leads), 'release')} in {period})." if lead is not None
-                else f"No release in {period} shows when its work began: each was written and committed straight on the branch at once.")
+    place = str(setup.get("environment") or "production")  # kept when a deploy tool fell back to git
+    carried = _count(reading.get("leadReleases"))
+    within = f" in {_plural(carried, 'release')}" if carried else ""
+    lead_why = (f"Your changes typically reached {place} {number_text(lead, 'hours')} after they were written (the middle of "
+                f"{_plural(len(leads), 'commit')}{within}, {period})."
+                if lead is not None
+                else f"No commit in {period} shows when its work began: each was written and committed straight on the branch at once.")
+    to_merge, to_deploy = _numbers(reading.get("toMergeHours")), _numbers(reading.get("toDeployHours"))
+    if lead is not None and to_merge and to_deploy:
+        lead_why += (f" Writing to merged: {number_text(statistics.median(to_merge), 'hours')}. Merged to deployed: "
+                     f"{number_text(statistics.median(to_deploy), 'hours')}. These are separate middles, so they need not add up "
+                     "to the total.")
 
     failure = failed * 100 / releases
     failure_why = (f"{failed} of {_plural(releases, 'release')} {'was' if failed == 1 or releases == 1 else 'were'} followed "

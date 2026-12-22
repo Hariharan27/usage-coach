@@ -246,7 +246,7 @@ METRICS = (
 # The four DORA metrics, measured for one git project at a time by /usage-coach:dora. What counts as a release, a failure
 # and a restore is the project's own answer to the setup questions, so `counted` says it in general terms.
 # Raise DORA_VERSION when a definition below changes, so months are only compared with the same definitions.
-DORA_VERSION = 2  # 2: deploys of new code only, and commits that land together count once
+DORA_VERSION = 3  # 2: deploys of new code only, commits that land together count once. 3: lead time per commit
 DORA_METRICS = (
     _number("deployFrequency", "Deployment frequency", DELIVERY, "Releases a week",
             "Successful deploys of new code over the last 90 days, a week, to the one environment you chose. The best source "
@@ -255,10 +255,12 @@ DORA_METRICS = (
             "pushes to a deploy branch or GitHub releases. Commits that land together count once, and a re-run of a commit "
             "already deployed doesn't count.",
             "Delivery", "a week", 7, 1, higher=True, strict=True, minimum=1),
-    _number("leadTime", "Lead time for changes", DELIVERY, "Hours from a change's first commit to its release",
-            "The middle time from when the work in a release was first written to when that release reached production, over the "
-            "last 90 days. A commit written and committed straight on the production branch at once is left out, since it doesn't "
-            "show when its work began.",
+    _number("leadTime", "Lead time for changes", DELIVERY, "Hours from each commit being written to its release",
+            "The middle time, over each commit shipped in the last 90 days, from when it was written to when the release that "
+            "first shipped it reached the chosen environment, from the same evidence as deployment frequency. A squash merge "
+            "starts at its PR's first commit when the project's answers already read GitHub. Merge commits carry no work and "
+            "are left out, and so is a commit written and committed straight on the production branch at once, unless a real "
+            "deploy history shows when it shipped.",
             "Delivery", "hours", 24, 168, strict=True, minimum=3),
     _percent("changeFailure", "Change failure rate", DELIVERY, "Releases followed within 7 days by a failure",
              "Releases followed within 7 days by a failure, out of all releases in the last 90 days. A failure is what you chose for "

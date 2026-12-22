@@ -203,6 +203,28 @@ class GitHub:
                  and (at := seconds(row.get("at"))) is not None and at <= until}
         return sorted(found, key=lambda run: run[1])
 
+    def pull_start(self, target: Target, sha: str) -> tuple[bool, int | None]:
+        """When the work in the merged PR that brought `sha` in began: the earliest author time of its commits.
+
+        (True, None) when the commit came in through no merged PR; (False, None) when GitHub failed."""
+        if not _SHA.fullmatch(sha):
+            return True, None
+        pulls = self._read(target, f"{target.path}/commits/{sha}/pulls", "-f", "per_page=100", "--jq",
+                           ".[] | select(.merged_at != null) | {number: .number, merge: .merge_commit_sha} | tojson")
+        if pulls is None:
+            return False, None
+        numbers = [row["number"] for row in pulls if isinstance(row.get("number"), int) and not isinstance(row.get("number"), bool)]
+        if not numbers:
+            return True, None
+        # The PR this commit is the merge of, when there is one; otherwise the first merged PR GitHub lists for it.
+        number = next((row["number"] for row in pulls if row.get("merge") == sha and row.get("number") in numbers), numbers[0])
+        commits = self._read(target, "--paginate", f"{target.path}/pulls/{number}/commits", "-f", "per_page=100", "--jq",
+                             ".[] | {at: .commit.author.date} | tojson")
+        if commits is None:
+            return False, None
+        times = [at for row in commits if (at := seconds(row.get("at"))) is not None]
+        return True, (min(times) if times else None)
+
     def incidents(self, target: Target, label: str, since: int, until: int) -> list[tuple[int, int | None]] | None:
         """Issues (not pull requests) with `label` opened in the period, as (opened, closed or None). None on failure."""
         rows = self._read(target, "--paginate", f"{target.path}/issues", "-f", f"labels={label}", "-f", "state=all", "-f", f"since={_iso(since)}",

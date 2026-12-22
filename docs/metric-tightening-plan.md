@@ -103,8 +103,8 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 | F3 | Secret files touched | E + H | Done (22 Dec) |
 | F4 | Destructive commands | E + H | Done (22 Dec) |
 | D1 | Deployment frequency | E + H | Built with tests (22 Dec); Ascend checked at Level 3 (30, not 92); Level 1 needs a Jenkins token to verify; committed 5a62d02 |
-| D2 | Lead time for changes | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |
-| D3 | Change failure rate | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |
+| D2 | Lead time for changes | E + H | Built with tests (22 Dec); Ascend at Level 3: 71 hours over 93 commits; split needs a Jenkins token to verify; not committed |
+| D3 | Change failure rate | E | v2 spec agreed 22 Dec in [dora-change-failure-rate-v2.md](dora-change-failure-rate-v2.md): blame the release that shipped the broken change, rollbacks and deploy-then-broke from the deploy tool, fix: never counted, 7 days, minimum 5 releases. Build after D2 is committed |
 | D4 | Time to restore service | E | Moved to /usage-coach:dora, per project (22 Dec); bands not tightened yet |
 
 ## Agreed specs
@@ -127,6 +127,22 @@ Full requirement: [dora-deployment-frequency-v2.md](dora-deployment-frequency-v2
 | Evidence | The report shows the level and source label, the environment, releases and commits shipped |
 | Tests | See the full requirement; real check on Ascend (expect 30 events at Level 3, not 92) |
 | Decided | Jenkins UNSTABLE with only post-deploy steps failed (Ascend's APK case) = a release for D1 and a failure for D3, for any Jenkins job with this pattern; other UNSTABLE builds still open. http Jenkins only on private and localhost addresses, otherwise https |
+
+### D2 · Lead time for changes: per commit, to the deploy (agreed 22 Dec 2026)
+
+Full requirement: [dora-lead-time-v2.md](dora-lead-time-v2.md). Builds on D1's releases, evidence levels, environment and new-code rule.
+
+| Field | Decision |
+|---|---|
+| Source | D1's releases and their commit ranges; local git for author times; GitHub PR commits for squash merges, only when the project's answers already read GitHub |
+| Method | E at Level 1; H at Levels 2 and 3 |
+| Unit and denominator | One commit shipped by a release of new code, counted once, by the first release that shipped it. Merge commits carry no work and are left out. The first release ever adds nothing |
+| Rule | Lead = release time − author time (a squash merge with GitHub read: its PR's first commit), never below 0. At Levels 2 and 3 a commit written and committed straight on the branch within a minute is left out; at Level 1 it is kept. No cap on old commits |
+| Value | Median over the commits, in hours. At Level 1 also two separate medians: writing → merged, merged → deployed |
+| Bands | Kept: Advanced under 24 hours, Practicing 24–168, Basic over 168; revisit later |
+| Minimum data | 3 commits |
+| With/without Claude | Per commit: yours with Claude when `Attribution.assisted` marks it |
+| Evidence | D1's evidence line; manual pipelines note that real lead time is probably longer; squash fallback note |
 
 ### D1–D4 · Delivery split: team, you with Claude, you without Claude (agreed 22 Dec 2026)
 

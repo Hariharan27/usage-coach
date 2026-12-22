@@ -10,11 +10,13 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from helpers import PLUGIN
 
 from usage_coach import dora, jenkins, pipeline
-from usage_coach.delivery import DAY_SECONDS, measure_project
+from usage_coach import delivery
+from usage_coach.delivery import DAY_SECONDS, ClaudeWork, measure_project, project_metrics
 from usage_coach.dora_config import describe, validate
 from usage_coach.insights import run
 from usage_coach.store import CoachError
@@ -267,25 +269,41 @@ class Repository(unittest.TestCase):
         os.mkdir(self.repo)
         self.git("init", "-q", "-b", "main")
 
-    def git(self, *args, when=None, authored=None):
+    def git(self, *args, when=None, authored=None, email="test@example.com"):
         env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "HOME": self.folder}
         if when is not None:
             env.update(GIT_AUTHOR_DATE=f"@{authored if authored is not None else when} +0000", GIT_COMMITTER_DATE=f"@{when} +0000")
-        return subprocess.run(["git", "-C", self.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+        return subprocess.run(["git", "-C", self.repo, "-c", "user.name=Test", "-c", f"user.email={email}", "-c", "commit.gpgsign=false",
                                "-c", "tag.gpgsign=false", *args], check=True, env=env, capture_output=True, encoding="utf-8").stdout.strip()
 
-    def commit(self, message, when, authored=None, path=None, text=None):
+    def commit(self, message, when, authored=None, path=None, text=None, email="test@example.com"):
         if path:
             full = os.path.join(self.repo, path)
             os.makedirs(os.path.dirname(full), exist_ok=True)
             with open(full, "w", encoding="utf-8") as handle:
                 handle.write(text or message)
             self.git("add", path)
-        self.git("commit", "-q", "--allow-empty", "-m", message, when=when, authored=authored)
+        self.git("commit", "-q", "--allow-empty", "-m", message, when=when, authored=authored, email=email)
         return self.git("rev-parse", "HEAD")
 
-    def measure(self, setup, runner=run, hub=None, reader=None):
-        result = measure_project(self.repo, {"failure": "revert", "restore": "fix", **setup}, UNTIL, runner, hub, None, reader)
+    def merge(self, branch, commits, merged):
+        """A branch with commits at (written, committed) times, merged into main with a merge commit at `merged`."""
+        self.git("checkout", "-q", "-b", branch)
+        for index, (written, committed) in enumerate(commits):
+            self.commit(f"{branch} {index}", committed, authored=written)
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", branch, "-m", f"Merge branch '{branch}'", when=merged)
+        return self.git("rev-parse", "HEAD")
+
+    def jenkins(self, *rows):
+        """A Jenkins reader whose job built `rows` of (finished at, result, commit)."""
+        body = json.dumps({"allBuilds": [{"number": number, "timestamp": at * 1000, "duration": 0, "result": result,
+                                          "actions": [{"lastBuiltRevision": {"SHA1": sha}}] if sha else []}
+                                         for number, (at, result, sha) in enumerate(rows, 1)]}).encode()
+        return jenkins.Jenkins(FakeJenkins({"/job/shop-deploy/api/json": (200, body)}), ENV)
+
+    def measure(self, setup, runner=run, hub=None, reader=None, work=None):
+        result = measure_project(self.repo, {"failure": "revert", "restore": "fix", **setup}, UNTIL, runner, hub, work, reader)
         json.dumps(result)
         return result
 
@@ -299,7 +317,7 @@ class MergeEvents(Repository):
         self.commit("Another", NOW - 4 * DAY)
         result = self.measure({"release": "merge", "branch": "main"})
         self.assertEqual(result["releases"], 3, "the PR once, then two pushes")
-        self.assertEqual(result["leadHours"], [72.0], "from the PR's first written commit")
+        self.assertEqual(result["leadHours"], [72.0, 48.0, 24.0], "one reading per commit of the PR; the pushes straight on main are left out")
         self.assertEqual(result["evidence"], {"level": 3, "source": "merges on main in git, and your answers", "notes": []})
 
     def test_only_new_code_is_a_release(self):
@@ -376,8 +394,11 @@ class JenkinsHistory(Repository):
         result = self.measure({**JENKINS}, reader=reader)
         self.assertEqual(result["jenkinsNote"], jenkins.NOT_SET)
         self.assertEqual((result["used"]["release"], result["releases"]), ("merge", 2), "the PR's two commits count once")
+        dev = self.measure({**JENKINS, "environment": "dev"}, reader=reader)
+        self.assertIn("reached dev ", project_metrics(dev)["leadTime"][2], "the deploy tool's environment is kept when it falls back to git")
         self.assertEqual(result["evidence"], {"level": 3, "source": "merges on main in git, and your answers",
-                                              "notes": ["Deploys are started by hand, so real deploys are probably fewer than this."]})
+                                              "notes": ["Deploys are started by hand, so real deploys are probably fewer, and real lead "
+                                                        "times longer, than shown."]})
         part = dora.section(self.repo, "shop", result, GUIDE, [])
         self.assertTrue(part["notes"][0].startswith(f"Jenkins was not used ({jenkins.NOT_SET}), so this project was measured from git"))
         self.assertNotIn(TOKEN, json.dumps(part))
@@ -431,6 +452,151 @@ class GitHubActions(Repository):
         self.assertEqual(result["githubNote"], "GitHub has no workflow deploy.yml in acme/shop, or your gh account can't see it")
         self.assertEqual((result["used"]["release"], result["releases"]), ("merge", 2))
         self.assertEqual(result["evidence"]["level"], 2)
+
+
+class LeadTime(Repository):
+    """Lead time v2: one reading per commit, from when it was written to the release that first shipped it."""
+
+    def test_each_commit_is_read_once_and_split_at_level_1(self):
+        base = self.commit("Base", NOW - 100 * DAY)
+        merged = self.merge("search", [(NOW - 30 * DAY, NOW - 30 * DAY), (NOW - 29 * DAY, NOW - 29 * DAY)], NOW - 28 * DAY)
+        direct = self.commit("Straight on main", NOW - 27 * DAY)  # written and committed at once
+        result = self.measure(JENKINS, reader=self.jenkins((NOW - 95 * DAY, "SUCCESS", base), (NOW - 26 * DAY, "SUCCESS", merged),
+                                                           (NOW - 25 * DAY, "SUCCESS", direct)))
+        self.assertEqual(result["leadHours"], [96.0, 72.0, 48.0], "the merge carries no work; the direct commit is kept at Level 1")
+        self.assertEqual(result["toMergeHours"], [48.0, 24.0, 0.0], "written to the merge, or to its own commit")
+        self.assertEqual(result["toDeployHours"], [48.0, 48.0, 48.0], "landed on main to the deploy")
+        why = project_metrics(result)["leadTime"][2]
+        self.assertIn("(the middle of 3 commits in 2 releases, the last 90 days)", why)
+        self.assertIn("Writing to merged: 24 hours. Merged to deployed: 48 hours. These are separate middles", why)
+        self.assertIn("Squash-merged changes may read shorter than they were", " ".join(result["evidence"]["notes"]),
+                      "the direct commit could be a squash merge, and GitHub isn't read for this project")
+
+    def test_the_split_is_only_shown_with_a_deploy_history(self):
+        self.commit("Base", NOW - 100 * DAY)
+        self.merge("search", [(NOW - 30 * DAY, NOW - 30 * DAY)], NOW - 28 * DAY)
+        result = self.measure({"release": "merge", "branch": "main"})
+        self.assertEqual(result["leadHours"], [48.0])
+        self.assertNotIn("toMergeHours", result)
+        self.assertNotIn("Writing to merged", project_metrics(result)["leadTime"][2])
+
+    def test_a_rollback_and_a_redeploy_add_nothing_twice(self):
+        base = self.commit("Base", NOW - 100 * DAY)
+        one = self.commit("One", NOW - 40 * DAY, authored=NOW - 41 * DAY)
+        two = self.commit("Two", NOW - 30 * DAY, authored=NOW - 31 * DAY)
+        three = self.commit("Three", NOW - 20 * DAY, authored=NOW - 21 * DAY)
+        result = self.measure(JENKINS, reader=self.jenkins(
+            (NOW - 95 * DAY, "SUCCESS", base), (NOW - 39 * DAY, "SUCCESS", one), (NOW - 29 * DAY, "SUCCESS", two),
+            (NOW - 28 * DAY, "SUCCESS", two),    # re-run: nothing new
+            (NOW - 27 * DAY, "SUCCESS", one),    # rollback: nothing new
+            (NOW - 19 * DAY, "SUCCESS", three),  # ships Two again by its range, but Two was already counted
+        ))
+        self.assertEqual(result["releases"], 3)
+        self.assertEqual(result["leadHours"], [48.0, 48.0, 48.0], "each commit once, by the first release that shipped it")
+
+    def test_the_first_release_ever_adds_nothing_and_old_work_is_kept(self):
+        first = self.commit("First", NOW - 50 * DAY, authored=NOW - 51 * DAY)
+        self.git("tag", "v1.0", first)
+        old = self.commit("Old branch work", NOW - 10 * DAY, authored=NOW - 400 * DAY)
+        self.git("tag", "v1.1", old)
+        result = self.measure({"release": "tag", "tagPattern": "v*"})
+        self.assertEqual(result["releases"], 2)
+        self.assertEqual(result["leadHours"], [9360.0], "v1.0 has nothing before it; a 390-day-old commit is not capped")
+
+    def test_a_commit_written_after_its_release_counts_zero(self):
+        base = self.commit("Base", NOW - 100 * DAY)
+        skewed = self.commit("Clock ahead", NOW - 10 * DAY, authored=NOW - 5 * DAY)
+        result = self.measure(JENKINS, reader=self.jenkins((NOW - 95 * DAY, "SUCCESS", base), (NOW - 9 * DAY, "SUCCESS", skewed)))
+        self.assertEqual(result["leadHours"], [0.0])
+
+    def test_with_and_without_claude_is_per_commit(self):
+        base = self.commit("Base", NOW - 100 * DAY)
+        helped_at = NOW - 30 * DAY
+        merged = self.merge("mixed", [(helped_at - DAY, helped_at), (NOW - 29 * DAY - 6 * HOUR, NOW - 29 * DAY)], NOW - 28 * DAY)
+        self.git("config", "user.email", "test@example.com")
+        result = self.measure(JENKINS, reader=self.jenkins((NOW - 95 * DAY, "SUCCESS", base), (NOW - 27 * DAY, "SUCCESS", merged)),
+                              work=ClaudeWork(commits=(helped_at,)))
+        self.assertEqual(result["you"]["withClaude"]["leadHours"], [96.0], "only the commit Claude made")
+        self.assertEqual(result["you"]["withoutClaude"]["leadHours"], [54.0], "the other commit of the same release")
+        self.assertEqual(result["you"]["withoutClaude"]["releases"], 0, "the release itself counts as with Claude")
+
+    def test_fewer_than_three_commits_is_not_enough(self):
+        part = dora.section(self.repo, "shop", {"name": "shop", "used": {"release": "merge", "branch": "main", "failure": "revert",
+                                                                        "restore": "fix"}, "releases": 2, "perWeek": 0.16,
+                                                "leadHours": [5.0, 6.0], "leadReleases": 2, "failed": 0, "restoreHours": []}, GUIDE, [])
+        lead = next(metric for metric in part["metrics"] if metric["id"] == "leadTime")
+        self.assertEqual(lead["now"], "Not enough data yet")
+
+
+class SquashMerges(Repository):
+    """A squash-merged commit starts at its PR's first commit, read from GitHub only when the project already uses it."""
+
+    def gh(self, runs, pulls, fail=False):
+        calls = []
+
+        def runner(command, limit):
+            if command[0] != "gh":
+                return run(command, limit)
+            calls.append(command)
+            if command[1:] == ["--version"]:
+                return True, "gh version 2.60.0\n"
+            if command[1:3] == ["auth", "status"]:
+                return True, ""
+            path = next(arg for arg in command[6:] if arg.startswith("repos/"))
+            if path.endswith("/runs"):
+                rows = [] if any(arg.startswith("created=<") for arg in command) else runs
+                return True, "".join(json.dumps({"sha": sha, "at": iso(at)}) + "\n" for sha, at in rows)
+            if fail:
+                return False, json.dumps({"message": "API rate limit exceeded", "status": "403"})
+            if path.endswith("/pulls"):
+                sha = path.split("/")[-2]
+                return True, "".join(json.dumps({"number": number, "merge": sha}) + "\n" for number in pulls.get(sha, {}))
+            number = int(path.split("/")[-2])
+            started = next(times for found in pulls.values() for key, times in found.items() if key == number)
+            return True, "".join(json.dumps({"at": iso(at)}) + "\n" for at in started)
+
+        return runner, calls
+
+    def setup_repo(self):
+        self.git("remote", "add", "origin", "https://github.com/acme/shop.git")
+        base = self.commit("Base", NOW - 60 * DAY)
+        squashed = self.commit("Search (#7)", NOW - 10 * DAY)  # squash: written and committed at once
+        return base, squashed
+
+    ACTIONS = {"release": "githubActions", "workflow": "deploy.yml", "branch": "main", "environment": "production"}
+
+    def test_the_prs_first_commit_is_the_start(self):
+        base, squashed = self.setup_repo()
+        runner, calls = self.gh([(base, NOW - 59 * DAY), (squashed, NOW - 9 * DAY)], {squashed: {7: [NOW - 13 * DAY, NOW - 12 * DAY]}})
+        result = self.measure(self.ACTIONS, runner)
+        self.assertEqual(result["leadHours"], [96.0], "from the PR's first commit to the deploy")
+        self.assertEqual(result["evidence"]["notes"], [])
+        self.assertTrue(any(f"repos/acme/shop/commits/{squashed}/pulls" in call for call in calls))
+
+    def test_without_github_its_own_time_is_used_with_a_note(self):
+        base, squashed = self.setup_repo()
+        runner, _ = self.gh([(base, NOW - 59 * DAY), (squashed, NOW - 9 * DAY)], {}, fail=True)
+        result = self.measure(self.ACTIONS, runner)
+        self.assertEqual(result["leadHours"], [24.0])
+        self.assertIn("Squash-merged changes may read shorter than they were", " ".join(result["evidence"]["notes"]))
+
+    def test_no_github_call_for_a_project_that_doesnt_use_github(self):
+        _, squashed = self.setup_repo()
+        runner, calls = self.gh([], {squashed: {7: [NOW - 13 * DAY]}})
+        result = self.measure({"release": "merge", "branch": "main"}, runner)
+        self.assertEqual(calls, [], "the consent notice only covers GitHub for GitHub answers")
+        self.assertEqual(result["leadHours"], [], "at Level 3 a commit made at once shows nothing, so it is left out")
+
+    def test_lookups_stop_at_the_cap(self):
+        base, first = self.setup_repo()
+        second = self.commit("Cart (#8)", NOW - 5 * DAY)
+        runner, calls = self.gh([(base, NOW - 95 * DAY), (first, NOW - 9 * DAY), (second, NOW - 4 * DAY)],
+                                {first: {7: [NOW - 13 * DAY]}, second: {8: [NOW - 8 * DAY]}})
+        with mock.patch.object(delivery, "MAX_SQUASH_LOOKUPS", 1):
+            result = self.measure(self.ACTIONS, runner)
+        self.assertEqual(result["leadHours"], [96.0, 24.0], "the first from its PR; the second, over the cap, from its own time")
+        self.assertEqual(sum(1 for call in calls if any(arg.endswith("/pulls") for arg in call)), 1)
+        self.assertIn("Squash-merged changes may read shorter than they were", " ".join(result["evidence"]["notes"]))
 
 
 class ProjectList(Repository):

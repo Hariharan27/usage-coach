@@ -88,6 +88,8 @@ Releases are counted from the best evidence that can be read, and the report nam
 - **Level 2, pipeline trigger and git:** when the deploy history can't be read but the workflow file or Jenkinsfile shows that every push or PR merge deploys, those events in git stand for the deploys.
 - **Level 3, git and your answers:** otherwise, with a note when the pipeline is started by hand or on a schedule.
 
+**Lead time** is read for each commit: from when it was written (its author time, which a rebase keeps) to when the release that first shipped it reached the chosen environment, as a median. Merge commits carry no work and are left out. With a deploy history it is also told in two parts, written to merged and merged to deployed. A squash merge starts at its PR's first commit only when the project's answers already read GitHub; otherwise the report notes that squash-merged changes may read shorter.
+
 Only new code counts: a re-run, re-tag or redeploy of a commit already released isn't a release, and failed or aborted runs never are. Commits that land together (a merge, or a PR merged by rebase or squash, which gives its commits one commit time) count once. A Jenkins build marked UNSTABLE because a step after the deploy failed is a release and a failed deployment; other UNSTABLE builds are left out, and the report says how many.
 
 The answers are saved, so later runs only ask whether the setup is still the same. The report, `dora-YYYY-MM-DD.html`, has one section for each project: its level, and each metric with now → next month → target. Projects are never added together, since their rules differ.
