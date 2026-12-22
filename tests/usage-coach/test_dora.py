@@ -65,8 +65,9 @@ class Answers(unittest.TestCase):
 
     def test_the_setup_reads_as_one_sentence(self):
         self.assertEqual(describe(validate({"release": "tag", "failure": "hotfixBranch", "restore": "nextRelease"})),
-                         "A release is one of the tags matching v*. A release fails when it is followed within 7 days by a merge of a "
-                         "hotfix/ branch. Service counts as restored when the next release ships.")
+                         "A release is one of the tags matching v*. A release fails when, within 7 days, a revert names a commit it "
+                         "shipped, a deploy rolls it back or breaks after it went out, or it is followed by a merge of a hotfix/ branch. "
+                         "Service counts as restored when the next release ships.")
         self.assertEqual(describe({"release": "none"}), "Not deployed, so it is not measured.")
 
     def test_suggestions(self):
@@ -144,7 +145,7 @@ class Section(unittest.TestCase):
         self.assertEqual(part["compared"], [
             "You shipped 0.7 a week with Claude and 0.5 a week without: better with Claude.",
             "Your commits with Claude reached production in 12 hours, without Claude in 50 hours: better with Claude.",
-            "11% of your releases with Claude failed, 0% without: better without Claude."])
+            "11% of your releases with Claude caused a failure, 0% without: better without Claude."])
         self.assertEqual(part["card"]["level"], "Practicing", "levels stay the team's")
         self.assertNotIn("level", part["split"][0])
 
@@ -255,8 +256,9 @@ class Command(unittest.TestCase):
         self.fails("release must be one of", "dora-setup", "shop", answer="release: sometimes")
         self.fails("Ask the questions for shop first", "dora-report", "shop")
         saved = json.loads(self.step("dora-setup", "shop", answer="release: merge\nfailure: revert\nrestore: fix\n"))
-        self.assertEqual(saved["setup"], "A release is one of the merges and pushes to main. A release fails when it is followed within "
-                                         "7 days by a revert or a hotfix. Service counts as restored when the fix is committed or the incident closed.")
+        self.assertEqual(saved["setup"], "A release is one of the merges and pushes to main. A release fails when, within 7 days, a revert "
+                                         "names a commit it shipped, a deploy rolls it back or breaks after it went out, or it is followed "
+                                         "by a revert or a hotfix. Service counts as restored when the fix is committed or the incident closed.")
 
         result = json.loads(self.step("dora-report", "--no-open"))
         self.assertEqual(len(result["projects"]), 1)

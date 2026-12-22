@@ -172,6 +172,10 @@ def section(path: str, name: str, reading: dict[str, Any], guide: dict[str, Any]
         })
     split, compared = _split(reading, values)
     notes = []
+    mixed = (reading.get("you") or {}).get("mixed")
+    if isinstance(mixed, int) and not isinstance(mixed, bool) and mixed > 0:
+        notes.append(f"{mixed} of your releases mixed commits with and without Claude, so "
+                     f"{'it is' if mixed == 1 else 'they are'} not in the change failure comparison.")
     if reading.get("jenkinsNote"):
         notes.append(f"Jenkins was not used ({reading['jenkinsNote']}), so this project was measured from git: {describe(used)}")
     if reading.get("githubNote"):
@@ -206,8 +210,9 @@ WITH, WITHOUT = "withClaude", "withoutClaude"
 
 
 def _shown(metric: Metric, count: int, value: float | None, releases: int) -> str:
-    # Lead time is per commit, and its own minimum of commits applies; the others need SPLIT_MINIMUM releases.
-    if metric.id != "leadTime" and releases < SPLIT_MINIMUM:
+    # Lead time is per commit and change failure rate per judged release, each with its own minimum; the others need
+    # SPLIT_MINIMUM releases.
+    if metric.id not in ("leadTime", "changeFailure") and releases < SPLIT_MINIMUM:
         return NOT_ENOUGH
     return goal_for(metric, value, count)["now"]
 
@@ -228,7 +233,7 @@ def _split(reading: dict[str, Any], team: dict[str, tuple[int, float | None, str
         for group in (WITH, WITHOUT):
             count, value, _ = columns[group][metric.id]
             row[group] = _shown(metric, count, value, you[group]["releases"])
-            enough = enough and row[group] != NOT_ENOUGH and value is not None
+            enough = enough and goal_for(metric, value, count)["enough"] and row[group] != NOT_ENOUGH
         rows.append(row)
         if enough:
             compared.append(_compare(metric, columns[WITH][metric.id][1], columns[WITHOUT][metric.id][1], row))
@@ -244,7 +249,7 @@ def _compare(metric: Metric, helped: float, alone: float, row: dict[str, str]) -
     if metric.id == "leadTime":
         return f"Your commits with Claude reached production in {row[WITH]}, without Claude in {row[WITHOUT]}: {verdict}."
     if metric.id == "changeFailure":
-        return f"{row[WITH]} of your releases with Claude failed, {row[WITHOUT]} without: {verdict}."
+        return f"{row[WITH]} of your releases with Claude caused a failure, {row[WITHOUT]} without: {verdict}."
     return f"Service was restored in {row[WITH]} after your releases with Claude, {row[WITHOUT]} without: {verdict}."
 
 

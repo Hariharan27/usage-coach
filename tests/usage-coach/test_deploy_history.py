@@ -599,6 +599,113 @@ class SquashMerges(Repository):
         self.assertIn("Squash-merged changes may read shorter than they were", " ".join(result["evidence"]["notes"]))
 
 
+class ChangeFailure(Repository):
+    """Change failure rate v2 on real git history."""
+
+    def revert(self, sha, when):
+        self.git("revert", "--no-edit", sha, when=when)
+        return self.git("rev-parse", "HEAD")
+
+    def test_a_revert_blames_the_release_that_shipped_the_reverted_commit(self):
+        self.commit("Base", NOW - 100 * DAY)
+        login = self.commit("Login", NOW - 30 * DAY, path="login.py", text="v1")
+        self.commit("Search", NOW - 29 * DAY, path="search.py")
+        self.revert(login, NOW - 28 * DAY)
+        result = self.measure({"release": "merge", "branch": "main"})
+        self.assertEqual((result["releases"], result["failed"], result["failedBy"]), (3, 1, {"revert": 1}))
+        self.assertEqual(result["restoreHours"], [48.0], "from the Login release, not the Search release v1 would have blamed")
+        self.assertNotIn(login, json.dumps(result), "no commit name leaves the module")
+
+    def test_a_revert_shipped_in_the_same_deploy_blames_nothing(self):
+        base = self.commit("Base", NOW - 100 * DAY)
+        login = self.commit("Login", NOW - 30 * DAY, path="login.py", text="v1")
+        reverted = self.revert(login, NOW - 29 * DAY)
+        result = self.measure(JENKINS, reader=self.jenkins((NOW - 95 * DAY, "SUCCESS", base), (NOW - 28 * DAY, "SUCCESS", reverted)))
+        self.assertEqual((result["releases"], result["failed"]), (1, 0), "fixed before it was deployed")
+        self.assertTrue(result["ruleMatched"])
+
+    def test_a_rollback_deploy_fails_the_release_it_undid(self):
+        base = self.commit("Base", NOW - 100 * DAY)
+        one = self.commit("One", NOW - 40 * DAY)
+        two = self.commit("Two", NOW - 30 * DAY)
+        result = self.measure(JENKINS, reader=self.jenkins(
+            (NOW - 95 * DAY, "SUCCESS", base), (NOW - 39 * DAY, "SUCCESS", one), (NOW - 29 * DAY, "SUCCESS", two),
+            (NOW - 29 * DAY + 5 * HOUR, "SUCCESS", one),  # rollback to One
+            (NOW - 28 * DAY, "FAILURE", two),               # a failed run never deployed: not a failure
+        ))
+        self.assertEqual((result["releases"], result["failed"], result["failedBy"], result["restoreHours"]),
+                         (2, 1, {"rollback": 1}, [5.0]))
+        tags = self.measure({"release": "tag", "tagPattern": "v*"})
+        self.assertEqual(tags["failed"], 0, "no tags here; and tags are never read as rollbacks")
+
+    def test_rollbacks_come_only_from_a_deploy_tool(self):
+        one = self.commit("One", NOW - 40 * DAY)
+        self.git("tag", "v1", one)
+        two = self.commit("Two", NOW - 30 * DAY)
+        self.git("tag", "v2", two)
+        self.git("tag", "-a", "v2-old", "-m", "x", one, when=NOW - 29 * DAY)
+        self.assertEqual(self.measure({"release": "tag", "tagPattern": "v*"})["failed"], 0)
+
+    def test_a_rule_that_matched_nothing_shows_no_level_and_the_hint(self):
+        self.commit("Base", NOW - 100 * DAY)
+        for day in range(6):
+            self.commit(f"fix: part {day}" if day % 2 else f"Feature {day}", NOW - (30 - day) * DAY)
+        result = self.measure({"release": "merge", "branch": "main"})
+        self.assertEqual((result["releases"], result["failed"], result["ruleMatched"], result["fixesNamed"]), (6, 0, False, 3))
+        part = dora.section(self.repo, "shop", result, GUIDE, [])
+        failure = next(metric for metric in part["metrics"] if metric["id"] == "changeFailure")
+        self.assertEqual((failure["now"], failure["level"]), ("No failure found by your rule", None))
+        self.assertIn("3 commits start with fix:", failure["why"])
+        keyed = self.measure({"release": "merge", "branch": "main", "failure": "keywords", "keywords": ["fix:"]})
+        self.assertEqual(keyed["failed"], 3, "opting in counts each fix: against the release before it")
+
+    def test_under_five_releases_shows_the_counts_only(self):
+        self.commit("Base", NOW - 100 * DAY)
+        self.commit("One", NOW - 30 * DAY)
+        self.commit('Revert "One"', NOW - 29 * DAY)
+        result = self.measure({"release": "merge", "branch": "main"})
+        part = dora.section(self.repo, "shop", result, GUIDE, [])
+        failure = next(metric for metric in part["metrics"] if metric["id"] == "changeFailure")
+        self.assertEqual((failure["now"], failure["level"]), ("Not enough data yet", None))
+        self.assertEqual(failure["why"], "1 of 2 releases caused a failure. Not enough releases yet for a rate (needs 5).")
+
+    def test_with_and_without_claude_follows_the_reverted_commit(self):
+        self.git("config", "user.email", "test@example.com")
+        base = self.commit("Base", NOW - 100 * DAY)
+        helped_at = NOW - 30 * DAY
+        self.git("checkout", "-q", "-b", "mixed")
+        claude = self.commit("Claude's part", helped_at, path="a.py")
+        self.commit("My part", NOW - 29 * DAY, path="b.py")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "mixed", "-m", "Merge branch 'mixed'", when=NOW - 28 * DAY)
+        mixed = self.git("rev-parse", "HEAD")
+        reverted = self.revert(claude, NOW - 26 * DAY)
+        work = ClaudeWork(commits=(helped_at,))
+        rows = ((NOW - 95 * DAY, "SUCCESS", base), (NOW - 27 * DAY, "SUCCESS", mixed))
+
+        before = self.measure(JENKINS, reader=self.jenkins(*rows), work=work)
+        self.assertEqual((before["failed"], before["you"]["mixed"]), (0, 1), "the revert isn't deployed yet; the mixed release is left out")
+        self.assertEqual((before["you"]["withClaude"]["failureReleases"], before["you"]["withoutClaude"]["failureReleases"]), (0, 0))
+        part = dora.section(self.repo, "shop", before, GUIDE, [])
+        self.assertIn("1 of your releases mixed commits with and without Claude, so it is not in the change failure comparison.", part["notes"])
+
+        after = self.measure(JENKINS, reader=self.jenkins(*rows, (NOW - 25 * DAY, "SUCCESS", reverted)), work=work)
+        helped, alone = after["you"]["withClaude"], after["you"]["withoutClaude"]
+        self.assertEqual((after["failed"], after["failedBy"], after["you"]["mixed"]), (1, {"revert": 1}, 0))
+        self.assertEqual((helped["failureReleases"], helped["failed"], helped["restoreHours"]), (1, 1, [24.0]),
+                         "the reverted commit was Claude's, so the mixed release's failure is on the Claude side")
+        self.assertEqual((alone["failureReleases"], alone["failed"]), (1, 0), "the revert's own release, by hand")
+        self.assertEqual(helped["releases"], 1, "deploys still count the release as with Claude (D1)")
+
+    def test_a_revert_more_than_7_days_later_blames_nothing(self):
+        base = self.commit("Base", NOW - 100 * DAY)
+        login = self.commit("Login", NOW - 30 * DAY, path="login.py")
+        reverted = self.revert(login, NOW - 21 * DAY)
+        result = self.measure(JENKINS, reader=self.jenkins((NOW - 95 * DAY, "SUCCESS", base), (NOW - 29 * DAY, "SUCCESS", login),
+                                                           (NOW - 20 * DAY, "SUCCESS", reverted)))
+        self.assertEqual(result["failed"], 0, "a revert 9 days on is a change of plan, and the rule doesn't take over")
+
+
 class ProjectList(Repository):
     def test_pipelines_are_listed_for_the_setup_question(self):
         self.commit("CI", NOW - 5 * DAY, path=".github/workflows/deploy.yml", text="on: push\n")

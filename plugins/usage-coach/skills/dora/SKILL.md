@@ -37,7 +37,7 @@ The person asked for: `$ARGUMENTS`
 
 **1. Ask first.** Run `dora-status`. If `accepted` is false, show this notice and wait for a clear yes. Run nothing else until then.
 
-> The DORA check finds the git projects you worked in from your Claude Code logs of the last 90 days. For each project you choose, it reads the dates of commits, branches and tags with read-only git, checks commit subjects for words such as Revert or hotfix without keeping them, and reads only the trigger lines of its deploy pipeline file. If you choose GitHub releases, deployments, Actions runs or incident issues for a project, it reads their dates with your own `gh` sign-in, which goes over the network to GitHub. If you choose Jenkins, it reads that job's build list from your Jenkins server with the token in JENKINS_TOKEN, which it never saves. It never reads your code, and never fetches, pushes, starts a build or changes anything. The report and saved numbers stay on this computer. Continue?
+> The DORA check finds the git projects you worked in from your Claude Code logs of the last 90 days. For each project you choose, it reads the dates of commits, branches and tags with read-only git, checks commit subjects for words such as Revert or hotfix, and which commit a revert names, without keeping them, and reads only the trigger lines of its deploy pipeline file. If you choose GitHub releases, deployments, Actions runs or incident issues for a project, it reads their dates with your own `gh` sign-in, which goes over the network to GitHub. If you choose Jenkins, it reads that job's build list from your Jenkins server with the token in JENKINS_TOKEN, which it never saves. It never reads your code, and never fetches, pushes, starts a build or changes anything. The report and saved numbers stay on this computer. Continue?
 
 On a yes, run `dora-accept`. On a no, stop.
 
@@ -65,6 +65,8 @@ On a yes, run `dora-accept`. On a no, stop.
    2. A merge of a hotfix branch: `failure: hotfixBranch`, then ask for the prefix (suggest `hotfix/`): `hotfixPrefix: hotfix/`. Say that squash merges hide the branch name.
    3. A commit with your own words, such as rollback: `failure: keywords`, then ask for 1 to 10 words: `keywords: rollback, broken build`
    4. A GitHub issue with an incident label: `failure: incidentLabel` (only when `github` is set), then ask for the label (suggest `incident`): `incidentLabel: incident`
+
+   Whatever the answer, a revert that names its commit blames the release that shipped that commit, and a deploy tool's rollbacks and deploys that broke after they went out count too. Commits starting with `fix:` are never counted on their own, since most of them fix work not yet released. If the project writes conventional commits (`fix:`, `feat:`), say so, and offer answer 3 with `keywords: fix:` for a team whose fix: commits mostly fix what is already deployed.
 4. **When is service restored?**
    1. When the fix is committed, or the incident issue closed: `restore: fix`
    2. When the next release ships: `restore: nextRelease`

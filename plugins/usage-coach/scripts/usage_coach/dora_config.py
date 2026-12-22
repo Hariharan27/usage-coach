@@ -147,8 +147,9 @@ def describe(setup: dict[str, Any]) -> str:
     if setup.get("release") == "none":
         return "Not deployed, so it is not measured."
     restored = "when the fix is committed or the incident closed" if setup.get("restore") == "fix" else "when the next release ships"
-    return (f"A release is one of the {releases_phrase(setup)}. A release fails when it is followed within 7 days by "
-            f"{failures_phrase(setup)}. Service counts as restored {restored}.")
+    return (f"A release is one of the {releases_phrase(setup)}. A release fails when, within 7 days, a revert names a commit "
+            f"it shipped, a deploy rolls it back or breaks after it went out, or it is followed by {failures_phrase(setup)}. "
+            f"Service counts as restored {restored}.")
 
 
 def suggest(main: str | None, recent_tags: list[str]) -> dict[str, Any]:

@@ -246,7 +246,7 @@ METRICS = (
 # The four DORA metrics, measured for one git project at a time by /usage-coach:dora. What counts as a release, a failure
 # and a restore is the project's own answer to the setup questions, so `counted` says it in general terms.
 # Raise DORA_VERSION when a definition below changes, so months are only compared with the same definitions.
-DORA_VERSION = 3  # 2: deploys of new code only, commits that land together count once. 3: lead time per commit
+DORA_VERSION = 4  # 2: deploys of new code only, commits that land together count once. 3: lead time per commit. 4: a failure blames the release that shipped the broken change, rollbacks counted, 5 releases needed
 DORA_METRICS = (
     _number("deployFrequency", "Deployment frequency", DELIVERY, "Releases a week",
             "Successful deploys of new code over the last 90 days, a week, to the one environment you chose. The best source "
@@ -262,10 +262,15 @@ DORA_METRICS = (
             "are left out, and so is a commit written and committed straight on the production branch at once, unless a real "
             "deploy history shows when it shipped.",
             "Delivery", "hours", 24, 168, strict=True, minimum=3),
-    _percent("changeFailure", "Change failure rate", DELIVERY, "Releases followed within 7 days by a failure",
-             "Releases followed within 7 days by a failure, out of all releases in the last 90 days. A failure is what you chose for "
-             "the project: a revert or a hotfix, a hotfix branch, your own keywords, or a GitHub issue with your incident label.",
-             "Delivery", 15, 30),
+    _percent("changeFailure", "Change failure rate", DELIVERY, "Releases that caused a failure",
+             "Releases that caused a failure needing a fix, a rollback or an incident, out of all releases in the last 90 days, "
+             "found within 7 days. The release blamed is the one that shipped the broken change: the deploy that broke after it "
+             "went out, the deploy a rollback undid, the release that first shipped a commit a revert names, the last release "
+             "before an incident with your label, or, for a fix found by your rule (a revert or hotfix, a hotfix branch or your "
+             "own keywords), the last release before it that shipped new work. A fix shipped with the change it fixes is not a "
+             "failure, and a failed or aborted run never deployed, so it is not one either. Commits starting with fix: count "
+             "only when you add them as a keyword. Needs 5 releases.",
+             "Delivery", 15, 30, minimum=5, unseen="No failure found by your rule"),
     _number("timeToRestore", "Time to restore service", DELIVERY, "Hours from a failed release to its fix",
             "The middle time from a failed release to its fix, over the last 90 days: when the fix was committed or the incident "
             "closed, or when the next release shipped, as you chose for the project.",
