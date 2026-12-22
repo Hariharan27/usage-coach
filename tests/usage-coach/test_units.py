@@ -2465,6 +2465,13 @@ class Report(unittest.TestCase):
         self.assertIn('cell("Level", metricLevel(m))', report)
         self.assertEqual(re.findall(r"colSpan: (\d)", report), ["5"], "the opened details span the whole table")
 
+    def test_a_level_badge_never_breaks_across_lines(self):
+        for name in ("report.html", "dora.html"):
+            page = (REPO / "plugins" / "usage-coach" / "assets" / name).read_text(encoding="utf-8")
+            rule = re.search(r"^\.badge\{([^}]*)\}", page, re.MULTILINE)
+            self.assertIsNotNone(rule, f"{name} has no .badge rule")
+            self.assertIn("white-space:nowrap", rule[1].split(";"), f"{name}: the page breaks long words anywhere, so a narrow column would split a level name")
+
     def test_the_page_shows_the_parameters_first_then_the_cards(self):
         report = (REPO / "plugins" / "usage-coach" / "assets" / "report.html").read_text(encoding="utf-8")
         [order] = re.findall(r"main\.replaceChildren\((.*)\);", report)
