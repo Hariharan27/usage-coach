@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Claude Usage Coach: Delivery (DORA) parameters</title>
+<link rel="stylesheet" href="params.css">
+<style>
+  @page { @bottom-left { content: "Draft for discussion, 22 Dec 2026. All four built and committed: D1 5a62d02, D2 7eed4e3, D3 1b95e4c, D4 7423b81."; } }
+</style>
+</head>
+<body>
+
+<h1>Claude Usage Coach: Delivery (DORA) parameters</h1>
+<p class="lead">4 sub-parameters, the four DORA measures. Not part of the main report: measured by its own command, <code>/usage-coach:dora</code>, for each git project on its own. One section per project, never totalled. 90-day period. Read-only; dates and counts only.</p>
+<p class="note"><b>Which projects:</b> the folders of the person's Claude Code chats in the last 90 days. For each one the person answers setup questions once: what a release is (every merge to the production branch, a version tag pattern, a push to a deploy branch, a GitHub release, a GitHub deployment, a GitHub Actions deploy workflow, a Jenkins job, or not deployed), which branch and which environment count, and what a failure is (revert or hotfix, hotfix branch, their own keywords, or an incident label). When service was restored is not asked: it is read from the evidence (D4).</p>
+<p class="note"><b>One environment only.</b> Production is suggested. If a project only deploys to DEV or QA, that is measured and labelled, for example "Measured on DEV deploys, not production". Environments are never added together.</p>
+<p class="note"><b>Source:</b> Git = local git history · GitHub = <code>gh</code>, the person's own sign-in, read-only · Jenkins = one read-only build-list call, token from <code>JENKINS_TOKEN</code>, never saved. <b>How:</b> E = counted exactly · H = counted by code with a rule.</p>
+<p class="note"><b>With and without Claude:</b> a commit is "with Claude" when it was made or edited with Claude. Each measure is shown for the person and the team, split into with and without Claude.</p>
+<p class="note"><b>Bars</b> follow the DORA bands: Advanced = Elite, Practicing = High, Basic = Medium or Low. Kept as they are for now; to revisit later.</p>
+
+<h2>Where a release comes from: evidence levels</h2>
+<p class="note">The tool checks access first, then uses the highest level it can read, per project. If a level can't be read it drops to the next and the report says why. The report always shows the level used.</p>
+<table>
+  <colgroup><col style="width:6%"><col style="width:26%"><col style="width:38%"><col></colgroup>
+  <thead><tr><th>Level</th><th>Source</th><th>One release is</th><th>Label in the report</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>CI/CD run history: GitHub Actions or Jenkins</td><td>One successful deploy run whose commit differs from the last successful deploy</td><td>"From &lt;tool&gt; deploy history"</td></tr>
+    <tr><td>2</td><td>Pipeline trigger read from the workflow YAML or Jenkinsfile, plus local git</td><td>One trigger event in git: a merge, or a push</td><td>"From the pipeline trigger (&lt;on push / on PR merge&gt;) and git"</td></tr>
+    <tr><td>3</td><td>Local git plus the person's setup answers</td><td>One merge or push event, or a tag, by the answer</td><td>"Estimated from git and your answers"</td></tr>
+  </tbody>
+</table>
+<p class="small">At every level: a release carries every commit since the previous release · only new code counts (a re-deploy of the same commit is not a release) · failed and aborted runs never count · a Jenkins UNSTABLE build where only steps after the deploy failed counts as a release (D1) and a failure (D3).</p>
+
+<h2 class="page-break">The 4 DORA parameters</h2>
+<table class="card">
+  <colgroup><col class="c-id"><col class="c-name"><col class="c-what"><col class="c-src"><col class="c-band"><col class="c-band"><col class="c-adv"><col class="c-how"></colgroup>
+  <thead><tr><th>#</th><th>Parameter</th><th>What it measures</th><th>Source</th><th>Basic</th><th>Practicing</th><th>Advanced</th><th>How Claude helps</th></tr></thead>
+  <tbody>
+    <tr><td>D1</td><td>Deployment frequency</td><td>Successful deploys of new code to the chosen environment, per week (releases in 90 days ÷ 90/7), from the best evidence level</td><td>Jenkins / GitHub · E (L1)<br>Git · H (L2, L3)</td><td>Under 1 a week</td><td>1 to 7 a week</td><td>Over 7 a week (more than once a day)</td><td>Smaller changes (C1, C3); release steps as a skill (A2)</td></tr>
+    <tr><td>D2</td><td>Lead time for changes</td><td>Median, over every commit shipped, of the time from when the commit was written (author time) to the release that first shipped it. At Level 1, split into writing → merged and merged → deployed</td><td>D1 releases + Git · E (L1) / H (L2, L3); GitHub for squash merges</td><td>Over 1 week</td><td>1 day to 1 week</td><td>Under 1 day</td><td>Clear prompts and fewer corrections (Prompting, Steering); smaller changes for faster review</td></tr>
+    <tr><td>D3</td><td>Change failure rate</td><td>Releases that caused a failure needing a fix, a rollback or an incident within 7 days, out of all releases. The release that shipped the broken change is blamed</td><td>D1 releases + Git · E (deploy tool, linked reverts) / H (fix rule, incidents)</td><td>Over 30%</td><td>Over 15% to 30%</td><td>15% or less</td><td>Checked changes and ended green (C4, C5); a test hook</td></tr>
+    <tr><td>D4</td><td>Time to restore service</td><td>Median time from a failed release's deploy until service was back: the rollback deploy, the next good deploy, the release that shipped the revert or fix, or the incident issue closing. Needs 3 restores</td><td>D1–D3 + Git · E (deploy tool, linked reverts, incidents) / H (fix rule)</td><td>Over 1 day</td><td>1 hour to 1 day</td><td>Under 1 hour</td><td>A team <code>/incident</code> skill: read the logs with <code>@</code>, list recent releases, propose a rollback</td></tr>
+  </tbody>
+</table>
+
+<h3>D1 · Deployment frequency <span class="new">BUILT 22 DEC (5a62d02)</span></h3>
+<table>
+  <colgroup><col style="width:16%"><col></colgroup>
+  <tbody>
+    <tr><td><b>Unit</b></td><td>One successful deploy of new code to the chosen environment</td></tr>
+    <tr><td><b>Minimum data</b></td><td>1 release for now; under 5 keeps the "numbers can move a lot" note. 0 releases is a real answer: 0 a week, Basic</td></tr>
+    <tr><td><b>Evidence shown</b></td><td>Level and source label, environment, releases counted, commits shipped. At Level 3 with a manual pipeline: "Deploys are started by hand, so real deploys are probably fewer than this."</td></tr>
+    <tr><td><b>Why it changed</b></td><td>v1 counted every commit on main as a release. Ascend (90 days): 92 releases, 7.16 a week, Advanced, against 30 merged PRs and manual Jenkins deploys to DEV. v2 at Level 3: 30 releases, 2.33 a week</td></tr>
+    <tr><td><b>Still open</b></td><td>Other Jenkins UNSTABLE builds (a deploy stage itself unstable). Level 1 not yet checked against a real Jenkins</td></tr>
+  </tbody>
+</table>
+
+<h3 class="page-break">D2 · Lead time for changes <span class="new">BUILT 22 DEC (7eed4e3)</span></h3>
+<table>
+  <colgroup><col style="width:16%"><col></colgroup>
+  <tbody>
+    <tr><td><b>Unit</b></td><td>One commit shipped by a D1 release. Counted once, by the first release that shipped it. <code>lead = release time − author time</code>, never below 0</td></tr>
+    <tr><td><b>End point</b></td><td>Level 1: the deploy run's completion. Level 2: the merge or push event. Level 3: the merge, push or tag (an estimate; "real lead time is probably longer" when deploys are manual)</td></tr>
+    <tr><td><b>Squash merges</b></td><td>Start at the PR's first commit, only for projects whose answers already read GitHub; otherwise the commit's own author time, with a note</td></tr>
+    <tr><td><b>Left out</b></td><td>At Levels 2 and 3, commits written and committed straight on the branch within a minute; releases with no commit recorded; the first release ever. No cap on old commits</td></tr>
+    <tr><td><b>Minimum data</b></td><td>3 commits; under 3, "Not enough data"</td></tr>
+    <tr><td><b>With / without Claude</b></td><td>Per commit, not per release</td></tr>
+    <tr><td><b>Check</b></td><td>Ascend at Level 3: median 71 hours over 93 commits in 30 releases (middle half 24 to 275)</td></tr>
+  </tbody>
+</table>
+
+<h3>D3 · Change failure rate <span class="new">BUILT 22 DEC (1b95e4c)</span></h3>
+<table>
+  <colgroup><col style="width:16%"><col></colgroup>
+  <tbody>
+    <tr><td><b>Signals</b>, strongest first</td><td>Deployed then broke (Jenkins, Level 1) · rollback: a deploy of an older commit (Level 1) · revert linked by "This reverts commit &lt;sha&gt;" · incident issue · the person's fix rule (hotfix word, hotfix branch, keywords). A release counts as failed once</td></tr>
+    <tr><td><b>Rules</b></td><td>Within 7 days of the release, linked reverts included · fixed in the same release is not a failure · a release that carries a fix can still fail · failed and aborted runs are not failures · a fix for a release before the window is left out</td></tr>
+    <tr><td><b>Plain fix: commits</b></td><td>Never counted by default. When the rule finds nothing, the value is 0% with no band and the note "Your rule found no failures… it may not fit how this project marks fixes", plus a hint to add <code>keywords: fix:</code> when many commits start with fix:</td></tr>
+    <tr><td><b>Minimum data</b></td><td>5 releases. Under 5: counts only, no percent and no band</td></tr>
+    <tr><td><b>With / without Claude</b></td><td>A linked revert or rollback blames the broken commit's side. Otherwise only all-Claude or no-Claude releases; mixed releases are left out of the split, with a count. Each side needs 3 releases</td></tr>
+    <tr><td><b>Why it changed</b></td><td>v1 blamed the release just before the fix, not the one that shipped the broken change, and read 0% Elite when the rule matched nothing. Ascend: 0 revert or hotfix commits, so v1 read Elite, while 21 of 133 commits start with fix:</td></tr>
+    <tr><td><b>Check</b></td><td>Ascend at Level 3 (90 days to 22 Dec): the default rule found nothing, so "No failure found by your rule", no band, and the fix: hint (20 commits). With <code>keywords: fix:</code> set, 8 of 30 releases (27%)</td></tr>
+    <tr><td><b>Still open</b></td><td>Rollbacks and deploy-then-broke not yet checked against a real Jenkins (needs a token)</td></tr>
+  </tbody>
+</table>
+
+<h3 class="page-break">D4 · Time to restore service <span class="new">BUILT 22 DEC (7423b81)</span></h3>
+<table>
+  <colgroup><col style="width:16%"><col></colgroup>
+  <tbody>
+    <tr><td><b>Built on</b></td><td>D1's releases, D2's first-release-that-shipped-each-commit, D3's failures and signals. Reads nothing new: no new network calls, consent notice unchanged</td></tr>
+    <tr><td><b>Unit</b></td><td>One failed release from D3 that has been restored. Start: the failed release's deploy</td></tr>
+    <tr><td><b>Restored at</b>, by D3 signal</td><td>Deployed then broke → the next good deploy · rollback → the rollback deploy · linked revert → the release that shipped the revert · fix rule → the release that shipped the fix · incident → the issue closed. Earliest when several signals find one failure; never below 0</td></tr>
+    <tr><td><b>Rules</b></td><td>A fix committed but not yet shipped restores nothing. The "when is service restored?" setup question is removed; an older saved answer is ignored, noted once in the report, then dropped</td></tr>
+    <tr><td><b>Still broken</b></td><td>Not in the median. Told apart: "1 failure is still not restored after 5 days (release of 26 Nov)", with a warning when the oldest is longer than the median</td></tr>
+    <tr><td><b>Minimum data</b></td><td>3 restores for a median and a band. Under 3, each time is listed: "Restored in 2 hours and 30 hours. Not enough failures yet for a typical time (needs 3)"</td></tr>
+    <tr><td><b>With / without Claude</b></td><td>By who made the fix that brought service back, not who caused the failure. Restores with no fix commit (rollbacks, re-deploys, incidents) are in neither column, with a count. Each side needs 3 restores</td></tr>
+    <tr><td><b>Why it changed</b></td><td>v1 started from D3 v1's guessed release, stopped the clock when the fix was committed (coding time, not restore time), dropped failures still broken so the median looked better, and gave a band from 1 failure</td></tr>
+    <tr><td><b>Check</b></td><td>Ascend at Level 3 (90 days to 22 Dec): nothing to restore by the default rule. With <code>keywords: fix:</code> set, median 24 hours over 8 restores (0.01 to 167 hours), none still open; two checked by hand against git (72.0 h and 167.1 h)</td></tr>
+    <tr><td><b>Still open</b></td><td>Rollback, deploy-then-broke and incident restores not yet checked on real data (needs a Jenkins token or a project with incident issues)</td></tr>
+  </tbody>
+</table>
+
+<h2>Open questions</h2>
+<ol class="note">
+  <li><b>Bands:</b> kept as DORA's for now. Revisit once pilot teams have data?</li>
+  <li><b>D1 minimum data:</b> 1 release for now. Raise it?</li>
+  <li><b>Jenkins UNSTABLE builds</b> other than "only post-deploy steps failed": release, failure, or neither?</li>
+  <li><b>CI tools:</b> GitHub Actions and Jenkins in v1. Which comes next (GitLab CI, Azure DevOps, others)?</li>
+</ol>
+
+</body>
+</html>

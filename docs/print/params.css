@@ -1,0 +1,93 @@
+/* Shared print style for the parameter documents. Matches the 17 Dec 2026 PDF layout:
+   A4 landscape, blue card headings, light-blue table headers, footer with page number. */
+
+@page {
+  size: A4 landscape;
+  margin: 14mm 14mm 16mm 14mm;
+  @bottom-left {
+    content: var(--footer-note, "");
+    font: 7.5pt Helvetica, Arial, sans-serif;
+    color: #6b7280;
+  }
+  @bottom-right {
+    content: "Page " counter(page);
+    font: 7.5pt Helvetica, Arial, sans-serif;
+    color: #6b7280;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 8.3pt;
+  line-height: 1.35;
+  color: #1f2328;
+  margin: 0;
+}
+
+h1 { font-size: 19pt; margin: 0 0 6pt; }
+h2 { font-size: 12.5pt; color: #1f5fbf; margin: 14pt 0 5pt; break-after: avoid; }
+h3 { font-size: 10pt; color: #1f5fbf; margin: 10pt 0 4pt; break-after: avoid; }
+
+p { margin: 0 0 6pt; }
+p.lead { font-size: 9pt; color: #1f2328; }
+p.note, .note { color: #4b5563; }
+p.small { font-size: 7.8pt; color: #4b5563; }
+
+code {
+  font-family: Courier, "Courier New", monospace;
+  font-size: 8pt;
+  color: #374151;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid #cfd8e3;
+  margin: 0 0 4pt;
+  break-inside: auto;
+}
+table.summary { width: 48%; }
+tr { break-inside: avoid; }
+thead { display: table-header-group; }
+
+th {
+  background: #e8f0fb;
+  text-align: left;
+  font-weight: bold;
+  padding: 3pt 5pt;
+  border-bottom: 1px solid #cfd8e3;
+  font-size: 8pt;
+}
+td {
+  padding: 3pt 5pt;
+  vertical-align: top;
+  border-bottom: 1px solid #e1e7ef;
+}
+tr.total td { font-weight: bold; background: #f6f8fb; }
+
+.prop { font-style: italic; color: #6b7280; }
+.new { font-size: 7pt; font-weight: bold; color: #1f5fbf; white-space: nowrap; }
+
+/* Column widths for the 9-column card tables */
+table.card col.c-id { width: 3.5%; }
+table.card col.c-name { width: 9.5%; }
+table.card col.c-what { width: 22%; }
+table.card col.c-src { width: 8%; }
+table.card col.c-band { width: 8.5%; }
+table.card col.c-adv { width: 9%; }
+table.card col.c-how { width: 22%; }
+
+.cost {
+  font-size: 7.8pt;
+  color: #374151;
+  margin: 2pt 0 0;
+  break-before: avoid;
+  padding-left: 0;
+  list-style: none;
+}
+.cost li { margin: 0 0 1pt; }
+
+.page-break { break-before: page; }
+.keep { break-inside: avoid; }
