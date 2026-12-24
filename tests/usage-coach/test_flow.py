@@ -174,6 +174,11 @@ class Flow(SandboxCase):
 
 
 class Package(unittest.TestCase):
+    def test_only_the_coach_command_is_offered(self):
+        offered = sorted(path.parent.name for path in (PLUGIN / "skills").glob("*/SKILL.md"))
+        self.assertEqual(offered, ["usage-coach"], "DORA is parked in parked/dora")
+        self.assertNotIn("usage-coach:dora", (PLUGIN / "README.md").read_text(encoding="utf-8"))
+
     def test_the_skill_names_only_metrics_and_fields_that_exist(self):
         skill = (PLUGIN / "skills" / "usage-coach" / "SKILL.md").read_text(encoding="utf-8")
         ids = {metric.id for metric in METRICS}

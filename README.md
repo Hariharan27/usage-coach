@@ -7,14 +7,13 @@ It works for coding, emails, research and any other work you do in Claude Code. 
 - [Install](#install)
 - [Use it](#use-it)
 - [The 8 main parameters](#the-8-main-parameters)
-- [Delivery (DORA)](#delivery-dora)
 - [Privacy](#privacy)
 - [Development](#development)
 - [Documentation](#documentation)
 
 ## Install
 
-You need Claude Code, signed in, and Python 3.9 or later. There are no Python packages to install. The [GitHub CLI](https://cli.github.com) (`gh`) is optional, and only used for DORA metrics read from GitHub.
+You need Claude Code, signed in, and Python 3.9 or later. There are no Python packages to install.
 
 In your terminal:
 
@@ -33,7 +32,6 @@ Then start Claude Code, or restart it if it is already open, and type the comman
 | `/usage-coach:usage-coach project <name>` | The same, for one project |
 | `/usage-coach:usage-coach exclude <project>` | Leaves a project out |
 | `/usage-coach:usage-coach include <project>` | Puts it back |
-| `/usage-coach:dora` | Measures the DORA delivery metrics for your git projects |
 
 The coaching report needs at least 5 sessions in the last 30 days. A run goes like this:
 
@@ -160,22 +158,9 @@ The IDs have gaps because retired sub-parameters are not renumbered.
 
 The same tables, ready to print, are in the [8 main parameters PDF](docs/claude-usage-coach-parameters-8-main.pdf).
 
-## Delivery (DORA)
-
-`/usage-coach:dora` measures each git project you worked in with Claude Code over the last 90 days. It asks how each project reaches its users, then opens a separate report with one section per project.
-
-| Metric | What it measures | Basic | Practicing | Advanced (target) |
-| --- | --- | --- | --- | --- |
-| Deployment frequency | Releases of new code a week | Under 1 | 1 to 7 | Over 7 |
-| Lead time for changes | Median time from writing a commit to its release | Over 7 days | 1 to 7 days | Under 24 hours |
-| Change failure rate | Releases that caused a failure | Over 30% | Over 15% to 30% | 15% or less |
-| Time to restore service | Median time from a failed release until service is back | Over 24 hours | 1 to 24 hours | Under 1 hour |
-
-It can read deploys from GitHub Actions, GitHub deployments, Jenkins, or local git, and the report says which was used. The [plugin README](plugins/usage-coach/README.md#delivery-dora) has the setup questions, the Jenkins sign-in and the rules in full.
-
 ## Privacy
 
-- **Where your data goes:** your messages, the start of Claude's replies and some project and settings details go to the Claude model you already use, under your own account. There is no tracking. The DORA check contacts GitHub or your Jenkins server only if you choose them.
+- **Where your data goes:** your messages, the start of Claude's replies and some project and settings details go to the Claude model you already use, under your own account. There is no tracking.
 - **What is hidden:** passwords, keys, tokens and email addresses are hidden before any message is shown to Claude or saved. This works by pattern, so an unusual secret can be missed.
 - **What is kept:** reports, monthly numbers and short notes on each chat stay on your computer, readable only by you.
 - **What it changes:** nothing without your yes.
@@ -190,6 +175,7 @@ plugins/usage-coach/   the plugin: skills, scripts, report pages and feature gui
 tests/usage-coach/     tests, and made-up people to try the coach on
 tools/                 demo reports and review checks, not part of the plugin
 docs/                  requirements, metric definitions and design notes
+parked/                commands hidden for now, not part of the plugin
 ```
 
 The plugin uses only the Python standard library. From the repository root, run the tests and check the manifests:
@@ -217,8 +203,8 @@ claude --plugin-dir plugins/usage-coach
 
 | Document | What it holds |
 | --- | --- |
-| [Plugin README](plugins/usage-coach/README.md) | Full detail on use, privacy, how the numbers are made, and DORA |
+| [Plugin README](plugins/usage-coach/README.md) | Full detail on use, privacy and how the numbers are made |
 | [8 main parameters (PDF)](docs/claude-usage-coach-parameters-8-main.pdf) | Every sub-parameter with its source, levels and advice |
-| [DORA parameters (PDF)](docs/claude-usage-coach-parameters-dora.pdf) | The four delivery metrics |
+| [Parked: DORA](parked/dora/README.md) | The delivery metrics command, hidden for now, and how to bring it back |
 | [Metric tightening plan](docs/metric-tightening-plan.md) | How each metric was agreed, and its status |
 | [Requirements v4](docs/requirements-v4.md) | The product requirements |
