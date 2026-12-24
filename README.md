@@ -2,10 +2,11 @@
 
 Private coaching on how you use Claude Code. Usage Coach is a Claude Code plugin that reads your own session logs on your computer, reviews your chats the way an experienced colleague would, and opens a report showing what to improve, with your own examples and the best Claude feature for each.
 
-It works for coding, emails, research and any other work you do in Claude Code. It is for your own use: there is no overall score and no ranking. This is an early version (0.2.1).
+It works for coding, emails, research and any other work you do in Claude Code. It is for your own use: there is no overall score and no ranking. This is an early version (0.3.0, in development).
 
 - [Install](#install)
 - [Use it](#use-it)
+- [How it differs from Claude's default tools](#how-it-differs-from-claudes-default-tools)
 - [The 8 main parameters](#the-8-main-parameters)
 - [Privacy](#privacy)
 - [Development](#development)
@@ -36,13 +37,30 @@ Then start Claude Code, or restart it if it is already open, and type the comman
 The coaching report needs at least 5 sessions in the last 30 days. A run goes like this:
 
 1. **Ask.** The first time, it explains what it reads and waits for your yes.
-2. **Collect.** It reads your logs and settings, and runs Claude Code's `/insights`.
+2. **Collect.** It reads your logs and settings, and runs Claude Code's `/insights`, `/usage`, `/skill-doctor`, `/context` and `claude doctor`.
 3. **Review.** Claude reads each chat from start to end. Reviews are saved, so a repeat run is quicker.
 4. **Measure.** Code works out every number.
-5. **Advise.** The report opens in your browser: your top 3 improvements, one card for each main parameter, and now → next month → target for each metric.
+5. **Advise.** The report opens in your browser: your top 3 improvements, one card for each main parameter, and now → next month → target for each metric. Each card also shows what Claude's own tools add.
 6. **Offer.** It can create a missing CLAUDE.md for you, only if you say yes.
 
-The review and `/insights` use some of your Claude plan.
+The review and `/insights` use some of your Claude plan. The other four checks don't.
+
+`/insights` runs through the `claude` command in your terminal, which has its own sign-in, separate from the desktop app. If the report says the sign-in is no longer accepted, run `claude auth login`.
+
+## How it differs from Claude's default tools
+
+Default tools report what happened. Usage Coach measures the habit behind it, sets a target and tracks whether it changes.
+
+| Tool | What it does best | What Usage Coach adds | How Usage Coach uses it |
+| --- | --- | --- | --- |
+| `/insights` | Explains what went wrong and why | How often each habit happens, with a level and a target | Runs it: the reasons go on the matching cards |
+| `/usage` | Shows what drives your usage | The habits behind it, over 30 days | Runs it: Context, Automation and model, and Setup and usage |
+| `/skill-doctor` | Shows each skill's cost and use | Repeated steps that should become a skill | Runs it: Automation and model |
+| `/context` | Shows what fills one chat | Which chats grew too long, across the month | Runs it for a new chat: Context |
+| `/doctor` | Finds and fixes setup problems | How you prompt, steer and check | Runs its installation check, `claude doctor`, and says when to run the full one yourself |
+| `explain-usage` | Charts where one chat's tokens went | Advice across all your chats | Points to it when chats run long |
+
+The tools explain a card and never change its level. If one fails, the report is still made and says why. See [how it uses Claude's own tools](plugins/usage-coach/README.md#how-it-uses-claudes-own-tools) for the detail on each card.
 
 ## The 8 main parameters
 
@@ -161,6 +179,7 @@ The same tables, ready to print, are in the [8 main parameters PDF](docs/claude-
 ## Privacy
 
 - **Where your data goes:** your messages, the start of Claude's replies and some project and settings details go to the Claude model you already use, under your own account. There is no tracking.
+- **Projects you leave out:** `/insights`, `/usage` and `/skill-doctor` read every project, so they are skipped when you leave one out.
 - **What is hidden:** passwords, keys, tokens and email addresses are hidden before any message is shown to Claude or saved. This works by pattern, so an unusual secret can be missed.
 - **What is kept:** reports, monthly numbers and short notes on each chat stay on your computer, readable only by you.
 - **What it changes:** nothing without your yes.

@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from .goals import LEVELS, TOPICS
-from .insights import Facet
 from .logs import Session, Turn
 from .redact import snippet
 from .store import CoachError
@@ -117,7 +116,8 @@ def pages(chats: list[Chat], reviews: dict[str, Review]) -> list[list[Chat]]:
     return result
 
 
-def print_page(page: list[Chat], reviews: dict[str, Review], facets: dict[str, Facet]) -> str:
+def print_page(page: list[Chat], reviews: dict[str, Review]) -> str:
+    """The page for Claude to review. It holds only the messages: what /insights noted would sway the review, and so the levels."""
     lines: list[str] = []
     for kind in REPEATS:
         known = list(dict.fromkeys(entry["label"] for review in reviews.values() for entry in review.get(kind, [])))
@@ -126,9 +126,6 @@ def print_page(page: list[Chat], reviews: dict[str, Review], facets: dict[str, F
     for chat in page:
         part = f", part {chat.part} of {chat.parts}" if chat.parts > 1 else ""
         lines += ["", f"# Chat {chat.number}{part} · project {snippet(chat.session.name, 60)}"]
-        facet = facets.get(chat.session.id)
-        if facet and chat.session.last_at <= facet.saved_at:
-            lines += [f"/insights noted {what}: {snippet(text, 300)}" for what, text in (("the goal", facet.goal), ("a problem", facet.friction)) if text]
         for item in [*chat.before, *chat.items]:
             if item.turn.before:
                 lines.append(f"   Claude had said: {snippet(item.turn.before, BEFORE_LIMIT)}")

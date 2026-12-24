@@ -36,8 +36,12 @@ REWRITE = frozenset({"goalStated", "contextGiven", "definitionOfDone", "exampleS
                      "correctionsPerSession", "correctionQuality", "freshRestart", "planFirst"})
 
 
-def findings_for(analysis: Analysis, guide: dict[str, Any], targets: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """What Claude needs to write the advice: each finding with its strongest examples, and the files it should draft."""
+def findings_for(analysis: Analysis, guide: dict[str, Any], targets: dict[str, list[dict[str, Any]]],
+                 notes: dict[str, list[dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
+    """What Claude needs to write the advice: each finding with its strongest examples, the files it should draft, and
+    what Claude Code's own tools noted for its card."""
+    notes = notes or {}
+
     def candidate(found: Evidence, rewrite: bool) -> dict[str, Any]:
         turn = found.item.turn
         shown = {"n": found.item.number, "project": found.item.session.name, "said": snippet(turn.text, 400), "happened": found.happened}
@@ -51,6 +55,7 @@ def findings_for(analysis: Analysis, guide: dict[str, Any], targets: dict[str, l
         "candidates": [candidate(found, result.metric.id in REWRITE) for found in result.evidence[:CANDIDATES]],
         "rewritePrompts": result.metric.id in REWRITE,
         "drafts": targets.get(result.metric.id, []),
+        "alsoSeen": [{"tool": note["tool"], "period": note["period"], "text": " ".join([note["text"], *note["lines"]])} for note in notes.get(result.metric.group, [])],
     } for result in analysis.ranked]
 
 
@@ -184,8 +189,11 @@ def cards_shown(analysis: Analysis) -> list[dict[str, Any]]:
 
 
 def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: dict[str, Any],
-                run: dict[str, Any], created: int) -> dict[str, Any]:
-    """Everything the page shows. Prompts are redacted and shortened here."""
+                run: dict[str, Any], created: int, notes: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Everything the page shows. Prompts are redacted and shortened here. `notes` is what Claude Code's own tools found, from
+    tool_notes: it is shown next to the numbers and never changes one."""
+    notes = notes or {"cards": {}, "setup": []}
+
     def example(found: Evidence, better: str | None) -> dict[str, str | None]:
         item = found.item
         return {"when": _day(item.turn.at), "where": item.session.name, "said": snippet(item.turn.text, SNIPPET), "happened": redact(found.happened), "better": better}
@@ -210,7 +218,9 @@ def report_data(analysis: Analysis, advice: dict[str, dict[str, Any]], guide: di
         "totals": analysis.totals, "insights": run["insights"], "guideChecked": guide["checked"],
         "coverage": {"files": coverage["files"], "unreadableFiles": coverage["unreadable_files"],
                      "unreadableLines": coverage["unreadable_lines"], "copiedTurns": coverage["copied_turns"]},
-        "top": [result.metric.id for result in analysis.ranked[:3]], "metrics": metrics, "cards": cards_shown(analysis), "groups": list(GROUPS), "helper": HELPER,
+        "top": [result.metric.id for result in analysis.ranked[:3]], "metrics": metrics, "cards": [{**card, "tools": notes["cards"].get(card["name"], [])} for card in cards_shown(analysis)],
+        "setup": notes["setup"], "checks": [{"tool": check["tool"], "note": check["note"]} for check in run.get("checks", {}).values()],
+        "groups": list(GROUPS), "helper": HELPER,
     }
 
 

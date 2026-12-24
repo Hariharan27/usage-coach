@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Sequence
@@ -32,11 +32,11 @@ def find_claude(home: Path | None = None) -> str | None:
     return shutil.which("claude.exe" if sys.platform == "win32" else "claude", path=folders)
 
 
-def run(command: Sequence[str], limit: float) -> tuple[bool, str]:
-    """Runs a program without a shell. Never raises: a failure is a result."""
+def run(command: Sequence[str], limit: float, folder: Path | None = None) -> tuple[bool, str]:
+    """Runs a program without a shell, from `folder` if given. Never raises: a failure is a result."""
     try:
         done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              timeout=limit, encoding="utf-8", errors="replace", check=False)
+                              timeout=limit, encoding="utf-8", errors="replace", check=False, cwd=folder)
         return done.returncode == 0, done.stdout
     except (OSError, subprocess.SubprocessError):
         return False, ""
@@ -47,6 +47,8 @@ class Facet:
     goal: str
     friction: str
     saved_at: float  # milliseconds
+    outcome: str = ""  # such as "mostly_achieved"
+    problems: dict[str, int] = field(default_factory=dict)  # how often each kind came up, such as "wrong_approach"
 
 
 def read_facets(folder: Path) -> dict[str, Facet]:
@@ -59,8 +61,10 @@ def read_facets(folder: Path) -> dict[str, Facet]:
         except (OSError, ValueError, RecursionError):
             continue
         if isinstance(data, dict) and isinstance(data.get("session_id"), str):
-            goal, friction = (data.get(key) if isinstance(data.get(key), str) else "" for key in ("underlying_goal", "friction_detail"))
-            facets[data["session_id"]] = Facet(goal, friction, saved_at)
+            goal, friction, outcome = (data.get(key) if isinstance(data.get(key), str) else "" for key in ("underlying_goal", "friction_detail", "outcome"))
+            counts = data.get("friction_counts")
+            problems = {kind: count for kind, count in counts.items() if isinstance(count, int) and count > 0} if isinstance(counts, dict) else {}
+            facets[data["session_id"]] = Facet(goal, friction, saved_at, outcome, problems)
     return facets
 
 

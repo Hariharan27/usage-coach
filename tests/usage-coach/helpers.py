@@ -85,8 +85,92 @@ def fake_claude(root, body):
     path.chmod(0o755)
 
 
+# What Claude Code 2.1.357 printed for each check, with made-up names and numbers.
+USAGE = """You are currently using your subscription to power your Claude Code usage
+
+What's contributing to your usage?
+Approximate · sessions on this machine only · shares overlap
+
+Last 24h · 500 requests · 13 sessions
+  79%  Start fresh when you switch tasks · run /clear
+
+Last 7d · 5122 requests · 64 sessions
+  75%  Start fresh when you switch tasks · run /clear
+  47%  Check which models your subagents use · share covers whole sessions, not only subagents
+  24%  Turn off tracker when you don't need it
+  Top subagents: general-purpose 5%
+  Top MCP servers: tracker 24%, browser 6%
+"""
+SKILLS = """Skills loaded this session
+
+  skill                      source           context  7d tokens   uses  last used
+  never-used                 projectSettings     < 20          -     0×  never
+  notes:weekly               notes               ~200      12.5k     5×  16 days
+  usage-coach:usage-coach    usage-coach            -       1.1m     6×  1 day
+
+  context = this skill's one-line listing in the system prompt, included every turn
+  (dash = not in the current listing, costs nothing; full SKILL.md loads only when it runs)
+
+1 skill loaded but never used. Each one adds to the system prompt every turn. Disable in /skills, or remove from .claude/skills.
+"""
+CONTEXT_TEXT = """## Context Usage
+
+**Model:** claude-opus-5-6  
+**Tokens:** 30.3k / 1m (3%)
+
+### Estimated usage by category
+
+| Category | Tokens | Percentage |
+|----------|--------|------------|
+| System prompt | 3.3k | 0.3% |
+| System tools | 22.1k | 2.2% |
+| System tools (deferred) | 26.5k | 2.7% |
+| Messages | 888 | 0.1% |
+| Free space | 936.7k | 93.7% |
+| Autocompact buffer | 33k | 3.3% |
+
+### Skills
+
+| Skill | Source | Tokens |
+|-------|--------|--------|
+| never-used | User | < 20 |
+"""
+DOCTOR = """Claude Code doctor
+
+Running: native (2.1.357)
+
+This machine
+- Memory used by macOS's file-watching service (fseventsd): 4.6MB
+
+2 warnings found
+- Native installation exists but ~/.local/bin is not in your PATH
+  Fix: Open a new terminal
+- Config install method is 'unknown'
+
+For a full setup checkup that can also fix issues, run /doctor in a Claude Code session on this machine.
+"""
+
+
+def native_claude(root):
+    """The body of a `claude` that is signed in and prints the texts above. It notes what it was asked in `called`."""
+    folder = Path(root) / "printed"
+    folder.mkdir(exist_ok=True)
+    for name, text in (("usage", USAGE), ("skill-doctor", SKILLS), ("context", CONTEXT_TEXT)):
+        (folder / name).write_text(json.dumps({"is_error": False, "result": text}), encoding="utf-8")
+    (folder / "doctor").write_text(DOCTOR, encoding="utf-8")
+    return f"""echo "$@" >> "{root}/called"
+case "$1 $2" in
+  "auth status") echo '{{"loggedIn": true}}';;
+  "doctor ") cat "{folder}/doctor"; exit 1;;
+  "-p /insights") echo '{{"is_error": false}}';;
+  *) cat "{folder}$2";;
+esac"""
+
+
 def cli(root, *args, answer=""):
-    """Runs the real command line in a throwaway Claude folder."""
+    """Runs the real command line in a throwaway Claude folder. Without a `claude` of the test's own, one that fails keeps the real one out."""
+    if not (Path(root) / "bin" / "claude").exists():
+        fake_claude(root, "exit 1")
     environment = {"PATH": f"{root}/bin:/usr/bin:/bin", "HOME": str(root), "CLAUDE_CONFIG_DIR": f"{root}/claude", "LC_ALL": "C"}
     return subprocess.run([sys.executable, str(PLUGIN / "scripts" / "cli.py"), *args, "--data", f"{root}/data"],
                           input=answer, capture_output=True, encoding="utf-8", env={**os.environ, **environment}, check=False)

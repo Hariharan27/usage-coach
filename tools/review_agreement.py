@@ -84,7 +84,7 @@ def review_all(chats: list[Chat], model: str | None) -> tuple[dict[str, Any], fl
     reviews: dict[str, Any] = {}
     total, refused = 0.0, 0
     while waiting := pages(chats, reviews):
-        prompt, problem = guide + ASK + print_page(waiting[0], reviews, {}), ""
+        prompt, problem = guide + ASK + print_page(waiting[0], reviews), ""
         for _ in range(ATTEMPTS):
             text, cost = ask_claude(prompt + problem, model)
             total += cost

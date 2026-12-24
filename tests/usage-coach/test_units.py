@@ -21,7 +21,7 @@ from usage_coach.activity import is_top_model, model_label
 from usage_coach.commits import git_work
 from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, DORA_CARD, DORA_METRICS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
-from usage_coach.insights import Facet, find_claude, read_facets, refresh_insights, run
+from usage_coach.insights import find_claude, read_facets, refresh_insights, run
 from usage_coach.work import command_name
 from usage_coach.logs import PASTE_CHARACTERS, git_checkout, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, has_claude_md, points_to_source, project_for, read_sessions
 from usage_coach.metrics import SETUP_SHARE, Analysis, Evidence, Result, _memory_health, analyse, chosen_features, is_custom_skill
@@ -1753,7 +1753,7 @@ class ProjectMemoryCard(SandboxCase):
 
     def test_the_reviewer_sees_the_mistakes_found_so_far(self):
         chats = chats_from([make_session("a", ["t1"])])
-        text = print_page(chats, {"old": make_review(mistake=[("x", "Used npm instead of pnpm")])}, {})
+        text = print_page(chats, {"old": make_review(mistake=[("x", "Used npm instead of pnpm")])})
         self.assertIn("Mistakes found so far: Used npm instead of pnpm", text)
 
 
@@ -2350,10 +2350,11 @@ class Reviews(unittest.TestCase):
 
     def test_every_chat_is_shown_in_full_with_what_is_known(self):
         self.chats[1].items[0].turn.before, self.chats[1].items[0].turn.interrupted = "Which one?", True
-        text = print_page(self.chats, {"old": make_review(rule=[("x", "Keep it short")])}, {"a": Facet("Ship it", "Wrong file", START + 1), "b": Facet("Old", "", START - 1)})
+        text = print_page(self.chats, {"old": make_review(rule=[("x", "Keep it short")])})
         self.assertIn("Rules found so far: Keep it short", text)
-        self.assertIn("# Chat 1 · project app\n/insights noted the goal: Ship it\n/insights noted a problem: Wrong file\n1: text t1\n2: text t2", text)
-        self.assertIn("# Chat 2 · project app\n   Claude had said: Which one?\n3 (sent after stopping Claude): text t3", text, "an old /insights note is left out")
+        self.assertIn("# Chat 1 · project app\n1: text t1\n2: text t2", text)
+        self.assertIn("# Chat 2 · project app\n   Claude had said: Which one?\n3 (sent after stopping Claude): text t3", text)
+        self.assertNotIn("/insights", text, "its notes would sway the review, and so the levels")
 
     def test_a_long_chat_is_read_in_parts_and_counted_once(self):
         long = Session("long", "/work/app", "app", [Turn(f"x{i}", START, "y" * 900) for i in range(60)])
@@ -2362,9 +2363,9 @@ class Reviews(unittest.TestCase):
         self.assertGreater(len(parts), 1)
         self.assertEqual([item.number for chat in chats for item in chat.items], list(range(1, 66)))
         self.assertEqual([item.number for item in parts[1].before], [item.number for item in parts[0].items[-3:]])
-        self.assertIn("part 2 of", print_page([parts[1]], {}, {}))
+        self.assertIn("part 2 of", print_page([parts[1]], {}))
         for page in pages(chats, {}):
-            self.assertLess(len(print_page(page, {}, {})), 30000, "Claude Code cuts longer output")
+            self.assertLess(len(print_page(page, {})), 30000, "Claude Code cuts longer output")
         # A later part has no first request, so it has no goal or done line.
         unclear = (parts[0].key, chats[len(parts)].key, chats[len(parts) + 1].key)
         reviews = reviews_for(chats, [make_review(goal="no") if chat.key in unclear else make_review(goal=None) if chat.part > 1 else make_review() for chat in chats])
@@ -2475,7 +2476,7 @@ class Report(unittest.TestCase):
     def test_the_page_shows_the_parameters_first_then_the_cards(self):
         report = (REPO / "plugins" / "usage-coach" / "assets" / "report.html").read_text(encoding="utf-8")
         [order] = re.findall(r"main\.replaceChildren\((.*)\);", report)
-        self.assertEqual(re.findall(r"\.\.\.(\w+)\(\)", order), ["parameters", "top", "cards", "about"])
+        self.assertEqual(re.findall(r"\.\.\.(\w+)\(\)", order), ["parameters", "top", "cards", "setup", "about"])
 
     def test_a_card_shows_its_average_and_what_to_work_on_first(self):
         def result(id_, score, needs_work=False):
@@ -2669,6 +2670,9 @@ class Files(SandboxCase):
             (self.root / "facets" / f"{name}.json").write_text(text, encoding="utf-8")
         facets = read_facets(self.root)
         self.assertEqual([(key, facet.goal, facet.friction) for key, facet in facets.items()], [("s1", "Ship", "")])
+        self.assertEqual((facets["s1"].outcome, facets["s1"].problems), ("", {}))
+        (self.root / "facets" / "a.json").write_text('{"session_id":"s1","outcome":"mostly_achieved","friction_counts":{"buggy_code":2,"wrong_approach":0,"x":"many"}}', encoding="utf-8")
+        self.assertEqual((read_facets(self.root)["s1"].outcome, read_facets(self.root)["s1"].problems), ("mostly_achieved", {"buggy_code": 2}))
 
     def test_a_program_that_fails_or_hangs_is_a_result(self):
         self.assertEqual(run(["/does/not/exist"], 5), (False, ""))

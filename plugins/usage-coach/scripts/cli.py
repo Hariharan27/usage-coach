@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from usage_coach import dora
+from usage_coach.claude_tools import run_checks
 from usage_coach.delivery import DELIVERY_DAYS, ClaudeWork, measure_project
 from usage_coach.dora_config import RETIRED, describe, parse_answers, validate
 from usage_coach.drafts import personal_target, project_targets
@@ -32,9 +33,10 @@ from usage_coach.report import HELPER, findings_for, helper_data, open_page, par
 from usage_coach.review import REVIEW_VERSION, Chat, chats_from, pages, parse_reviews, print_page
 from usage_coach.setup import Setup, read_setup
 from usage_coach.store import CoachError, Store, claude_dir
+from usage_coach.tool_notes import tool_notes
 
 # Raise this when the first-run notice covers more, so people are asked again.
-NOTICE_VERSION = 8  # 8: says that the start of Claude's replies is read too
+NOTICE_VERSION = 9  # 8: says that the start of Claude's replies is read too. 9: the four quick checks
 # /usage-coach:dora has a notice of its own; raise this when it covers more.
 DORA_NOTICE_VERSION = 2  # 2: Jenkins and GitHub Actions
 DORA_WORK = "dora-work"
@@ -117,6 +119,7 @@ class Coach:
             where = f' for "{wanted}"' if wanted else ""
             raise CoachError(f"Only {len(sessions)} sessions were found{where}. The coach needs at least {MINIMUM_SESSIONS} to say anything useful.")
         insights = self._insights(sessions, bool(excluded))
+        checks = self._checks(bool(excluded))
         for session in sessions:  # which copy of a repository each chat changed, for A1's parallel edits; and R1's commits
             session.checkout, session.repo = git_checkout(session.project) if session.project else (None, None)
             session.git_work = git_work(session.work)
@@ -127,13 +130,14 @@ class Coach:
         projects = [{"folder": folder, "name": Path(folder).name.strip(), "covered": has_claude_md(folder)}
                     for folder in folders]
         self.store.write_json("work/run.json", {
-            "days": days, "until": until, "project": wanted or None, "coverage": asdict(coverage), "insights": insights,
+            "days": days, "until": until, "project": wanted or None, "coverage": asdict(coverage), "insights": insights, "checks": checks,
             "projects": projects, "setup": read_setup(self.claude, projects, not wanted and not excluded).to_json(),
             "sessions": [session.to_json() for session in sessions],
         })
         show({
             "sessions": len(sessions), "messages": sum(len(session.turns) for session in sessions),
-            "projects": list(dict.fromkeys(session.name for session in sessions)), "insights": insights["note"], "coverage": asdict(coverage),
+            "projects": list(dict.fromkeys(session.name for session in sessions)), "insights": insights["note"],
+            "checks": [check["note"] for check in checks.values()], "coverage": asdict(coverage),
             "pagesToReview": len(pages(chats_from(sessions), self._reviews())),
         })
 
@@ -145,6 +149,10 @@ class Coach:
         # The newest session is usually the one running this command, so it can't be covered yet.
         others = sorted(sessions, key=lambda session: session.last_at)[:-1]
         return refresh_insights(self.claude / "usage-data", max(session.turns[0].at for session in others), find_claude())
+
+    def _checks(self, some_excluded: bool) -> dict[str, dict[str, Any]]:
+        # They run from the coach's own folder, so no project's settings are read.
+        return run_checks(find_claude(), self.store.root, some_excluded and not self.options.insights_anyway, self.options.no_checks)
 
     def _reviews(self) -> dict[str, dict[str, Any]]:
         """Claude's notes on each chat. They hold record IDs, never the messages, and belong to one version of the guide."""
@@ -168,7 +176,7 @@ class Coach:
         if not waiting:
             return show("All chats are reviewed.")
         known = {chat.key: context.reviews[chat.key] for chat in context.chats if chat.key in context.reviews}
-        show(f"Pages left after this one: {len(waiting) - 1}\n\n{print_page(waiting[0], known, context.facets)}")
+        show(f"Pages left after this one: {len(waiting) - 1}\n\n{print_page(waiting[0], known)}")
 
     def review(self) -> None:
         context = self._context()
@@ -196,11 +204,18 @@ class Coach:
     def _guide() -> dict[str, Any]:
         return json.loads((ROOT / "data" / "feature-guide.json").read_text(encoding="utf-8"))
 
+    @staticmethod
+    def _notes(context: Context, analysis: Analysis) -> dict[str, Any]:
+        """What Claude Code's own tools add to each card. Made from the finished analysis, so it can't change a level."""
+        reviews = [(chat.session.id, context.reviews[chat.key]) for chat in context.chats]
+        return tool_notes(context.run.get("checks", {}), list(dict.fromkeys(chat.session for chat in context.chats)), context.facets, reviews,
+                          {result.metric.id for result in analysis.results if result.needs_work})
+
     def _findings(self, context: Context, analysis: Analysis) -> list[dict[str, Any]]:
         return findings_for(analysis, self._guide(), {
             "memoryCoverage": project_targets(context.run["projects"], context.chats, context.reviews),
             "repeatedInstructions": [personal_target(analysis.rules)],
-        })
+        }, self._notes(context, analysis)["cards"])
 
     def findings(self) -> None:
         context = self._context()
@@ -213,7 +228,7 @@ class Coach:
         advice = parse_advice(read_input(), findings) if findings else {}
         created = int(time.time() * 1000)
         guide = self._guide()
-        data = report_data(analysis, advice, guide, run, created)
+        data = report_data(analysis, advice, guide, run, created, self._notes(context, analysis))
         page = render_page((ROOT / "assets" / "report.html").read_text(encoding="utf-8"), data)
         # The guide page sits next to the report, so the report's links to it work from disk.
         helper = render_page((ROOT / "assets" / "helper.html").read_text(encoding="utf-8"), helper_data(guide))
@@ -375,7 +390,7 @@ def main() -> int:
     parser.add_argument("--data", help="where reports and settings are kept")
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--project", help="only this project")
-    for flag in ("--no-insights", "--insights-anyway", "--no-open"):
+    for flag in ("--no-insights", "--insights-anyway", "--no-checks", "--no-open"):
         parser.add_argument(flag, action="store_true")
     try:
         options = parser.parse_intermixed_args()

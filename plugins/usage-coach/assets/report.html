@@ -37,6 +37,7 @@ th,td{text-align:left;padding:9px 10px;border:1px solid var(--line);vertical-ali
 .badge{display:inline-block;white-space:nowrap;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;background:var(--plain);color:var(--ink)}
 .basic{background:var(--basic-bg);color:var(--basic)}.practicing{background:var(--practicing-bg);color:var(--practicing)}.advanced{background:var(--advanced-bg);color:var(--advanced)}
 table.fixed{table-layout:fixed}.fixed th:first-child{width:36%}
+.tools{margin-top:16px}.tools h3{margin-bottom:8px}.tool{border-top:1px solid var(--line);padding:9px 0}.tool p{margin:4px 0 0}.tool ul{margin:4px 0 0;padding-left:20px}
 dl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 12px;margin:0 0 8px}dt{color:var(--soft)}dd{margin:0}a{color:var(--accent)}q{font-style:italic}
 button{font:inherit;color:var(--accent);background:none;border:0;padding:4px 0;cursor:pointer;text-align:left}.link{text-decoration:underline}
 .open{font-weight:600}.open::before{content:"▸";display:inline-block;width:1.1em}.open[aria-expanded=true]::before{content:"▾"}
@@ -225,26 +226,36 @@ tbody tr{display:block;border:1px solid var(--line);padding:8px 10px;margin-bott
         el("div", {}, ...coaching(m), rest.length ? part("One more example", ...rest.map(example)) : null, ...feature(m), counted(m))));
   }
 
+  // What Claude Code's own tools found. It sits next to the numbers, with its source and period, and changes none of them.
+  const toolNote = note => el("div", {className: "tool"}, badge(note.tool), " ", el("span", {className: "soft small"}, note.period), p(note.text),
+    note.lines.length ? el("ul", {}, ...note.lines.map(line => el("li", {}, line))) : null);
+  const tools = c => c.tools.length ? el("section", {className: "tools"}, el("h3", {}, "What Claude's own tools add"), p("This helps explain the card. It doesn't change the level.", "soft small"), ...c.tools.map(toolNote)) : null;
+
+  function setup() {
+    if (!data.setup.length) return [];
+    return [el("h2", {}, "Setup and usage"), el("div", {className: "card"}, p("About your computer and your plan. These aren't habits, so they have no level or target.", "soft small"), ...data.setup.map(toolNote))];
+  }
+
   function cards() {
     return data.cards.map((c, index) => {
       return el("section", {id: cardId(c), className: "card param"},
         el("div", {className: "row"}, el("div", {}, el("h2", {}, `${index + 1}. ${c.name}`), el("div", {className: "soft"}, c.question)),
           el("div", {}, score(c), el("div", {className: "soft small"}, `${targets(c)}${c.counted < c.of ? ` · ${c.of - c.counted} without enough data` : ""}`))),
-        focus(c), table(c), el("p", {className: "small", style: "margin:12px 0 0"}, el("a", {href: "#today"}, "↑ Back to all parameters")));
+        focus(c), table(c), tools(c), el("p", {className: "small", style: "margin:12px 0 0"}, el("a", {href: "#today"}, "↑ Back to all parameters")));
     });
   }
 
   function about() {
     const c = data.coverage;
     return [el("h2", {}, "About this report"), el("div", {className: "card"}, facts([["Read", `${c.files} log files on this computer`], ["Could not read", `${c.unreadableFiles} files and ${c.unreadableLines} lines`],
-      ["Copied messages", `${c.copiedTurns} skipped, so copied chats are counted once`], ["/insights", data.insights.note], ["Feature guide", `Checked against the Claude docs on ${data.guideChecked}`],
+      ["Copied messages", `${c.copiedTurns} skipped, so copied chats are counted once`], ["/insights", data.insights.note], ...data.checks.map(check => [check.tool, check.note]), ["Feature guide", `Checked against the Claude docs on ${data.guideChecked}`],
       ["Not covered", "Other computers, cloud sessions and claude.ai chats"]]))];
   }
 
   document.getElementById("period").textContent = `The ${data.days} days up to ${new Date(data.created).toLocaleDateString(undefined, {dateStyle: "long"})}${data.project ? ` · ${data.project} only` : ""}`;
   const {sessions, projects, messages, activeMinutes} = data.totals;
   document.getElementById("totals").textContent = `${plural(sessions, "session")} · ${messages.toLocaleString()} messages · ${plural(projects, "project")} · ${Math.round(activeMinutes / 6) / 10} active hours`;
-  main.replaceChildren(...parameters(), ...top(), el("h2", {}, "Each parameter, with your own examples"), ...cards(), ...about());
+  main.replaceChildren(...parameters(), ...top(), el("h2", {}, "Each parameter, with your own examples"), ...cards(), ...setup(), ...about());
 })();
 </script>
 </body>

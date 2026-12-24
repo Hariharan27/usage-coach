@@ -4,12 +4,13 @@ from __future__ import annotations
 import ast
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
 import unittest
 
-from helpers import DAY, MINUTE, PLUGIN, REPO, SandboxCase, cli, fake_claude, human, reply, tool, write_log
+from helpers import DAY, MINUTE, PLUGIN, REPO, SandboxCase, cli, fake_claude, human, native_claude, reply, tool, write_log
 
 from usage_coach.goals import DORA_METRICS, GROUPS, METRICS
 
@@ -139,25 +140,72 @@ class Flow(SandboxCase):
 
     def test_insights_runs_inside_the_command(self):
         self.step("accept")
-        fake_claude(self.root, f"""if [ "$1" = auth ]; then echo '{{"loggedIn": true}}'; else echo "$@" > "{self.root}/called"; echo '{{"is_error":false}}'; fi""")
+        fake_claude(self.root, f"""if [ "$1" = auth ]; then echo '{{"loggedIn": true}}'; else echo "$@" >> "{self.root}/called"; echo '{{"is_error":false}}'; fi""")
         self.assertIn("Ran /insights", json.loads(self.step("collect"))["insights"])
-        self.assertTrue((self.root / "called").read_text(encoding="utf-8").startswith("-p /insights "))
+        self.assertIn("-p /insights ", (self.root / "called").read_text(encoding="utf-8"))
         fake_claude(self.root, "exit 1")
         self.assertIn("logs alone", json.loads(self.step("collect"))["insights"])
 
-    def test_saved_insights_reach_the_chats_when_a_run_fails(self):
+    def test_saved_insights_reach_the_report_when_a_run_fails(self):
         self.step("accept")
         facets = self.root / "claude" / "usage-data" / "facets"
         facets.mkdir(parents=True)
-        (facets / "s1.json").write_text('{"session_id": "s1", "underlying_goal": "Ship the login"}', encoding="utf-8")
+        (facets / "s1.json").write_text('{"session_id": "s1", "underlying_goal": "Ship the login", "outcome": "fully_achieved"}', encoding="utf-8")
         fake_claude(self.root, """if [ "$1" = auth ]; then echo '{"loggedIn": true}'; else echo '{"is_error":true,"api_error_status":401}'; exit 1; fi""")
-        self.assertRegex(json.loads(self.step("collect"))["insights"], "could not be refreshed.*claude auth login.*Used the results saved")
-        self.assertIn("/insights noted the goal: Ship the login", self.step("chats"))
+        collected, _, report = self.run_all()
+        self.assertRegex(collected["insights"], "could not be refreshed.*claude auth login.*Used the results saved")
+        results = next(card for card in self.shown(report)["cards"] if card["name"] == "Results")
+        self.assertEqual([note["text"] for note in results["tools"]], ["Whether 1 chat reached the goal: 1 fully."])
+
+    def test_the_tools_explain_the_cards_and_never_change_a_number(self):
+        self.step("accept")
+        _, _, alone = self.run_all("--no-insights", "--no-checks")
+        before = self.shown(alone)
+        facets = self.root / "claude" / "usage-data" / "facets"
+        facets.mkdir(parents=True)
+        for i in range(4):
+            (facets / f"s{i}.json").write_text(json.dumps({"session_id": f"s{i}", "outcome": "fully_achieved", "friction_counts": {"misunderstood_request": 1},
+                                                           "friction_detail": f"Fixed the wrong bug, password: {SECRET}"}), encoding="utf-8")
+        fake_claude(self.root, native_claude(self.root))
+        shutil.rmtree(self.root / "data" / "snapshots")
+        (self.root / "data" / "reviews.json").unlink()  # reviewed again, with the tools' results at hand
+        collected, findings, report = self.run_all()
+        self.assertEqual(collected["checks"], [f"Ran {name} for this report." for name in ("/usage", "/skill-doctor", "/context", "claude doctor")])
+        after = self.shown(report)
+        self.assertEqual(before["metrics"], after["metrics"], "every number, level and example is the same")
+        self.assertEqual([{**card, "tools": []} for card in after["cards"]], [{**card, "tools": []} for card in before["cards"]])
+        self.assertEqual(before["cards"][0]["tools"], [])
+        [prompting] = after["cards"][0]["tools"]
+        self.assertEqual((prompting["period"], prompting["text"]), ("Covers 4 of your 6 chats", "Claude misunderstood the request in 4 of the 4 chats it covers."))
+        self.assertIn("wrong bug", prompting["lines"][0])
+        self.assertNotIn(SECRET, json.dumps([after, findings]), "a secret in a note is hidden")
+        self.assertEqual([note["tool"] for note in after["setup"]], ["/usage", "claude doctor"])
+        self.assertIn("/insights", [note["tool"] for note in next(f for f in findings if f["id"] == "goalStated")["alsoSeen"]])
+
+    def test_the_report_is_made_when_every_tool_fails(self):
+        self.step("accept")
+        for body in ("exit 1", "echo '{}'", "echo '{\"is_error\": true, \"result\": \"Not logged in\"}'", "echo 'A new format'"):
+            with self.subTest(body):
+                fake_claude(self.root, body)
+                collected, _, report = self.run_all()
+                self.assertEqual(sum("was not used" in note for note in collected["checks"]), 4)
+                shown = self.shown(report)
+                self.assertEqual((shown["setup"], [card["tools"] for card in shown["cards"]]), ([], [[]] * len(GROUPS)))
+                self.assertEqual(len(shown["checks"]), 4, "the report says why each one is missing")
+
+    def shown(self, report):
+        page = (self.root / "data" / "reports" / report["report"].rsplit("/", 1)[1]).read_text(encoding="utf-8")
+        return json.loads(re.search(r'id="data">(.*?)</script>', page, re.DOTALL)[1])
 
     def test_left_out_projects_are_never_read_into_a_run(self):
         self.step("accept")
         self.assertEqual(json.loads(self.step("exclude", "Other", "Project")), {"excluded": ["Other Project"]})
-        self.assertIn("reads every project", json.loads(self.step("collect"))["insights"])
+        fake_claude(self.root, native_claude(self.root))
+        collected = json.loads(self.step("collect"))
+        self.assertIn("reads every project", collected["insights"])
+        self.assertEqual(["reads every project" in note for note in collected["checks"]], [True, True, False, False])
+        called = (self.root / "called").read_text(encoding="utf-8")
+        self.assertNotRegex(called, "/insights|/usage|/skill-doctor", "a tool that reads every project is never started")
         self.step("exclude", "APP")
         self.fails("Only 0 sessions", "collect")
         self.assertEqual(json.loads(self.step("include", "app")), {"excluded": ["Other Project"]})
@@ -191,7 +239,7 @@ class Package(unittest.TestCase):
     def test_the_skill_names_only_metrics_and_fields_that_exist(self):
         skill = (PLUGIN / "skills" / "usage-coach" / "SKILL.md").read_text(encoding="utf-8")
         ids = {metric.id for metric in METRICS}
-        fields = {"rewritePrompts", "alreadyInFile", "rulesToCover", "inGit"}  # fields of a finding the skill tells Claude to read
+        fields = {"alsoSeen", "rewritePrompts", "alreadyInFile", "rulesToCover", "inGit"}  # fields of a finding the skill tells Claude to read
         named = set(re.findall(r"`([a-z]+[A-Z]\w*)`", skill)) | set(re.findall(r"^# ([a-z]+[A-Z]\w*)$", skill, re.MULTILINE))
         self.assertTrue(named)
         self.assertEqual(sorted(named - ids - fields), [])
