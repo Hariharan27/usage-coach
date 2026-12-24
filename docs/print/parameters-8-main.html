@@ -41,7 +41,7 @@
   <colgroup><col class="c-id"><col class="c-name"><col class="c-what"><col class="c-src"><col class="c-band"><col class="c-band"><col class="c-adv"><col class="c-how"></colgroup>
   <thead><tr><th>#</th><th>Parameter</th><th>What it measures</th><th>Source</th><th>Basic</th><th>Practicing</th><th>Advanced</th><th>How to get better</th></tr></thead>
   <tbody>
-    <tr><td>P1</td><td>Goal stated</td><td>Requests that start a new task, anywhere in a chat, that say what is wanted and why. Questions, follow-ups, corrections, small one-step actions and a chat that goes on from earlier work are left out</td><td>Logs · J</td><td>Under 40%</td><td>40% to under 70%</td><td>70% or more <span class="prop">(proposed)</span></td><td>Say the outcome, not only the action: "Add a cache <b>so the orders page loads under 1 s</b>"</td></tr>
+    <tr><td>P1</td><td>Goal stated</td><td>Requests that start a new task, anywhere in a chat, that say what is wanted and why. Questions, follow-ups, corrections, small one-step actions, requests that are only git steps ("commit and push") and a chat that goes on from earlier work are left out</td><td>Logs · J + H</td><td>Under 40%</td><td>40% to under 70%</td><td>70% or more <span class="prop">(proposed)</span></td><td>Say the outcome, not only the action: "Add a cache <b>so the orders page loads under 1 s</b>"</td></tr>
     <tr><td>P2</td><td>Context given</td><td>New tasks in which Claude searched, read or changed files, that name the file with <code>@</code>, a path, a file name or a link</td><td>Logs · E + J</td><td>Under 20%</td><td>20% to under 50%</td><td>50% or more <span class="prop">(proposed)</span></td><td>Type <code>@</code> and pick the file instead of describing where it is</td></tr>
     <tr><td>P3</td><td>Definition of done</td><td>New tasks that say how to tell they are finished: a test or command to run, the output expected, or a clear finish line</td><td>Logs · J</td><td>Under 20%</td><td>20% to under 50%</td><td>50% or more <span class="prop">(proposed)</span></td><td>End with "Done when <code>npm test -- auth</code> passes" or the result you expect</td></tr>
     <tr><td>P4</td><td>Example shown</td><td>Every format or style request in a chat (a table, a layout, a tone, "make it short") that points to an example to follow</td><td>Logs · J</td><td>Under 10%</td><td>10% to under 30%</td><td>30% or more <span class="prop">(proposed)</span></td><td>"Format it like @docs/sample.md"</td></tr>
@@ -50,7 +50,7 @@
   </tbody>
 </table>
 <ul class="cost">
-  <li><b>Cost shown:</b> P1, P3 corrections per task without against with · P2 searches before opening a file · P4 corrections after the request · P5 bundles where an ask was skipped or half-done · P6 tokens re-read (paste size × later messages).</li>
+  <li><b>Cost shown:</b> P1, P3 corrections per task without against with (P1: only from a gap of 0.2) · P2 searches before opening a file · P4 corrections after the request · P5 bundles where an ask was skipped or half-done · P6 tokens re-read (paste size × later messages).</li>
 </ul>
 
 <!-- 2. Steering -->

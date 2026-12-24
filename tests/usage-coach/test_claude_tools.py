@@ -11,7 +11,7 @@ from usage_coach.claude_tools import CHECKS, parse_context, parse_doctor, parse_
 from usage_coach.goals import AUTOMATION, CONTEXT, GROUPS, MEMORY, METRICS, PLANNING, PROMPTING, RESULTS, SAFETY, STEERING
 from usage_coach.insights import Facet, run
 from usage_coach.logs import Session
-from usage_coach.tool_notes import tool_notes
+from usage_coach.tool_notes import misunderstood_sessions, tool_notes
 
 
 def printed(command, limit=0):
@@ -130,6 +130,8 @@ class Notes(unittest.TestCase):
         self.assertEqual(cards[MEMORY][0]["lines"], ["app: Broke the build"])
         self.assertEqual(cards[RESULTS][0]["text"], "Whether 2 chats reached the goal: 1 fully, 1 partly.")
         self.assertNotIn("Out of date", str(cards), "a chat that went on since then has an old note")
+        self.assertEqual(misunderstood_sessions(sessions, facets), {"a"}, "not b, which had other problems, nor the old note")
+        self.assertEqual(misunderstood_sessions(sessions, {}), set())
 
 
 if __name__ == "__main__":

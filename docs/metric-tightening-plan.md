@@ -49,6 +49,7 @@ Review-guide changes that need every chat read again. They wait until all the ju
 - **S5 (21 Dec):** drop the chat-level `restart: yes|no|none` line. S5 is now worked out from the correction lines and the chat times, so the line is read but not used.
 - **S1/S2 task grouping (21 Dec):** each `correction` line names the task it belongs to, e.g. `correction 9: clear, task 1`. Today code gives a correction to the latest task started before it, so going back to an earlier task ("the login from before is still broken") charges the wrong task. Also count corrections in a continued chat that come before its first counted task, which are dropped today. Affects S1, S2, S3, S5 and P1's impact line (all use `_corrections_per_task`). **Verify at the end:** on the real-log sample, compare per-task corrections and loops before and after, and spot-check that each correction's task is right.
 - **A2 (22 Dec):** don't mark a `routine` on a short yes to Claude's own offer ("Yes, go ahead and push it" after Claude asked whether to push). The person typed no steps, so it is not a routine they repeat. Today one of the 4 messages behind "Commit, push and open or update the PR" is such a yes; the routine still shows in 2 chats without it.
+- **P1 (24 Dec):** have the review mark requests that are only git steps, in any language, and drop the English word rule in code (`is_git_only`).
 
 ## Later (lowest priority, after the review raise)
 
@@ -65,7 +66,7 @@ Prompting → Steering → Planning and checking → Context → Project memory 
 
 | # | Sub-parameter | Method | Status |
 |---|---|---|---|
-| P1 | Goal stated | J | Done (21 Dec). Later: rule problems 2–4 |
+| P1 | Goal stated | J + H | v2 done (24 Dec): costliest examples first, cost line only for a real gap, git-only requests left out. Later: rule problems 2–4 |
 | P2 | Context given | E + J | Done (21 Dec) |
 | P3 | Definition of done | J | Done (21 Dec) |
 | P4 | Example shown | J | Done (21 Dec) |
@@ -184,6 +185,25 @@ The parameters doc asks for DORA "shown for the person and the team, split into 
 | Version | DORA version stays 1: the team numbers, levels and targets are unchanged, so earlier months still compare. The split adds columns only and is not saved month to month |
 | Real-log check (22 Dec) | Projects from the last 90 days of chats; Claude's commits found: Project A 70, usage-coach 66, Project B 8, Project D 2, Project E 2. Project D: 0.9 releases a week with Claude, 0.4 without. Project B: all 4 releases with Claude, none without, so no comparison. Project A: 21 of 46 releases are yours, 1 with Claude: Claude's 70 commits are on feature branches not on `origin/main` (one marked "before squash"), so they haven't shipped, or shipped squashed into new commits. usage-coach: Claude's work is on the unmerged `nine-parameter-cards` branch. **Known gap:** a squash made by hand more than a day after Claude's last change to its files, with no co-author line, counts as without Claude |
 | Privacy | Only dates, counts and the yes/no for each commit leave git. Commit messages, emails and file names are never saved or shown |
+
+### P1 v2 · Goal stated: better examples, an honest cost line, no git-only requests (agreed 24 Dec 2026)
+
+Changes to the P1 spec below. Everything not named here stays as it was.
+
+| Field | Decision |
+|---|---|
+| Why | On the 22 Dec review (292 tasks), none of the 5 examples offered had needed a correction, though 33 tasks without a goal had. The report said "0.4 corrections against 0.3", which was 0.36 against 0.32. About 20 short git requests counted as tasks without a goal, though their goal is obvious |
+| Default tools | `/insights` only. It explains the card (misunderstood requests) and never sets the number: it doesn't judge whether a goal was stated, and it covers only some chats. `/usage`, `/context`, `/skill-doctor` and `/doctor` don't look at how you ask |
+| Examples | Tasks without a goal, those with the most corrections first. Between equals, chats where `/insights` noted a misunderstood request come first, then the newest. Still one example per chat before a second. An `/insights` note older than the chat's last message is not used |
+| Cost line | Shown only with 5 or more tasks on each side, and when tasks without a goal needed at least **0.2** more corrections each (*proposed*). Before rounding, so a gap made by rounding never shows |
+| Git-only requests | Left out of P1: "commit and push", "rebase and update the PR". This reverses the 21 Dec decision to keep them, for P1 only: P3, S1 and the other metrics that use the task list still count them, until their own round. A correction after one still belongs to it, not to the task before |
+| Git rule (H) | Code, so saved reviews keep working and no chat is read again. Left out only when every word is a git word or a filler, a branch path, a number or a link, and at least one word is only used for git (commit, push, rebase, PR, branch…). Any other word keeps the request in: "fix the login bug and push" and "merge the two dashboards" still count. When unsure, it counts |
+| Limits | English words only. A git request with a typo or in another language is still counted, as before. For the one-time review raise: let the review mark these requests instead, which covers every language |
+| Who it helps | New users see the requests that really cost them rework. Everyday coders and teams are not marked down for routine git steps. Power users get no cost claim their data doesn't support. Non-coders get the better examples; the git rule never touches them |
+| Versions | Metric version 47, because the number changes. Review version stays 4 |
+| Tests | Order by corrections, then `/insights`, then newest; `/insights` changes no number or level; gap just under and at 0.2; git-only requests in and out; a correction after a git request stays with it |
+| Real-log check (24 Dec) | The saved 22 Dec reviews, old code against new, 102 of 104 chats matched. **48% → 49%, still Practicing**; no other metric changed. 5 of 286 tasks left out as git-only, each one correct. The first 5 examples now needed 6, 4, 4, 4 and 3 corrections; before, none. The cost line is gone (0.36 against 0.32) |
+| Found in the check | The git rule catches far fewer than the roughly 20 short git requests seen by eye: typos ("coauther"), names ("my acme repo") and extra asks keep the rest in. That is the safe side; the review raise is the real fix |
 
 ### P1 · Goal stated (agreed 21 Dec 2026)
 

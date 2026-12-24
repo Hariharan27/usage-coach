@@ -6,11 +6,11 @@ import statistics
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Collection
 
 from .activity import COMPACT, HEADLESS, PLAN, SKILLS, SUBAGENTS, WORKTREES, is_top_model, model_label
 from .goals import CARDS, METRICS, Metric, card_level, goal_for, level_for, progress_for, round_half_up
-from .logs import Session, is_inside, is_list
+from .logs import Session, is_git_only, is_inside, is_list
 from .redact import snippet
 from .review import REPEATS, Chat, Item
 from .safety import is_too_wide
@@ -38,6 +38,7 @@ MANY_TASKS = 6  # tasks in one chat: enough to carry a lot of unrelated history
 SIDE_TOKENS = 20_000  # what Claude's own searching and reading added to the main chat for one request: worth a subagent (about 10% of a 200k context)
 SLOW_RESULT_MINUTES = 45
 COMPARE_MINIMUM = 5  # tasks needed on each side before the cost with and without a goal, or a file, is compared
+GOAL_GAP = 0.2  # more corrections per task without a goal than with one: a smaller gap is too small to call a cost
 PER_TASKS = 10  # corrections are shown per 10 tasks, so one decimal is enough: "2.5 per 10 tasks"
 QUOTE_LIMIT = 60  # characters of a correction quoted in an example
 REPLY_LIMIT = 100  # characters of Claude's reply quoted before a vague correction
@@ -54,6 +55,7 @@ class Evidence:
     item: Item
     happened: str
     cost: float = 0  # what it cost, where that is known: examples that cost more come first
+    noted: bool = False  # /insights noted the same kind of problem in this chat: first among examples that cost the same
 
 @dataclass
 class Result:
@@ -89,10 +91,10 @@ class Analysis:
 
 
 def _one_for_each_chat_first(evidence: list[Evidence]) -> list[Evidence]:
-    """The costliest first, then the newest, but a second example from the same chat only after one from every chat."""
+    """The costliest first, then those in a chat /insights noted, then the newest, but a second example from the same chat only after one from every chat."""
     seen: dict[Session, int] = defaultdict(int)
     order = []
-    for found in sorted(evidence, key=lambda x: (-x.cost, -x.item.turn.at)):
+    for found in sorted(evidence, key=lambda x: (-x.cost, not x.noted, -x.item.turn.at)):
         order.append((seen[found.item.session], found))
         seen[found.item.session] += 1
     return [found for _, found in sorted(order, key=lambda x: x[0])]
@@ -611,8 +613,8 @@ def _destructive_commands(found: list[tuple[Session, dict[str, Any]]], total: in
     return total, _percent(len(by_session), total), 1, why, sorted(evidence, key=lambda one: -one.cost)
 
 
-def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn: dict[str, Item]) -> dict[str, Counted]:
-    """What Claude's review marked in each chat, added up."""
+def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn: dict[str, Item], misunderstood: Collection[str] = ()) -> dict[str, Counted]:
+    """What Claude's review marked in each chat, added up. `misunderstood` only decides which examples of Goal stated come first."""
     sessions = list(dict.fromkeys(chat.session for chat in chats))
     total = len(sessions)
 
@@ -633,8 +635,10 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
                      if not (chat.session.continued and by_turn[entry["turn"]].turn is chat.session.turns[0])), key=lambda start: start[0].number)
     tasks = [(item, entry["goal"]) for item, entry in starts]
     done_of = {item: entry.get("done", False) for item, entry in starts}
-    goal_yes = [item for item, goal in tasks if goal]
-    goal_no = [item for item, goal in tasks if not goal]
+    # "Commit and push" needs no goal. It stays in `tasks`, so a correction after it is not charged to the task before.
+    goal_tasks = [(item, goal) for item, goal in tasks if not is_git_only(item.turn.text)]
+    goal_yes = [item for item, goal in goal_tasks if goal]
+    goal_no = [item for item, goal in goal_tasks if not goal]
     corrected_on = _corrections_per_task([item for item, _ in tasks], [item for item, _ in corrections])
 
     # Corrections per task: only corrections that belong to a counted task, so the count and the divisor match. What each cost
@@ -873,7 +877,7 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     def task_without_goal(item: Item) -> Evidence:
         times = corrected_on[item]
         after = f" You then corrected Claude {_plural(times, 'time')} on this task." if times else ""
-        return Evidence(item, "This request started a task without saying the outcome it was for." + after)
+        return Evidence(item, "This request started a task without saying the outcome it was for." + after, times, item.session.id in misunderstood)
 
     # Context given: of the tasks where Claude searched, read or changed files, those whose request named the file or source.
     file_tasks = [item for item, _ in tasks if item.turn.work.get("files")]
@@ -935,11 +939,11 @@ def _from_reviews(chats: list[Chat], reviews: dict[str, dict[str, Any]], by_turn
     def bundle(item: Item) -> Evidence:
         return Evidence(item, "This message asked for 3 or more unrelated things at once." + (" Claude skipped or half-did one of them." if item in missed else ""))
 
-    asked = len(tasks)
+    asked = len(goal_tasks)
     goal_why = f"{len(goal_no)} of the {_plural(asked, 'task')} you started didn't say the outcome they were for."
     if min(len(goal_yes), len(goal_no)) >= COMPARE_MINIMUM:
         without, with_goal = (sum(corrected_on[item] for item in found) / len(found) for found in (goal_no, goal_yes))
-        if without > with_goal:
+        if round(without - with_goal, 6) >= GOAL_GAP:  # rounded: 0.6 - 0.4 is just under 0.2 in floating point
             goal_why += f" Those tasks needed {without:.1f} corrections each on average, against {with_goal:.1f} when you said the goal."
     return {
         "goalStated": (asked, _percent(len(goal_yes), asked), share(goal_no), goal_why, [task_without_goal(item) for item in goal_no]),
@@ -1155,8 +1159,10 @@ def _memory_health(sessions: list[Session], setup: Setup, by_turn: dict[str, Ite
 
 
 def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: list[dict[str, Any]], previous: dict[str, Any] | None = None,
-            setup: Setup | None = None) -> Analysis:
+            setup: Setup | None = None, misunderstood: Collection[str] = ()) -> Analysis:
     """`previous` holds last month's number and target for each metric, if there was one. `setup` is how Claude Code is set up.
+    `misunderstood` holds the IDs of the sessions where /insights noted a misunderstood request. It can change which example is
+    shown first, never a number or a level.
     Delivery (DORA) is not part of this analysis: /usage-coach:dora measures it for each git project."""
     previous = previous or {}
     by_turn = {item.turn.id: item for chat in chats for item in chat.items}
@@ -1166,7 +1172,7 @@ def analyse(chats: list[Chat], reviews: dict[str, dict[str, Any]], projects: lis
     counted = _count(sessions, projects, setup)
     demanding = {chat.session for chat in chats if reviews[chat.key]["work"] != "simple"}
     repeated = {kind: _repeated(chats, reviews, kind, by_turn) for kind in REPEATS}
-    extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn),
+    extra = {**_from_work(chats, sessions, by_turn, demanding, setup), **_from_reviews(chats, reviews, by_turn, misunderstood),
              **_memory_coverage(sessions, projects, by_turn), "repeatedInstructions": _told_again("rule", repeated["rule"], total, projects),
              "repeatedMistakes": _told_again("mistake", repeated["mistake"], total, projects),
              "pastedProcedures": _told_again("routine", repeated["routine"], total, projects),

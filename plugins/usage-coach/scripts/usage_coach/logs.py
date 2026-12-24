@@ -164,6 +164,27 @@ def is_list(text: str) -> bool:
     return len(_LIST_ITEM.findall(text)) >= LIST_ITEMS
 
 
+# Words that only make sense for git. Merge, pull, fetch and tag are left to _GIT_FILLERS: "merge these" may be about anything.
+_GIT_STEPS = frozenset("branch branches commit commits git pr prs push rebase squash stash".split())
+# Words that add no other work to a git request. "fix", "check" and "review" are not here: they ask for more than git.
+_GIT_FILLERS = frozenset("""
+    a add again all also amend an and as author can changes co coauthor committed conflict conflicts could create
+    current dev develop existing fetch first fixes for force from github gitlab go ahead in into it its know last latest let lets line
+    main master me merge merged message my new no now of ok okay on open origin our please pull raise remote repo repository
+    request resolve same tag that the them then these this those to too up update updated upstream us we with without work yes you your
+""".split())
+_GIT_REFERENCE = re.compile(r"#?[0-9]+|https?://\S+|[\w.@-]+(?:/[\w.@-]+)+")  # a number, a link, or a branch such as feature/login
+
+
+def is_git_only(text: str) -> bool:
+    """Asks for git steps and nothing else, such as "commit and push" or "rebase and update the PR": its goal needs no words.
+    Any word that is not about git means there may be other work, so the answer is no. English only."""
+    words = [word.strip(".,;:!?()\"'`*").casefold() for word in text.replace("\u2019", "'").split()]
+    words = [part for word in words if word for part in ([word] if _GIT_REFERENCE.fullmatch(word) else word.replace("'", "").split("-"))]
+    return (any(word in _GIT_STEPS for word in words)
+            and all(word in _GIT_STEPS or word in _GIT_FILLERS or _GIT_REFERENCE.fullmatch(word) for word in words))
+
+
 def points_to_source(text: str) -> bool:
     return bool(_POINTED.search(text))
 

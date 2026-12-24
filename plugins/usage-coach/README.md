@@ -58,7 +58,7 @@ The usual reason is an expired sign-in for the `claude` command. The desktop app
 
 ## How it uses Claude's own tools
 
-The tools explain a card or point to a next step. Usage Coach works out every level first, from its own checks, so a tool can never change one. Each note names its tool and the period it covers.
+The tools explain a card or point to a next step. Usage Coach works out every level first, from its own checks, so a tool can never change one. `/insights` also helps pick which Goal stated examples you see first: among requests that needed as many corrections, those from chats where it noted a misunderstood request. Each note names its tool and the period it covers.
 
 | Card | Tool | What it adds |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ Anthropic doesn't document what these tools print or save, so a Claude Code upda
 
 Code counts what can be counted, such as overlong sessions, projects with a CLAUDE.md, cache use, features and safety. A secret file opened inside a script can be missed, and settings managed by a company are not checked. These show an exact number.
 
-The rest needs understanding. Claude reads each chat from start to end and notes what slowed you down. There are no word lists, and nothing is tuned to one person, language or kind of work. These show a level (Basic, Practicing or Advanced) or the number of chats it was seen in, always with your own examples, because a percentage would look more exact than it is.
+The rest needs understanding. Claude reads each chat from start to end and notes what slowed you down. Nothing is tuned to one person or kind of work, and there is one word list: code leaves requests that are only git steps in English, such as "commit and push", out of Goal stated. In another language they still count. These show a level (Basic, Practicing or Advanced) or the number of chats it was seen in, always with your own examples, because a percentage would look more exact than it is.
 
 Two of these also use the logs: early stops counts when you stopped Claude, and model fit looks at which model answered, and how many messages and changed files a chat had.
 

@@ -91,14 +91,14 @@ The IDs have gaps because retired sub-parameters are not renumbered.
 
 | # | Sub-parameter | What it measures | Source | Basic | Practicing | Advanced (target) | How to get better |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1 | Goal stated | Requests that start a new task, anywhere in a chat, that say what is wanted and why. Questions, follow-ups, corrections, small one-step actions and a chat that goes on from earlier work are left out | Logs · J | Under 40% | 40% to under 70% | 70% or more | Say the outcome, not only the action: "Add a cache **so the orders page loads under 1 s**" |
+| P1 | Goal stated | Requests that start a new task, anywhere in a chat, that say what is wanted and why. Questions, follow-ups, corrections, small one-step actions, requests that are only git steps ("commit and push") and a chat that goes on from earlier work are left out | Logs · J + H | Under 40% | 40% to under 70% | 70% or more | Say the outcome, not only the action: "Add a cache **so the orders page loads under 1 s**" |
 | P2 | Context given | New tasks in which Claude searched, read or changed files, that name the file with `@`, a path, a file name or a link | Logs · E + J | Under 20% | 20% to under 50% | 50% or more | Type `@` and pick the file instead of describing where it is |
 | P3 | Definition of done | New tasks that say how to tell they are finished: a test or command to run, the output expected, or a clear finish line | Logs · J | Under 20% | 20% to under 50% | 50% or more | End with "Done when `npm test -- auth` passes" or the result you expect |
 | P4 | Example shown | Every format or style request in a chat (a table, a layout, a tone, "make it short") that points to an example to follow | Logs · J | Under 10% | 10% to under 30% | 30% or more | "Format it like @docs/sample.md" |
 | P5 | Bundled asks | Messages with 3 or more unrelated requests in running text, out of the messages that ask for work. A numbered or bulleted list is never a bundle | Logs · J + E | Over 15% | 5% to 15% | Under 5% | One request per message, or a numbered list |
 | P6 | Long pastes | Messages of 4,000 characters or 60 lines or more, each tagged as a log, code or a document | Logs · E | Over 5% | 1% to 5% | Under 1% | Log or code: "Check @logs/app.log for the 500 errors after 10:00". A document needed in full: a subagent reads it, or summarise and go on in a fresh chat |
 
-**Cost shown:** P1, P3 corrections per task without against with · P2 searches before opening a file · P4 corrections after the request · P5 bundles where an ask was skipped or half-done · P6 tokens re-read (paste size × later messages).
+**Cost shown:** P1, P3 corrections per task without against with (P1: only from a gap of 0.2) · P2 searches before opening a file · P4 corrections after the request · P5 bundles where an ask was skipped or half-done · P6 tokens re-read (paste size × later messages).
 
 ### 2. Steering: how you guide Claude
 

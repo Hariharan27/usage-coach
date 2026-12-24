@@ -1,7 +1,8 @@
 """Puts what Claude Code's own tools found next to the 8 cards.
 
 These notes explain a card or point to a next step. They are made after every level is worked out, and nothing here is
-passed back to the metrics, so a tool that fails, or changes what it prints, can never move a score.
+passed back to the metrics, so a tool that fails, or changes what it prints, can never move a score. The one thing a metric
+takes from here is `misunderstood_sessions`, which only decides which of its examples is shown first.
 """
 from __future__ import annotations
 
@@ -18,9 +19,10 @@ MAX_EXAMPLES = 2
 MAX_LINES = 5
 WEEK = "Last 7 days, all your projects"
 NEW_CHAT = "A new chat today, outside your projects"
+MISUNDERSTOOD = ("misunderstood_request",)
 # The kinds of problem /insights saves, by the card they explain. A kind not listed here (a tool that failed, say) is not a habit.
 PROBLEMS = (
-    (PROMPTING, ("misunderstood_request",), "Claude misunderstood the request"),
+    (PROMPTING, MISUNDERSTOOD, "Claude misunderstood the request"),
     (STEERING, ("wrong_approach",), "Claude took a wrong approach"),
     (PLANNING, ("buggy_code", "excessive_changes"), "Claude wrote code with a bug, or changed more than was asked,"),
 )
@@ -37,10 +39,18 @@ def _chats(count: int) -> str:
     return f"{count} chat{'' if count == 1 else 's'}"
 
 
+def _covered(sessions: Iterable[Session], facets: dict[str, Facet]) -> list[tuple[Session, Facet]]:
+    """Each chat /insights read, with its note. A chat that went on after that has an old note, which may no longer be true."""
+    return [(session, facets[session.id]) for session in sessions if session.id in facets and session.last_at <= facets[session.id].saved_at]
+
+
+def misunderstood_sessions(sessions: Iterable[Session], facets: dict[str, Facet]) -> set[str]:
+    """The IDs of the sessions where /insights noted that Claude misunderstood a request."""
+    return {session.id for session, facet in _covered(sessions, facets) if any(facet.problems.get(kind) for kind in MISUNDERSTOOD)}
+
+
 def _from_insights(sessions: list[Session], facets: dict[str, Facet], mistakes: set[str]) -> dict[str, list[Note]]:
-    # A chat that went on after /insights read it has an old note, which may no longer be true.
-    covered = [(session, facets[session.id]) for session in sorted(sessions, key=lambda session: -session.last_at)
-               if session.id in facets and session.last_at <= facets[session.id].saved_at]
+    covered = _covered(sorted(sessions, key=lambda session: -session.last_at), facets)
     notes: dict[str, list[Note]] = {}
     if not covered:
         return notes

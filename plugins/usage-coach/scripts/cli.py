@@ -33,7 +33,7 @@ from usage_coach.report import HELPER, findings_for, helper_data, open_page, par
 from usage_coach.review import REVIEW_VERSION, Chat, chats_from, pages, parse_reviews, print_page
 from usage_coach.setup import Setup, read_setup
 from usage_coach.store import CoachError, Store, claude_dir
-from usage_coach.tool_notes import tool_notes
+from usage_coach.tool_notes import misunderstood_sessions, tool_notes
 
 # Raise this when the first-run notice covers more, so people are asked again.
 NOTICE_VERSION = 9  # 8: says that the start of Claude's replies is read too. 9: the four quick checks
@@ -191,7 +191,8 @@ class Coach:
         if pages(context.chats, context.reviews):
             raise CoachError('Some chats are not reviewed yet. Run "chats" first.')
         previous = {} if context.run["project"] else self._previous_month(local_date(context.run["until"])[:7])
-        return analyse(context.chats, context.reviews, context.run["projects"], previous, Setup(**context.run["setup"]))
+        return analyse(context.chats, context.reviews, context.run["projects"], previous, Setup(**context.run["setup"]),
+                       misunderstood_sessions([chat.session for chat in context.chats], context.facets))
 
     def _previous_month(self, month: str) -> dict[str, Any]:
         """The newest earlier month, if it used the same definitions."""

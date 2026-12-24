@@ -23,7 +23,7 @@ from usage_coach.drafts import personal_target, project_targets
 from usage_coach.goals import CARDS, DORA_CARD, DORA_METRICS, GROUPS, LEVEL, LEVELS, METRICS, PROMPTING, Card, Metric, card_level, goal_for, level_for, number_text, progress_for
 from usage_coach.insights import find_claude, read_facets, refresh_insights, run
 from usage_coach.work import command_name
-from usage_coach.logs import PASTE_CHARACTERS, git_checkout, PASTE_LINES, Coverage, Session, Turn, classify, is_list, is_paste, paste_kind, is_real_project, has_claude_md, points_to_source, project_for, read_sessions
+from usage_coach.logs import PASTE_CHARACTERS, git_checkout, PASTE_LINES, Coverage, Session, Turn, classify, is_git_only, is_list, is_paste, paste_kind, is_real_project, has_claude_md, points_to_source, project_for, read_sessions
 from usage_coach.metrics import SETUP_SHARE, Analysis, Evidence, Result, _memory_health, analyse, chosen_features, is_custom_skill
 from usage_coach.redact import redact, snippet
 from usage_coach.report import CONTEXT_LIMIT, HELPER, REACH, REWRITE, cards_shown, findings_for, helper_data, next_shown, parse_advice, render_page, report_data
@@ -1124,10 +1124,10 @@ class PromptingCard(SandboxCase):
 class PromptingJudged(unittest.TestCase):
     """P1, P3, P4 and P5: what Claude's review marked, added up in code."""
 
-    def results(self, reviews, sessions=None):
+    def results(self, reviews, sessions=None, misunderstood=()):
         sessions = sessions or [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(len(reviews))]
         chats = chats_from(sessions)
-        analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]))
+        analysis = analyse(chats, reviews_for(chats, reviews), [], None, Setup(features=list(FEATURES), skills=[OWN_SKILL]), misunderstood)
         return {result.metric.id: result for result in analysis.results}
 
     def test_goal_stated_is_the_share_of_first_requests_with_a_goal(self):
@@ -1186,6 +1186,53 @@ class PromptingJudged(unittest.TestCase):
     def test_a_chat_without_corrections_gives_the_plain_example(self):
         result = self.results([make_review(goal="no")] * 5 + [make_review()] * 5)["goalStated"]
         self.assertEqual({found.happened for found in result.evidence}, {"This request started a task without saying the outcome it was for."})
+
+    def test_the_cost_needs_a_gap_of_at_least_a_fifth_of_a_correction(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b"]) for i in range(20)]
+        # 10 tasks without a goal, then 10 with one: how many of each needed one correction.
+        for without, with_goal, shown in ((6, 5, False), (6, 4, True), (3, 1, True), (4, 4, False)):
+            with self.subTest(without=without, with_goal=with_goal):
+                reviews = [make_review(goal="no", corrections=[(f"s{i}b", True)] if i < without else []) for i in range(10)] + \
+                          [make_review(corrections=[(f"s{i}b", True)] if i < 10 + with_goal else []) for i in range(10, 20)]
+                self.assertEqual("corrections each" in self.results(reviews, sessions)["goalStated"].why, shown)
+
+    def test_the_goal_examples_start_with_the_most_corrections_then_what_insights_noted(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b", f"s{i}c"]) for i in range(5)]
+        for i, session in enumerate(sessions):  # s4 is the newest
+            for turn in session.turns:
+                turn.at += i * MINUTE
+        corrections = {0: [("s0b", True), ("s0c", True)], 1: [("s1b", True)]}
+        reviews = [make_review(goal="no", corrections=corrections.get(i, [])) for i in range(5)]
+
+        def order(result):
+            return [found.item.turn.id for found in result.evidence]
+
+        alone, noted = self.results(reviews, sessions)["goalStated"], self.results(reviews, sessions, {"s1", "s2"})["goalStated"]
+        self.assertEqual(order(alone), ["s0a", "s1a", "s4a", "s3a", "s2a"])
+        self.assertEqual(order(noted), ["s0a", "s1a", "s2a", "s4a", "s3a"], "/insights decides only between tasks with as many corrections")
+        self.assertEqual((alone.value, alone.level, alone.goal, alone.why, alone.priority), (noted.value, noted.level, noted.goal, noted.why, noted.priority))
+
+    def test_requests_that_are_only_git_steps_need_no_goal(self):
+        sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b", f"s{i}c"]) for i in range(8)]
+        for session in sessions[:2]:
+            session.turns[1].text = "Commit and push"
+        reviews = [make_review(goal="no", tasks=[(f"s{i}b", False)], corrections=[(f"s{i}c", True)]) for i in range(2)] + [make_review(goal="no")] * 2 + [make_review()] * 4
+        results = self.results(reviews, sessions)
+        self.assertEqual((results["goalStated"].goal["now"], len(results["goalStated"].evidence)), ("50%", 4), "4 of 8, not 4 of 10")
+        self.assertEqual({found.happened for found in results["goalStated"].evidence}, {"This request started a task without saying the outcome it was for."},
+                         "the correction belongs to the git request, not to the task before it")
+        self.assertEqual(results["correctionsPerSession"].goal["now"], "2 per 10 tasks", "the other metrics still count all 10 tasks")
+
+    def test_git_only_requests_are_told_apart_from_work(self):
+        for text in ("Commit and push", "Yes, commit and push.", "can you rebase and update the PR", "Let\u2019s create a new branch and then commit this",
+                     "commit without the co-author line, then raise a PR to upstream", "push it to feature/login", "Rebase on `main` and resolve the conflicts",
+                     "squash the last 3 commits", "commit the changes and update https://github.com/acme/shop/pull/12"):
+            with self.subTest(git=text):
+                self.assertTrue(is_git_only(text))
+        for text in ("fix the login bug and push", "merge the two dashboards", "merge these", "commit P1 and start P2", "review the PR",
+                     "write a commit message guide for new joiners", "commit and push so the reviewer can start", "haz commit y push", "ok", "", "...", "\u30b3\u30df\u30c3\u30c8\u3057\u3066 push"):
+            with self.subTest(work=text):
+                self.assertFalse(is_git_only(text))
 
     def test_definition_of_done_counts_every_new_task_and_its_cost(self):
         sessions = [make_session(f"s{i}", [f"s{i}a", f"s{i}b", f"s{i}c"]) for i in range(6)]
