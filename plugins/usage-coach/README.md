@@ -51,7 +51,9 @@ Passwords, keys, tokens and email addresses are hidden before any message is sho
 
 `/insights` reads every project. If you have left out any project, Usage Coach skips `/insights` and uses the logs alone.
 
-If a run of `/insights` fails, your last `/insights` report is put back.
+If a run of `/insights` fails, your last `/insights` report is put back, and Usage Coach uses the results already saved, leaving out notes on chats that have changed since. The report says why the run failed.
+
+The usual reason is an expired sign-in for the `claude` command. The desktop app has its own sign-in, so the app can work while the command doesn't. Run `claude auth login` in a terminal, or type `/insights` in Claude Code yourself, then run Usage Coach again.
 
 ## How the numbers are made
 

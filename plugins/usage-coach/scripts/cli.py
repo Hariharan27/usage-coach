@@ -155,7 +155,7 @@ class Coach:
         run = self.store.read_json("work/run.json")
         if not run:
             raise CoachError('There is no run in progress. Start with "collect".')
-        use_facets = run["insights"]["status"] in ("ran", "recent")
+        use_facets = run["insights"]["status"] in ("ran", "recent", "saved")
         return Context(run, chats_from([Session.from_json(data) for data in run["sessions"]]), self._reviews(),
                        read_facets(self.claude / "usage-data") if use_facets else {})
 

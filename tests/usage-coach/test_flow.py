@@ -145,6 +145,15 @@ class Flow(SandboxCase):
         fake_claude(self.root, "exit 1")
         self.assertIn("logs alone", json.loads(self.step("collect"))["insights"])
 
+    def test_saved_insights_reach_the_chats_when_a_run_fails(self):
+        self.step("accept")
+        facets = self.root / "claude" / "usage-data" / "facets"
+        facets.mkdir(parents=True)
+        (facets / "s1.json").write_text('{"session_id": "s1", "underlying_goal": "Ship the login"}', encoding="utf-8")
+        fake_claude(self.root, """if [ "$1" = auth ]; then echo '{"loggedIn": true}'; else echo '{"is_error":true,"api_error_status":401}'; exit 1; fi""")
+        self.assertRegex(json.loads(self.step("collect"))["insights"], "could not be refreshed.*claude auth login.*Used the results saved")
+        self.assertIn("/insights noted the goal: Ship the login", self.step("chats"))
+
     def test_left_out_projects_are_never_read_into_a_run(self):
         self.step("accept")
         self.assertEqual(json.loads(self.step("exclude", "Other", "Project")), {"excluded": ["Other Project"]})

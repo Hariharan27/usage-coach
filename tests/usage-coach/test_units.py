@@ -2685,6 +2685,7 @@ class Insights(SandboxCase):
             if "auth" in command:
                 return True, login
             self.report.write_text("new", encoding="utf-8")
+            (self.root / "report-2026-12-23-105802.html").write_text("new", encoding="utf-8")
             return result
         return refresh_insights(self.root, 0, claude, runner)
 
@@ -2709,7 +2710,46 @@ class Insights(SandboxCase):
             self.assertEqual(self.report.read_text(encoding="utf-8"), "full")
         self.old_report()
         self.assertEqual(self.refresh()["status"], "ran")
-        self.assertEqual([path.name for path in self.root.iterdir()], ["report.html"], "no backup is left")
+        self.assertEqual(sorted(path.name for path in self.root.iterdir()), ["report-2026-12-23-105802.html", "report.html"], "no backup is left")
+
+    def test_a_failed_run_leaves_no_empty_report(self):
+        # With no earlier report, the empty one would pass for a recent result on the next run.
+        self.assertEqual(self.refresh(result=(False, ""))["status"], "unavailable")
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(self.refresh(result=(False, ""))["status"], "unavailable")
+
+    def test_a_failed_run_keeps_other_dated_reports(self):
+        mine = self.root / "report-2026-12-01-090000.html"
+        mine.write_text("new", encoding="utf-8")
+        def runner(command, limit):
+            if "auth" not in command:
+                self.report.write_text("new", encoding="utf-8")
+                (self.root / "report-other.html").write_text("another run", encoding="utf-8")
+                return False, ""
+            return True, '{"loggedIn": true}'
+        refresh_insights(self.root, 0, "/bin/claude", runner)
+        self.assertEqual(sorted(path.name for path in self.root.iterdir()), [mine.name, "report-other.html"])
+
+    def test_a_failed_run_says_why(self):
+        rejected = json.dumps({"is_error": True, "api_error_status": 401, "result": "Failed to authenticate."})
+        for result in ((False, rejected), (True, rejected)):
+            self.assertRegex(self.refresh(result=result)["note"], "no longer accepted.*claude auth login")
+        self.assertIn("the run failed with: Usage limit reached. This", self.refresh(result=(False, '{"is_error": true, "result": "Usage limit reached."}'))["note"])
+        for output in ("", "not json", "[]", '{"is_error": true, "result": null}'):
+            self.assertIn("without giving a reason", self.refresh(result=(False, output))["note"])
+        with mock.patch("usage_coach.insights.RUN_LIMIT_SECONDS", 0):
+            self.assertIn("the run took over", self.refresh(result=(False, ""))["note"])
+
+    def test_saved_results_are_used_when_a_refresh_fails(self):
+        (self.root / "facets").mkdir()
+        facet = self.root / "facets" / "s1.json"
+        facet.write_text('{"session_id": "s1", "underlying_goal": "Ship"}', encoding="utf-8")
+        at = time.mktime((2026, 12, 20, 12, 0, 0, 0, 0, -1))
+        os.utime(facet, (at, at))
+        for refreshed in (self.refresh(claude=None), self.refresh(login='{"loggedIn": false}'), self.refresh(result=(False, ""))):
+            self.assertEqual(refreshed["status"], "saved")
+            self.assertIn("could not be refreshed", refreshed["note"])
+            self.assertIn("saved up to 2026-12-20", refreshed["note"])
 
 
 if __name__ == "__main__":

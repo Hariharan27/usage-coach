@@ -41,7 +41,7 @@ The person asked for: `$ARGUMENTS`
 
 On a yes, run `accept`. On a no, stop.
 
-**2. Collect.** Run `collect` with a 10-minute timeout, because `/insights` can take a few minutes. Tell the person how many sessions and messages were found. If `/insights` was skipped because projects are left out, carry on without it.
+**2. Collect.** Run `collect` with a 10-minute timeout, because `/insights` can take a few minutes. Tell the person how many sessions and messages were found. If `insights` says it was not used, was skipped or could not be refreshed, tell the person that line as it is, including how to fix it, and carry on: the review works without it. If the reason is the sign-in, add that they can instead type `/insights` in Claude Code themselves and then run Usage Coach again, which uses those results. Never sign in for them.
 
 **3. Review the chats.** Run `guide` once and follow it. Then repeat until `chats` says all chats are reviewed:
 
