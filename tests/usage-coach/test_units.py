@@ -56,6 +56,28 @@ class Redaction(unittest.TestCase):
         self.assertEqual(redact("-----BEGIN RSA " + "PRIVATE KEY-----\nabc\ndef"), "[hidden]")
         self.assertEqual(redact("Fix the token refresh in session.ts"), "Fix the token refresh in session.ts")
 
+    def test_amazon_bedrock_keys_are_hidden(self):
+        # Made up, and put together here so that no scanner takes them for real keys.
+        long_lived = "ABSK" + "Qm9+dy/k" * 16 + "=="
+        short_lived = "bedrock-api-key-" + "YmVkcm9ja1" * 12 + "&Version=1".replace("&", "%26")
+        for secret in (long_lived, long_lived[:40], short_lived):
+            for text in (secret, f"use this key {secret} for now", f'key="{secret}"', f"`{secret}`", f"\u0b87\u0ba4\u0bc1{secret}",
+                         f"export AWS_BEARER_TOKEN_BEDROCK={secret}", f'setx AWS_BEARER_TOKEN_BEDROCK "{secret}"'):
+                with self.subTest(text=text[:30], length=len(secret)):
+                    self.assertNotIn(secret[-16:], redact(text))
+                    self.assertNotIn(secret[4:24], snippet(text, 60), "a cut never leaves part of it")
+        for text in ("Add an ABSK prefix check", "Rotate the bedrock-api-key-rotation job", "ABSK keys are for Bedrock"):
+            self.assertEqual(redact(text), text)
+
+    def test_a_secret_word_in_the_middle_of_a_variable_name_counts(self):
+        for name in ("AWS_BEARER_TOKEN_BEDROCK", "OPENAI_API_KEY_PROD", "DB_PASSWORD_STAGING", "APP_SECRET_V2"):
+            for text in (f"{name}=qwertyuiop123456", f'"{name}": "qwertyuiop123456"', f"{name} = 'qwertyuiop123456'"):
+                with self.subTest(text=text):
+                    self.assertNotIn("qwertyuiop", redact(text))
+                    self.assertIn(name, redact(text), "the name still says what was there")
+        for text in ("TOKEN_LIMIT=4000", "MAX_TOKENS_PER_CALL=8192", "SECRET_NAME=app-db", "token_count = tokenizer_result_length"):
+            self.assertEqual(redact(text), text)
+
     def test_email_addresses_are_hidden_and_git_addresses_are_not(self):
         self.assertEqual(redact("Mail jo.b+x@mail.example.co.uk, then push to git@example.org:team/app.git"),
                          "Mail [email], then push to git@example.org:team/app.git")
